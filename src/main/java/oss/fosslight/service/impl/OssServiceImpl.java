@@ -51,6 +51,8 @@ import org.springframework.cache.annotation.Cacheable;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.util.StringUtils;
 
 import com.github.packageurl.PackageURL;
@@ -3463,7 +3465,18 @@ public class OssServiceImpl extends CoTopComponent implements OssService {
 					updateOssNameVersionDiffMergeObject = updateOssNameVersionDiff(ossMaster);
 				} else {
 					result = registOssMaster(ossMaster);
-					CoCodeManager.getInstance().refreshOssInfoByOssId(beforeBean, result);
+					
+					final String refreshOssId = result;
+					final OssMaster refreshBeforeBean = beforeBean;
+					
+					TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+						        @Override
+						        public void afterCommit() {
+						        	CoCodeManager.getInstance().refreshOssInfoByOssId(refreshBeforeBean, refreshOssId);
+						        }
+						    }
+						);
+					
 				}
 				if (!isEmpty(nickChangeComment)) {
 					CommentsHistory commentsParam = new CommentsHistory();
@@ -3515,7 +3528,14 @@ public class OssServiceImpl extends CoTopComponent implements OssService {
 				}
 				ossId = registOssMaster(ossMaster);
 				
-				CoCodeManager.getInstance().refreshOssInfoByOssId(null, ossId);
+				final String refreshOssId = ossId;
+				TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+					        @Override
+					        public void afterCommit() {
+					        	CoCodeManager.getInstance().refreshOssInfoByOssId(null, refreshOssId);
+					        }
+					    }
+					);
 				action = CoConstDef.ACTION_CODE_INSERT;
 			}
 
@@ -4703,7 +4723,13 @@ public class OssServiceImpl extends CoTopComponent implements OssService {
 		ossMaster.setOssName(afterOssName);
 		registOssDownloadLocation(ossMaster);
 		
-		CoCodeManager.getInstance().refreshOssInfo();
+		TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+			        @Override
+			        public void afterCommit() {
+			            CoCodeManager.getInstance().refreshOssInfo();
+			        }
+			    }
+			);
 		
 		for (String ossId : beforeOssNameVersionOssIdList) {
 			afterOssNameVersionBean = getOssInfo(ossId, true);
