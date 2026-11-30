@@ -1378,50 +1378,6 @@ public class OssServiceImpl extends CoTopComponent implements OssService {
 				commentService.registComment(param);
 			}
 			
-			if (isNew || vulnRecheck) {
-				List<String> ossNameArr = new ArrayList<>();
-				ossNameArr.add(ossMaster.getOssName().trim());
-				
-				if (ossMaster.getOssName().contains(" ")) {
-					ossNameArr.add(ossMaster.getOssName().replaceAll(" ", "_"));
-				}
-				
-				if (ossNicknames != null) {
-					for (String s : ossNicknames) {
-						if (!isEmpty(s)) {
-							ossNameArr.add(s.trim());
-						}
-					}
-				}
-				
-				OssMaster nvdParam = new OssMaster();
-				nvdParam.setOssNames(ossNameArr.toArray(new String[ossNameArr.size()]));
-				OssMaster nvdData = null;
-				
-				if (!isEmpty(ossMaster.getOssVersion())) {
-					nvdParam.setOssVersion(ossMaster.getOssVersion());
-					nvdData = ossMapper.getNvdDataByOssName(nvdParam);
-				} else {
-					nvdData = ossMapper.getNvdDataByOssNameWithoutVer(nvdParam);
-				}
-				
-				if (nvdData != null) {
-					ossMaster.setCvssScore(nvdData.getCvssScore());
-					ossMaster.setCveId(nvdData.getCveId());
-					ossMaster.setVulnDate(nvdData.getVulnDate());
-					ossMaster.setVulnYn(CoConstDef.FLAG_YES);
-					
-					ossMapper.updateNvdData(ossMaster);
-				} else if (!isNew) {
-					OssMaster _orgBean = getOssInfo(ossId, false);
-					if (_orgBean != null && (CoConstDef.FLAG_YES.equals(_orgBean.getVulnYn()) || !isEmpty(_orgBean.getCvssScore()))) {
-						ossMaster.setVulnYn(CoConstDef.FLAG_NO);
-						
-						ossMapper.updateNvdData(ossMaster);
-					}
-				}
-			}
-			
 			// Version Flag Setting
 			updateLicenseDivDetail(ossMaster);
 			if (beforeOssInfo != null) {
@@ -5723,7 +5679,9 @@ public class OssServiceImpl extends CoTopComponent implements OssService {
 									case 1:
 									case 2:
 									case 3:
-										purlString += "/" + splitDownloadLocation[3];
+										if (splitDownloadLocation.length > 3) {
+											purlString += "/" + splitDownloadLocation[3];
+										}
 										break;
 									case 4:
 									case 5:
