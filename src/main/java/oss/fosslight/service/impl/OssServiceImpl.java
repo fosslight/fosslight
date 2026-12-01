@@ -5516,60 +5516,130 @@ public class OssServiceImpl extends CoTopComponent implements OssService {
 				try {
 					switch(urlSearchSeq) {
 						case 0: // github
-							purl = new PackageURL(StandardTypes.GITHUB, splitDownloadLocation[1], splitDownloadLocation[2], null, null, null);
+							if (splitDownloadLocation.length >= 3) {
+								purl = new PackageURL(StandardTypes.GITHUB, splitDownloadLocation[1], splitDownloadLocation[2], null, null, null);
+							} else {
+								errorFlag = true;
+							}
 							break;
 						case 1: // npm
 						case 2: // npm
 						case 3: // npm
-							if (downloadLocation.contains("/package/@")) {
-								addFlag = true;
+							if (splitDownloadLocation.length >= 3) {
+								if (downloadLocation.contains("/package/@")) {
+									addFlag = true;
+								}
+								purl = new PackageURL(StandardTypes.NPM, null, splitDownloadLocation[2], null, null, null);
+							} else {
+								errorFlag = true;
 							}
-							purl = new PackageURL(StandardTypes.NPM, null, splitDownloadLocation[2], null, null, null);
 							break;
 						case 4: // npm
 						case 5: // npm
 						case 6: // npm
 						case 7: // npm
 						case 8: // npm
-							if (downloadLocation.contains("/@")) {
-								addFlag = true;
+							if (splitDownloadLocation.length >= 2) {
+								if (downloadLocation.contains("/@")) {
+									addFlag = true;
+								}
+								purl = new PackageURL(StandardTypes.NPM, null, splitDownloadLocation[1], null, null, null);
+							} else {
+								errorFlag = true;
 							}
-							purl = new PackageURL(StandardTypes.NPM, null, splitDownloadLocation[1], null, null, null);
 							break;
 						case 9: // pypi
 						case 10: // pypi
-							purl = new PackageURL(StandardTypes.PYPI, null, splitDownloadLocation[2].replaceAll("_", "-"), null, null, null);
+							if (splitDownloadLocation.length >= 3) {
+								purl = new PackageURL(StandardTypes.PYPI, null, splitDownloadLocation[2].replaceAll("_", "-"), null, null, null);
+							} else {
+								errorFlag = true;
+							}
 							break;
 						case 11: // maven
 						case 12: // maven
-							purl = new PackageURL(StandardTypes.MAVEN, splitDownloadLocation[2], splitDownloadLocation[3], null, null, null);
+							if (splitDownloadLocation.length >= 4) {
+								purl = new PackageURL(StandardTypes.MAVEN, splitDownloadLocation[2], splitDownloadLocation[3], null, null, null);
+							} else {
+								errorFlag = true;
+							}
 							break;
 						case 13: // cocoapod
-							purl = new PackageURL("cocoapods", null, splitDownloadLocation[2], null, null, null);
+							if (splitDownloadLocation.length >= 3) {
+								purl = new PackageURL("cocoapods", null, splitDownloadLocation[2], null, null, null);
+							} else {
+								errorFlag = true;
+							}
 							break;
 						case 14: // gem
-							purl = new PackageURL(StandardTypes.GEM, null, splitDownloadLocation[2], null, null, null);
+							if (splitDownloadLocation.length >= 3) {
+								purl = new PackageURL(StandardTypes.GEM, null, splitDownloadLocation[2], null, null, null);
+							} else {
+								errorFlag = true;
+							}
 							break;
 						case 15: // go
-							int idx = 0;
-							for (String data : splitDownloadLocation) {
-								if (idx > 1) {
-									namespace += data + "/";
+							try {
+								String goPath = downloadLocation.split("[?#]", 2)[0];
+								goPath = goPath.replaceAll("(?i)%40", "@");
+
+								String[] goPathSegments = goPath.split("/", -1);
+								List<String> goPackagePath = new ArrayList<>();
+
+								// Skip domain and remove version or revision information
+								for (int i = 1; i < goPathSegments.length; i++) {
+									String segment = goPathSegments[i].trim();
+
+									if (segment.isEmpty()) {
+										continue;
+									}
+
+									int versionIdx = segment.indexOf("@");
+									if (versionIdx > -1) {
+										segment = segment.substring(0, versionIdx);
+									}
+
+									if (segment.isEmpty()) {
+										errorFlag = true;
+										break;
+									}
+
+									goPackagePath.add(segment);
 								}
-								idx++;
+
+								if (!errorFlag && goPackagePath.size() >= 2) {
+									String name = goPackagePath.get(goPackagePath.size() - 1);
+									namespace = String.join("/", goPackagePath.subList(0, goPackagePath.size() - 1));
+									purl = new PackageURL(StandardTypes.GOLANG, namespace, name, null, null, null);
+								} else {
+									errorFlag = true;
+								}
+							} catch (Exception e) {
+								log.error("Go PURL generation failed: {}", e.getMessage());
+								errorFlag = true;
 							}
-							namespace = namespace.substring(0, namespace.length()-1);
-							purl = new PackageURL(StandardTypes.GOLANG, splitDownloadLocation[1]);
 							
 							break;
 						case 17:
-							purl = new PackageURL("pub", null, splitDownloadLocation[2], null, null, null);
+							if (splitDownloadLocation.length >= 3) {
+								purl = new PackageURL("pub", null, splitDownloadLocation[2], null, null, null);
+							} else {
+								errorFlag = true;
+							}
 							break;
 						case 18:
-							purl = new PackageURL(StandardTypes.CARGO, null, splitDownloadLocation[2], null, null, null);
+							if (splitDownloadLocation.length >= 3) {
+								purl = new PackageURL(StandardTypes.CARGO, null, splitDownloadLocation[2], null, null, null);
+							} else {
+								errorFlag = true;
+							}
 							break;
 						case 19:
-							purl = new PackageURL(StandardTypes.NUGET, null, splitDownloadLocation[2], null, null, null);
+							if (splitDownloadLocation.length >= 3) {
+								purl = new PackageURL(StandardTypes.NUGET, null, splitDownloadLocation[2], null, null, null);
+							} else {
+								errorFlag = true;
+							}
 							break;
 						case 20:
 							try {
@@ -5671,9 +5741,7 @@ public class OssServiceImpl extends CoTopComponent implements OssService {
 				} else {
 					if (purl != null) {
 						purlString = purl.toString();
-						if (urlSearchSeq == 15) {
-							purlString += namespace + subPath;
-						} else {
+						if (urlSearchSeq != 15) {
 							if (addFlag) {
 								switch(urlSearchSeq) {
 									case 1:
@@ -5688,7 +5756,9 @@ public class OssServiceImpl extends CoTopComponent implements OssService {
 									case 6:
 									case 7:
 									case 8:
-										purlString += "/" + splitDownloadLocation[2];
+										if (splitDownloadLocation.length > 2) {
+											purlString += "/" + splitDownloadLocation[2];
+										}
 										break;
 								}
 							}
