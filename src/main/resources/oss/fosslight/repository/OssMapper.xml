@@ -3462,6 +3462,31 @@
 		 GROUP BY T1.OSS_NAME, T4.OSS_NICKNAME
 	</select>
 	
+	<select id="getOssInfoAllWithNickByOssId" parameterType="string" resultType="oss.fosslight.domain.OssMaster">
+		SELECT T1.OSS_COMMON_ID
+			 , T1.OSS_ID
+			 , T4.OSS_NICKNAME AS OSS_NAME
+			 , T1.OSS_NAME AS OSS_NAME_TEMP
+			 , T1.OSS_VERSION
+			 , T1.DEACTIVATE_FLAG
+		  FROM 
+		  	(
+		  		SELECT OC.OSS_COMMON_ID
+		  				, OV.OSS_ID
+		  				, OC.OSS_NAME
+		  				, OV.OSS_VERSION
+		  				, OC.DEACTIVATE_FLAG
+		  				, OV.USE_YN
+		  		FROM OSS_COMMON OC
+  				LEFT JOIN OSS_VERSION OV
+  				ON OC.OSS_COMMON_ID = OV.OSS_COMMON_ID
+  				WHERE OV.OSS_ID = #{ossId}
+		  	) T1
+		 INNER JOIN OSS_NICKNAME T4 ON T1.OSS_COMMON_ID = T4.OSS_COMMON_ID
+		 WHERE T1.USE_YN = 'Y'
+		 GROUP BY T1.OSS_NAME, T4.OSS_NICKNAME
+	</select>
+	
 	<select id="getOssInfoWithNickByOssId" parameterType="string" resultType="oss.fosslight.domain.OssMaster">
 		SELECT T1.OSS_COMMON_ID, T4.OSS_NICKNAME
 		FROM OSS_COMMON T1

@@ -276,18 +276,18 @@ public class CoCodeManager extends CoTopComponent {
 				String ossInfoByIdKey = beforeBean.getOssId();
 				String ossInfoUpperKey = (beforeBean.getOssName() + "_" + avoidNull(beforeBean.getOssVersion())).toUpperCase();
 				if (ossInfoByIdKey.equals(ossId)) {
-					if (OSS_INFO_BY_ID.containsKey(ossInfoByIdKey)) {
-						OSS_INFO_BY_ID.remove(ossInfoByIdKey);
+					if (OSS_INFO_BY_ID.containsKey(ossId)) {
+						OSS_INFO_BY_ID.remove(ossId);
 					}
 					if (OSS_INFO_UPPER.containsKey(ossInfoUpperKey)) {
 						OSS_INFO_UPPER.remove(ossInfoUpperKey);
 					}
-					
 					OSS_INFO_UPPER_NAMES.entrySet().removeIf(entry -> entry.getValue().equalsIgnoreCase(beforeBean.getOssName()));
 				}
 			}
 			
 			List<OssMaster> list = ossMapper.getOssInfoByOssId(ossId);
+			List<OssMaster> listNick = ossMapper.getOssInfoAllWithNickByOssId(ossId);
 			List<OssMaster> nickNameList = ossMapper.getOssInfoWithNickByOssId(ossId);
 			
 			if (CollectionUtils.isEmpty(list)) {
@@ -346,9 +346,50 @@ public class CoCodeManager extends CoTopComponent {
 				}
 	        }
 
-	        if (MapUtils.isNotEmpty(_ossMap)) {
-	        	for (OssMaster bean : _ossMap.values()) {
-		        	OSS_INFO_BY_ID.put(bean.getOssId(), bean);
+			if (listNick != null) {
+				for (OssMaster bean : listNick) {
+					//OssMaster targetBean = null;
+					String key = bean.getOssName() +"_"+ avoidNull(bean.getOssVersion()); // oss name을 nick name으로 가져온다.
+					String ossNickNameKey = bean.getOssName().toUpperCase();
+
+					if (!_ossNamesMap.containsKey(ossNickNameKey)) {
+						_ossNamesMap.put(ossNickNameKey, bean.getOssNameTemp());
+					}
+					
+					String sourceKey = (bean.getOssNameTemp() + "_" + avoidNull(bean.getOssVersion())).toUpperCase();
+					OssMaster sourceBean = _ossMap.get(sourceKey);
+					if (sourceBean != null) {
+						bean.setLicenseDiv(sourceBean.getLicenseDiv());
+						bean.setDownloadLocation(sourceBean.getDownloadLocation());
+						bean.setDownloadLocationGroup(sourceBean.getDownloadLocationGroup());
+						bean.setHomepage(sourceBean.getHomepage());
+						bean.setSummaryDescription(sourceBean.getSummaryDescription());
+						bean.setAttribution(sourceBean.getAttribution());
+						bean.setCopyright(sourceBean.getCopyright());
+						bean.setCvssScore(sourceBean.getCvssScore());
+						bean.setCveId(sourceBean.getCveId());
+						bean.setVulnYn(sourceBean.getVulnYn());
+						bean.setVulnRecheck(sourceBean.getVulnRecheck());
+						bean.setVulnDate(sourceBean.getVulnDate());
+						bean.setLicenseType(sourceBean.getLicenseType());
+						bean.setOssLicenses(sourceBean.getOssLicenses());
+						bean.setOssType(sourceBean.getOssType());
+						bean.setMultiLicenseFlag(sourceBean.getMultiLicenseFlag());
+						bean.setDualLicenseFlag(sourceBean.getDualLicenseFlag());
+						bean.setVersionDiffFlag(sourceBean.getVersionDiffFlag());
+						bean.setImportantNotes(sourceBean.getImportantNotes());
+						if (sourceBean.getDetectedLicenses() != null) {
+							bean.setDetectedLicenses(sourceBean.getDetectedLicenses());
+						}
+
+						_ossMap.put(key.toUpperCase(), bean);
+					}
+				}
+			
+			}
+			if (MapUtils.isNotEmpty(_ossMap)) {
+				for (OssMaster bean : _ossMap.values()) {
+					OSS_INFO_BY_ID.put(bean.getOssId(), bean);
 				}
 	        	for (String key : _ossMap.keySet()) {
 	        		OSS_INFO_UPPER.put(key, _ossMap.get(key));

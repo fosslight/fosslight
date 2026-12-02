@@ -76,7 +76,7 @@ public class OssController extends CoTopComponent{
 	private final String SESSION_KEY_SEARCH = "SESSION_KEY_OSS_LIST";
 	
 	@GetMapping(value={OSS.LIST}, produces = "text/html; charset=utf-8")
-	public String list(HttpServletRequest req, HttpServletResponse res, Model model){
+	public String list(HttpServletRequest req, HttpServletResponse res, Model model) {
 		OssMaster searchBean = null;
 		
 		if (!CoConstDef.FLAG_YES.equals(req.getParameter("gnbF")) || getSessionObject(SESSION_KEY_SEARCH) == null) {
@@ -119,6 +119,10 @@ public class OssController extends CoTopComponent{
 			model.addAttribute("defaultLoadYn", CoConstDef.FLAG_YES);
 			
 			deleteSession("defaultLoadYn");
+		}
+		
+		if (req.getParameter("refresh") != null) {
+			model.addAttribute("refresh", CoConstDef.FLAG_YES);
 		}
 		
 		model.addAttribute("searchBean", searchBean);
