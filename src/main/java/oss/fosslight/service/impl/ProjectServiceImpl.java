@@ -64,6 +64,7 @@ import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
@@ -6438,8 +6439,40 @@ public class ProjectServiceImpl extends CoTopComponent implements ProjectService
 		return ossComponentLicenseList;
 	}
 
+	private void validateAddWatcherPermission(Project project) {
+		if (project == null || isEmpty(project.getPrjId())) {
+			throw new AccessDeniedException("Project permission is required to add a watcher.");
+		}
+
+		Project targetProject = projectMapper.selectProjectMaster2(project.getPrjId());
+		if (targetProject == null) {
+			throw new AccessDeniedException("Project permission is required to add a watcher.");
+		}
+
+		String currentUserId = loginUserName();
+		if (isEmpty(currentUserId)) {
+			throw new AccessDeniedException("Project permission is required to add a watcher.");
+		}
+		project.setLoginUserName(currentUserId);
+
+		if (CommonFunction.isAdmin() || currentUserId.equalsIgnoreCase(targetProject.getCreator())) {
+			return;
+		}
+
+		Project watcherParam = new Project();
+		watcherParam.setPrjId(project.getPrjId());
+		List<Project> watcherList = projectMapper.selectWatchersList(watcherParam);
+		boolean isWatcher = watcherList != null && watcherList.stream()
+				.anyMatch(watcher -> currentUserId.equalsIgnoreCase(watcher.getPrjUserId()));
+		if (!isWatcher) {
+			throw new AccessDeniedException("Project permission is required to add a watcher.");
+		}
+	}
+
 	@Override
 	public String addWatcher(Project project) {
+		validateAddWatcherPermission(project);
+
 		String addWatcher = "";
 		
 		if (!isEmpty(project.getPrjId())) {

@@ -5635,8 +5635,10 @@ public class ProjectController extends CoTopComponent {
 					T2Users user = new T2Users();
 					user.setUserId(userId);
 					user = t2UserService.getUser(user);
-					// update permission status
-					projectService.updateRequestProjectPermission(project.getPrjId(), userId, project.getStatus(), null);
+					// 승인 시에는 권한 검증(addWatcher)이 통과한 뒤에 상태를 변경한다.
+					if (!"APP".equalsIgnoreCase(project.getStatus())) {
+						projectService.updateRequestProjectPermission(project.getPrjId(), userId, project.getStatus(), null);
+					}
 
 					CoMail mailBean = null;
 					reviewer = avoidNull(reviewer, "민경선/책임연구원/SW공학(연)Open Source TP(kyungsun.min)");
@@ -5649,6 +5651,7 @@ public class ProjectController extends CoTopComponent {
 						project.setPrjUserId(userId);
 						project.setPrjDivision(user.getDivision());
 						projectService.addWatcher(project);
+						projectService.updateRequestProjectPermission(project.getPrjId(), userId, project.getStatus(), null);
 						
 						mailBean = new CoMail(CoConstDef.CD_MAIL_PROJECT_APPROVE_PERMISSION);
 						en = messageSource.getMessage("msg.common.approved.permission", null, Locale.ENGLISH);
