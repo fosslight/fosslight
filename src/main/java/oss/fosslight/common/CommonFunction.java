@@ -4311,7 +4311,6 @@ public class CommonFunction extends CoTopComponent {
 			userData.setJobSeq(jobSeq);
 			
 			if (CoConstDef.FLAG_YES.equals(userData.getCompleteYn()) && !isEmpty(userData.getReferenceOssId())) {
-				
 				OssAnalysis successOssInfo = ossService.getAutoAnalysisSuccessOssInfo(userData.getReferenceOssId());
 				
 				if (successOssInfo != null) {
@@ -4567,7 +4566,7 @@ public class CommonFunction extends CoTopComponent {
 							String newestMergeNickName = "";
 							if (newestOssInfo != null) {
 								newestMergeNickName = CommonFunction.mergeNickname(totalAnalysis, newestOssInfo.getOssNickname()); // 사용자 작성 정보 & 최신등록정보 nickname Merge
-								newestOssInfo.setOssNickname(newestMergeNickName);
+//								newestOssInfo.setOssNickname(newestMergeNickName);
 							}else {
 								newestMergeNickName = CommonFunction.mergeNickname(totalAnalysis, null);
 							}
@@ -4584,7 +4583,7 @@ public class CommonFunction extends CoTopComponent {
 								totalNewestOssInfo.setGridId(""+gridSeq++);
 								totalNewestOssInfo.setOssVersion(userData.getOssVersion());
 								totalNewestMergeNickName = CommonFunction.mergeNickname(totalAnalysis, totalNewestOssInfo.getOssNickname()); // 사용자 작성 정보 & 최신등록정보 nickname Merge
-								totalNewestOssInfo.setOssNickname(totalNewestMergeNickName);
+//								totalNewestOssInfo.setOssNickname(totalNewestMergeNickName);
 								totalNewestOssInfo.setJobSeq(jobSeq);
 							}else {
 								totalNewestMergeNickName = CommonFunction.mergeNickname(totalAnalysis, null);
@@ -4601,8 +4600,8 @@ public class CommonFunction extends CoTopComponent {
 					
 					if (ossAnalysisByNickList != null && !ossAnalysisByNickList.isEmpty()) {
 						for (OssAnalysis oa : ossAnalysisByNickList) {
-							String mergeNickname = CommonFunction.mergeNickname(totalAnalysis, oa.getOssNickname());
-							oa.setOssNickname(mergeNickname);
+//							String mergeNickname = CommonFunction.mergeNickname(totalAnalysis, oa.getOssNickname());
+//							oa.setOssNickname(mergeNickname);
 							
 							if (totalNewestOssInfo != null) {
 								if (!totalNewestOssInfo.getOssName().equalsIgnoreCase(oa.getOssName())) {
@@ -4646,9 +4645,9 @@ public class CommonFunction extends CoTopComponent {
 							if (newestOssInfo.getOssNickname() != null) {
 								userData.setOssNickname(CommonFunction.mergeNickname(userData, newestOssInfo.getOssNickname()));
 							}
-							if (userData.getOssNickname() != null) {
-								newestOssInfo.setOssNickname(CommonFunction.mergeNickname(newestOssInfo, userData.getOssNickname()));
-							}
+//							if (userData.getOssNickname() != null) {
+//								newestOssInfo.setOssNickname(CommonFunction.mergeNickname(newestOssInfo, userData.getOssNickname()));
+//							}
 						}
 					}
 					
@@ -4682,7 +4681,7 @@ public class CommonFunction extends CoTopComponent {
 						
 						String totalNewestMergeNickName = CommonFunction.mergeNickname(totalAnalysis, totalNewestOssInfo.getOssNickname()); // 사용자 작성 정보 & 최신등록정보 nickname Merge
 						
-						totalNewestOssInfo.setOssNickname(totalNewestMergeNickName);
+//						totalNewestOssInfo.setOssNickname(totalNewestMergeNickName);
 						totalAnalysis.setOssNickname(totalNewestMergeNickName);
 						
 						askalono.setOssNickname(totalNewestMergeNickName);
