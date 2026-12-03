@@ -3271,6 +3271,9 @@ public class ProjectController extends CoTopComponent {
 		Project project = new Project();
 		project.setPrjId(prjId);
 		project = projectService.getProjectDetail(project);
+		if (CoConstDef.CD_DTL_NOTICE_TYPE_SECURITYONLY.equals(project.getDistributionType())) {
+			return makeJsonResponseHeader();
+		}
 		if (CoConstDef.CD_NOTICE_TYPE_PLATFORM_GENERATED.equals(project.getNoticeType())) {
 			bom = CoConstDef.CD_DTL_COMPONENT_ID_ANDROID_BOM;
 			Type androidType = new TypeToken<List<ProjectIdentification>>() {}.getType();
