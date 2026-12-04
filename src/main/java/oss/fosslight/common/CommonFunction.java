@@ -35,17 +35,22 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Scanner;
+import java.util.Set;
 import java.util.TimeZone;
 import java.util.TreeMap;
 import java.util.UUID;
+import java.util.Vector;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.regex.Matcher;
@@ -89,6 +94,7 @@ import com.google.gson.reflect.TypeToken;
 import lombok.extern.slf4j.Slf4j;
 import oss.fosslight.CoTopComponent;
 import oss.fosslight.config.AppConstBean;
+import oss.fosslight.domain.CoCodeDtl;
 import oss.fosslight.domain.ComBean;
 import oss.fosslight.domain.LicenseHtmlGeneratorFromXml;
 import oss.fosslight.domain.LicenseMaster;
@@ -103,6 +109,7 @@ import oss.fosslight.domain.ProjectIdentification;
 import oss.fosslight.domain.T2File;
 import oss.fosslight.domain.T2Users;
 import oss.fosslight.domain.UploadFile;
+import oss.fosslight.domain.Vulnerability;
 import oss.fosslight.service.OssService;
 import oss.fosslight.service.PartnerService;
 import oss.fosslight.service.ProjectService;
@@ -116,6 +123,8 @@ import oss.fosslight.validation.custom.T2CoOssValidator;
 @Component("CommonFunction")
 @Slf4j
 public class CommonFunction extends CoTopComponent {
+	
+	private static final Pattern REVISION_PATTERN = Pattern.compile("-r\\d+");
 	
 	private static T2UserService t2UserService;
 	
@@ -1235,8 +1244,7 @@ public class CommonFunction extends CoTopComponent {
 	}
 	
 
-	public static Map<String, Object> mergeGridAndReport(List<ProjectIdentification> ossComponents,
-			List<List<ProjectIdentification>> ossComponentsLicense, List<ProjectIdentification> addComponents, String readType) {
+	public static Map<String, Object> mergeGridAndReport(List<ProjectIdentification> ossComponents, List<List<ProjectIdentification>> ossComponentsLicense, List<ProjectIdentification> addComponents, String readType) {
 		return makeGridDataFromReport(ossComponents, ossComponentsLicense, addComponents, null, null, readType);
 	}
 	
@@ -1248,11 +1256,12 @@ public class CommonFunction extends CoTopComponent {
 
 		ProjectIdentification gridBean;
 		ProjectIdentification gridLicenseBean;
+		int rNum = ThreadLocalRandom.current().nextInt(100000, 1000000);
 		int keyCnt = 1;
 		
 		for (OssComponents bean : reportData) {
 			gridBean = new ProjectIdentification();
-			gridBean.setGridId(CoConstDef.GRID_NEWROW_DEFAULT_PREFIX+fileSeq +"f"+keyCnt++);
+			gridBean.setGridId(CoConstDef.GRID_NEWROW_DEFAULT_PREFIX + fileSeq + "f" + rNum + keyCnt++);
 			gridBean.setComponentId(bean.getComponentId());
 			gridBean.setReferenceId(bean.getReferenceId());
 			gridBean.setReferenceDiv(bean.getReferenceDiv());
@@ -1260,19 +1269,19 @@ public class CommonFunction extends CoTopComponent {
 			gridBean.setOssName(bean.getOssName());
 			// oss version이 정수형인 경우 분석결과서 서식에 따라, ".0" 이 사라지는 경우를 위해 
 			// 기 등록된 oss에 존재하는 경우 자동으로 .0을 채워줌
-			if (!isEmpty(bean.getOssName()) && !isEmpty(bean.getOssVersion()) && StringUtil.isNumeric(bean.getOssVersion())) {
-				String _test = bean.getOssName().trim() + "_" + bean.getOssVersion().trim();
-				String _test2 = bean.getOssName().trim() + "_" + bean.getOssVersion().trim() + ".0";
-				if (!CoCodeManager.OSS_INFO_UPPER.containsKey(_test.toUpperCase()) 
-						&& CoCodeManager.OSS_INFO_UPPER.containsKey(_test2.toUpperCase())) {
-					if (!versionChangeCheckList.contains(bean.getOssName() + "_" + bean.getOssVersion())) {
-						versionChangeCheckList.add(bean.getOssName() + "_" + bean.getOssVersion());
-						versionChangeList.add(bean.getOssName() + " : " + bean.getOssVersion() + " => " + bean.getOssVersion().trim() + ".0");
-					}
-					
-					bean.setOssVersion(bean.getOssVersion().trim() + ".0");
-				}
-			}
+//			if (!isEmpty(bean.getOssName()) && !isEmpty(bean.getOssVersion()) && StringUtil.isNumeric(bean.getOssVersion())) {
+//				String _test = bean.getOssName().trim() + "_" + bean.getOssVersion().trim();
+//				String _test2 = bean.getOssName().trim() + "_" + bean.getOssVersion().trim() + ".0";
+//				if (!CoCodeManager.OSS_INFO_UPPER.containsKey(_test.toUpperCase()) 
+//						&& CoCodeManager.OSS_INFO_UPPER.containsKey(_test2.toUpperCase())) {
+//					if (!versionChangeCheckList.contains(bean.getOssName() + "_" + bean.getOssVersion())) {
+//						versionChangeCheckList.add(bean.getOssName() + "_" + bean.getOssVersion());
+//						versionChangeList.add(bean.getOssName() + " : " + bean.getOssVersion() + " => " + bean.getOssVersion().trim() + ".0");
+//					}
+//					
+//					bean.setOssVersion(bean.getOssVersion().trim() + ".0");
+//				}
+//			}
 			
 			gridBean.setOssVersion(bean.getOssVersion());
 			if (!isEmpty(bean.getDownloadLocation())) {
@@ -1295,26 +1304,25 @@ public class CommonFunction extends CoTopComponent {
 			gridBean.setBatPercentage(bean.getBatPercentage());
 			gridBean.setBatScore(bean.getBatScore());
 			gridBean.setLicenseDiv((bean.getOssComponentsLicense() != null && bean.getOssComponentsLicense().size() > 1) ? CoConstDef.LICENSE_DIV_MULTI : CoConstDef.LICENSE_DIV_SINGLE);
-			
 			gridBean.setCopyrightText(bean.getCopyrightText());
-			gridBean.setComments(bean.getComments());
 			
+			if (!isEmpty(avoidNull(bean.getComments(), ""))) {
+				gridBean.setComments(avoidNull(bean.getComments(), "").trim());
+			} else {
+				gridBean.setComments("");
+			}
 			if (!isEmpty(bean.getOssNickName())) {
 				gridBean.setOssNickName(bean.getOssNickName());
 			}
-			
 			if (!isEmpty(bean.getDependencies())) {
 				gridBean.setDependencies(bean.getDependencies());
 			}
-			
 			if (!isEmpty(bean.getCheckSum())) {
 				gridBean.setCheckSum(bean.getCheckSum());
 			}
-			
 			if (!isEmpty(bean.getTlsh())) {
 				gridBean.setTlsh(bean.getTlsh());
 			}
-			
 			if (!isEmpty(bean.getPackageUrl())) {
 				gridBean.setPackageUrl(bean.getPackageUrl());
 			}
@@ -1338,7 +1346,6 @@ public class CommonFunction extends CoTopComponent {
 					gridLicenseBean.setEditable(license.getEditable());
 					gridBean.addComponentLicenseList(gridLicenseBean);
 					
-
 					if (!isEmpty(license.getLicenseText())) {
 						licenseText += (!isEmpty(licenseText) ? "\r\n" : "") + license.getLicenseText();
 					}				
@@ -1351,9 +1358,7 @@ public class CommonFunction extends CoTopComponent {
 				} else {
 					gridBean.setLicenseName(CommonFunction.makeLicenseExpressionIdentify(gridBean.getComponentLicenseList()));
 				}
-				
 			}
-			
 			resultList.add(gridBean);
 		}
 	
@@ -1604,10 +1609,14 @@ public class CommonFunction extends CoTopComponent {
 		Map<String, Object> resultMap = new HashMap<>();
 		
 		if (reportData != null) {
+			Set<String> reportKey = new HashSet<>();
 			Map<String, OssComponents> reportMap = new HashMap<>();
+			
 			for (OssComponents report : reportData) {
 				String key = (report.getOssName() + "_" + report.getOssVersion() + "_" + report.getCveId()).toUpperCase();
-				reportMap.put(key, report);
+				if (reportKey.add(key)) {
+					reportMap.put(key, report);
+				}
 			}
 			
 			for (OssComponents bean : ossComponents) {
@@ -2561,7 +2570,14 @@ public class CommonFunction extends CoTopComponent {
 		String type = "";
 		
 		if (!isEmpty(fileName)) {
-			type = "application/octet-stream";
+			String normalized = fileName.toLowerCase();
+			if (normalized.endsWith(".xlsx")) {
+				type = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+			} else if (normalized.endsWith(".xls")) {
+				type = "application/vnd.ms-excel";
+			} else {
+				type = "application/octet-stream";
+			}
 		}
 		
 		return type;
@@ -2806,36 +2822,41 @@ public class CommonFunction extends CoTopComponent {
 		List<String> licenseNameList = new ArrayList<String>();
 		
 		for (OssLicense bean : list) {
-			ProjectIdentification liBean = new ProjectIdentification();
-			liBean.setLicenseId(bean.getLicenseId());
-			liBean.setOssLicenseComb(bean.getOssLicenseComb());
-			liBean.setLicenseName(bean.getLicenseName());
-			liBean.setLicenseText(selectedLicenseBean.getLicenseText());
-			liBean.setComponentId(selectedLicenseBean.getComponentId());
-			liBean.setGridId(selectedLicenseBean.getGridId());
-			
-			if (bean.getLicenseName().toUpperCase().trim().equals(selectedLicenseName.toUpperCase().trim())) {
-				boolean isDup = false;
-				
-				for (String licenseName : licenseNameList){
-					if (licenseName.toUpperCase().trim().equals(bean.getLicenseName().toUpperCase().trim())){
-						isDup = true;
-					}
-				}
-				
-				if (isDup){
-					liBean.setExcludeYn(CoConstDef.FLAG_YES);
-				}else{
-					liBean.setExcludeYn(CoConstDef.FLAG_NO);
-				}
-				
-				hasLicense = true;
-			} else {
-				liBean.setExcludeYn(CoConstDef.FLAG_YES);
+			if (isEmpty(selectedLicenseName)) {
+				continue;
 			}
-			
-			licenseNameList.add(bean.getLicenseName());
-			licenseList.add(liBean);
+			if (selectedLicenseName.equalsIgnoreCase(bean.getLicenseName())) {
+				ProjectIdentification liBean = new ProjectIdentification();
+				liBean.setLicenseId(bean.getLicenseId());
+				liBean.setOssLicenseComb(bean.getOssLicenseComb());
+				liBean.setLicenseName(bean.getLicenseName());
+				liBean.setLicenseText(selectedLicenseBean.getLicenseText());
+				liBean.setComponentId(selectedLicenseBean.getComponentId());
+				liBean.setGridId(selectedLicenseBean.getGridId());
+				
+				if (bean.getLicenseName().toUpperCase().trim().equals(selectedLicenseName.toUpperCase().trim())) {
+					boolean isDup = false;
+					
+					for (String licenseName : licenseNameList){
+						if (licenseName.toUpperCase().trim().equals(bean.getLicenseName().toUpperCase().trim())){
+							isDup = true;
+						}
+					}
+					
+					if (isDup){
+						liBean.setExcludeYn(CoConstDef.FLAG_YES);
+					}else{
+						liBean.setExcludeYn(CoConstDef.FLAG_NO);
+					}
+					
+					hasLicense = true;
+				} else {
+//					liBean.setExcludeYn(CoConstDef.FLAG_YES);
+				}
+				
+				licenseNameList.add(bean.getLicenseName());
+				licenseList.add(liBean);
+			}
 		}
 		
 		if (!hasLicense) {
@@ -3904,18 +3925,20 @@ public class CommonFunction extends CoTopComponent {
 					boolean isNumberFormat = numberFormatColumns.contains(StringUtil.convertToUnderScore(field).toUpperCase());
 					
 					if (!isEmpty(field) && !isEmpty(data)) {
-						for ( String key : exceptionMap.keySet() ){ 
-							if (field.equalsIgnoreCase(key)) {
-								field = exceptionMap.get(key);
-							}
-						}
-						
 						boolean dateB = false;
-						
 						for (String dateF : dateField) {
 							if (field.equalsIgnoreCase(dateF)) {
 								dateB = true;
 							}
+						}
+						
+						boolean exceptionField = false;
+						for (String key : exceptionMap.keySet()) {
+						    if (field.equalsIgnoreCase(key)) {
+						        field = exceptionMap.get(key);
+						        exceptionField = true;
+						        break;
+						    }
 						}
 						
 						switch(op) {
@@ -4025,7 +4048,7 @@ public class CommonFunction extends CoTopComponent {
 								break;
 						}
 						
-						if (!upperFlag){
+						if (!upperFlag && !exceptionField) {
 							field = StringUtil.convertToUnderScore(field).toUpperCase();
 						}
 						
@@ -4284,8 +4307,10 @@ public class CommonFunction extends CoTopComponent {
 			
 			userData.setGroupId(userData.getGridId()); // groupId는 user가 입력한 row의 grid Id임.
 			
+			String jobSeq = bean.getJobSeq();
+			userData.setJobSeq(jobSeq);
+			
 			if (CoConstDef.FLAG_YES.equals(userData.getCompleteYn()) && !isEmpty(userData.getReferenceOssId())) {
-				
 				OssAnalysis successOssInfo = ossService.getAutoAnalysisSuccessOssInfo(userData.getReferenceOssId());
 				
 				if (successOssInfo != null) {
@@ -4299,6 +4324,7 @@ public class CommonFunction extends CoTopComponent {
 					successOssInfo.setResult("true");
 					successOssInfo.setCompleteYn(userData.getCompleteYn());
 					successOssInfo.setReferenceOssId(userData.getReferenceOssId());
+					successOssInfo.setJobSeq(jobSeq);
 					changeAnalysisResultList.add(successOssInfo);
 					
 					continue;
@@ -4430,7 +4456,18 @@ public class CommonFunction extends CoTopComponent {
 				OssAnalysis scancode = new OssAnalysis(userData.getGridId(), customOssName, bean.getOssVersion(), duplicateNickname
 						, scancodeLicense, copyright, downloadLocation
 						, bean.getHomepage(), null, comment, bean.getResult(), "Scancode 분석 결과"); // scancode 정보
-				
+				totalAnalysis.setAskalonoLicense(bean.getAskalonoLicense());
+				totalAnalysis.setScancodeLicense(bean.getScancodeLicense());
+				totalAnalysis.setNeedReviewLicenseScanode(bean.getNeedReviewLicenseScanode());
+				totalAnalysis.setJobSeq(jobSeq);
+				askalono.setAskalonoLicense(bean.getAskalonoLicense());
+				askalono.setScancodeLicense(bean.getScancodeLicense());
+				askalono.setNeedReviewLicenseScanode(bean.getNeedReviewLicenseScanode());
+				askalono.setJobSeq(jobSeq);
+				scancode.setAskalonoLicense(bean.getAskalonoLicense());
+				scancode.setScancodeLicense(bean.getScancodeLicense());
+				scancode.setNeedReviewLicenseScanode(bean.getNeedReviewLicenseScanode());
+				scancode.setJobSeq(jobSeq);
 				List<OssAnalysis> ossAnalysisByNickList = new ArrayList<>();
 				OssAnalysis ossInfoByNick = null;
 				int idx = 1;
@@ -4487,6 +4524,10 @@ public class CommonFunction extends CoTopComponent {
 									, license.substring(0, license.length()-1), ossInfoByNickList.get(0).getCopyright(), ossInfoByNickList.get(0).getDownloadLocation()
 									, ossInfoByNickList.get(0).getHomepage(), null, comment, "", analysisTitle + " 최신 등록 정보"); // nick oss 최신정보
 							ossInfoByNick.setGridId(CoConstDef.GRID_NEWROW_DEFAULT_PREFIX + idx);
+							ossInfoByNick.setAskalonoLicense(bean.getAskalonoLicense());
+							ossInfoByNick.setScancodeLicense(bean.getScancodeLicense());
+							ossInfoByNick.setNeedReviewLicenseScanode(bean.getNeedReviewLicenseScanode());
+							ossInfoByNick.setJobSeq(jobSeq);
 							
 							ossAnalysisByNickList.add(ossInfoByNick);
 						}
@@ -4518,13 +4559,14 @@ public class CommonFunction extends CoTopComponent {
 							newestOssInfo.setGridId(""+gridSeq++);
 							newestOssInfo.setOssVersion(bean.getOssVersion());
 							newestOssInfo.setComment(comment);
+							newestOssInfo.setJobSeq(jobSeq);
 						}
 						
 						if (userData.getOssName().toUpperCase().equals(totalAnalysis.getOssName().toUpperCase())) {
 							String newestMergeNickName = "";
 							if (newestOssInfo != null) {
 								newestMergeNickName = CommonFunction.mergeNickname(totalAnalysis, newestOssInfo.getOssNickname()); // 사용자 작성 정보 & 최신등록정보 nickname Merge
-								newestOssInfo.setOssNickname(newestMergeNickName);
+//								newestOssInfo.setOssNickname(newestMergeNickName);
 							}else {
 								newestMergeNickName = CommonFunction.mergeNickname(totalAnalysis, null);
 							}
@@ -4541,7 +4583,8 @@ public class CommonFunction extends CoTopComponent {
 								totalNewestOssInfo.setGridId(""+gridSeq++);
 								totalNewestOssInfo.setOssVersion(userData.getOssVersion());
 								totalNewestMergeNickName = CommonFunction.mergeNickname(totalAnalysis, totalNewestOssInfo.getOssNickname()); // 사용자 작성 정보 & 최신등록정보 nickname Merge
-								totalNewestOssInfo.setOssNickname(totalNewestMergeNickName);
+//								totalNewestOssInfo.setOssNickname(totalNewestMergeNickName);
+								totalNewestOssInfo.setJobSeq(jobSeq);
 							}else {
 								totalNewestMergeNickName = CommonFunction.mergeNickname(totalAnalysis, null);
 							} 
@@ -4557,8 +4600,8 @@ public class CommonFunction extends CoTopComponent {
 					
 					if (ossAnalysisByNickList != null && !ossAnalysisByNickList.isEmpty()) {
 						for (OssAnalysis oa : ossAnalysisByNickList) {
-							String mergeNickname = CommonFunction.mergeNickname(totalAnalysis, oa.getOssNickname());
-							oa.setOssNickname(mergeNickname);
+//							String mergeNickname = CommonFunction.mergeNickname(totalAnalysis, oa.getOssNickname());
+//							oa.setOssNickname(mergeNickname);
 							
 							if (totalNewestOssInfo != null) {
 								if (!totalNewestOssInfo.getOssName().equalsIgnoreCase(oa.getOssName())) {
@@ -4602,9 +4645,9 @@ public class CommonFunction extends CoTopComponent {
 							if (newestOssInfo.getOssNickname() != null) {
 								userData.setOssNickname(CommonFunction.mergeNickname(userData, newestOssInfo.getOssNickname()));
 							}
-							if (userData.getOssNickname() != null) {
-								newestOssInfo.setOssNickname(CommonFunction.mergeNickname(newestOssInfo, userData.getOssNickname()));
-							}
+//							if (userData.getOssNickname() != null) {
+//								newestOssInfo.setOssNickname(CommonFunction.mergeNickname(newestOssInfo, userData.getOssNickname()));
+//							}
 						}
 					}
 					
@@ -4634,10 +4677,11 @@ public class CommonFunction extends CoTopComponent {
 						totalNewestOssInfo.setGridId(""+gridSeq++);
 						totalNewestOssInfo.setOssVersion(bean.getOssVersion());
 						totalNewestOssInfo.setComment(comment);
+						totalNewestOssInfo.setJobSeq(jobSeq);
 						
 						String totalNewestMergeNickName = CommonFunction.mergeNickname(totalAnalysis, totalNewestOssInfo.getOssNickname()); // 사용자 작성 정보 & 최신등록정보 nickname Merge
 						
-						totalNewestOssInfo.setOssNickname(totalNewestMergeNickName);
+//						totalNewestOssInfo.setOssNickname(totalNewestMergeNickName);
 						totalAnalysis.setOssNickname(totalNewestMergeNickName);
 						
 						askalono.setOssNickname(totalNewestMergeNickName);
@@ -4725,6 +4769,7 @@ public class CommonFunction extends CoTopComponent {
 							newestOssInfo.setOssVersion(!isEmpty(bean.getOssVersion()) ? bean.getOssVersion() : userData.getOssVersion());
 							newestOssInfo.setGridId(""+gridSeq++);
 							newestOssInfo.setComment(comment);
+							newestOssInfo.setJobSeq(jobSeq);
 							
 							changeAnalysisResultList.add(newestOssInfo); // seq 2 : 최신등록 정보
 						}
@@ -4740,8 +4785,12 @@ public class CommonFunction extends CoTopComponent {
 		}
 		
 		changeAnalysisResultList = changeAnalysisResultList.stream()
-						          .collect(Collectors.groupingBy(vo -> avoidNull(vo.getGroupId()) + "|" + avoidNull(vo.getTitle()) + "|" + avoidNull(vo.getOssName()) + "|" + avoidNull(vo.getOssVersion()), LinkedHashMap::new, Collectors.toList()))
-						          .values().stream().flatMap(List::stream).collect(Collectors.toList());
+			    					.collect(Collectors.toMap(
+			    						vo -> avoidNull(vo.getGroupId()) + "|" + avoidNull(vo.getTitle()) + "|" + avoidNull(vo.getOssName()) + "|" + avoidNull(vo.getOssVersion()),
+			    						vo -> vo,
+			    						(existing, replacement) -> existing,
+			    						LinkedHashMap::new
+			    					)).values().stream().collect(Collectors.toList());
 		
 		getAnalysisValidation(map, changeAnalysisResultList);
 		map.replace("rows", changeAnalysisResultList);
@@ -4793,7 +4842,7 @@ public class CommonFunction extends CoTopComponent {
 		for (UploadFile f : list) {
 			if (f.getSize() > CoConstDef.CD_XLSX_UPLOAD_FILE_SIZE_LIMIT && f.getFileExt().contains("xls")){
 				result.add("FILE_SIZE_LIMIT_OVER");
-				result.add("The excel file exceeded 5MB.<br>Please delete the blank row or unnecessary data, and then upload it.");
+				result.add(getMessage("msg.file.upload.size.limit"));
 				
 				break;
 			}
@@ -4809,7 +4858,7 @@ public class CommonFunction extends CoTopComponent {
 		for (UploadFile f : list) {
 			if (f.getSize() > CoConstDef.CD_CSV_UPLOAD_FILE_SIZE_LIMIT && f.getFileExt().contains("csv")){
 				result.add("FILE_SIZE_LIMIT_OVER");
-				result.add("The file exceeded 5MB.<br>Please delete the blank row or unnecessary data, and then upload it.");
+				result.add(getMessage("msg.file.upload.size.limit"));
 				nextCheck = true;
 				break;
 			}
@@ -5479,12 +5528,15 @@ public class CommonFunction extends CoTopComponent {
 		return distributionDuplicateMsg;
 	}
 
-	public static String convertCveIdToLink(String cveId) {
+	public static String convertCveIdToLink(String cveId, String type) {
 		if (StringUtil.isEmpty(cveId)) {
 			return "";
 		}
-		return cveId.replaceAll("((cve|CVE)-[0-9]{4}-[0-9]{4,})",
-				"<a href='https://nvd.nist.gov/vuln/detail/$1' target='_blank'>$1<a/>");
+		if (isEmpty(type) || type.equalsIgnoreCase("NVD")) {
+			return cveId.replaceAll("((cve|CVE)-[0-9]{4}-[0-9]{4,})", "<a href='https://nvd.nist.gov/vuln/detail/$1' target='_blank'>$1<a/>");
+		} else {
+			return "<a href='https://osv.dev/vulnerability/" + cveId.trim() + "' target='_blank'>" + cveId.trim() + "</a>";
+		}
 	}
 
 	public static List<ProjectIdentification> removeDuplicateLicense(List<ProjectIdentification> ossComponents) {
@@ -5691,34 +5743,52 @@ public class CommonFunction extends CoTopComponent {
 				case CoConstDef.CD_LICENSE_TYPE_PMS:
 					if (pmsCnt == 0) {
 						licenseList = andList;
-						pmsCnt++;
+					} else {
+						licenseList = determineHighestPriorityLicense(licenseList, andList);
 					}
+					pmsCnt++;
 					
 					break;
 				case CoConstDef.CD_LICENSE_TYPE_WCP:
-					if (pmsCnt == 0 && wcpCnt == 0) {
-						licenseList = andList;
+					if (pmsCnt == 0) {
+						if (wcpCnt == 0) {
+							licenseList = andList;
+						} else {
+							licenseList = determineHighestPriorityLicense(licenseList, andList);
+						}
 						wcpCnt++;
 					}
 					
 					break;
 				case CoConstDef.CD_LICENSE_TYPE_CP:
-					if (pmsCnt == 0 && wcpCnt == 0 && cpCnt == 0) {
-						licenseList = andList;
+					if (pmsCnt == 0 && wcpCnt == 0) {
+						if (cpCnt == 0) {
+							licenseList = andList;
+						} else {
+							licenseList = determineHighestPriorityLicense(licenseList, andList);
+						}
 						cpCnt++;
 					}
 					
 					break;
 				case CoConstDef.CD_LICENSE_TYPE_PF:
-					if (pmsCnt == 0 && wcpCnt == 0 && cpCnt == 0 && pfCnt == 0) {
-						licenseList = andList;
+					if (pmsCnt == 0 && wcpCnt == 0 && cpCnt == 0) {
+						if (pfCnt == 0) {
+							licenseList = andList;
+						} else {
+							licenseList = determineHighestPriorityLicense(licenseList, andList);
+						}
 						pfCnt++;
 					}
 					
 					break;
 				case CoConstDef.CD_LICENSE_TYPE_NA:
-					if (pmsCnt == 0 && wcpCnt == 0 && cpCnt == 0 && pfCnt == 0 && naCnt == 0) {
-						licenseList = andList;
+					if (pmsCnt == 0 && wcpCnt == 0 && cpCnt == 0 && pfCnt == 0) {
+						if (naCnt == 0) {
+							licenseList = andList;
+						} else {
+							licenseList = determineHighestPriorityLicense(licenseList, andList);
+						}
 						naCnt++;
 					}
 					
@@ -5727,6 +5797,60 @@ public class CommonFunction extends CoTopComponent {
 		}
 		
 		return licenseList;
+	}
+
+	private static List<ProjectIdentification> determineHighestPriorityLicense(List<ProjectIdentification> licenseList, List<ProjectIdentification> andList) {
+		Comparator<ProjectIdentification> licenseComparator = (p1, p2) -> {
+	        boolean p1HasNoRestriction = isEmpty(p1.getRestriction());
+	        boolean p2HasNoRestriction = isEmpty(p2.getRestriction());
+	        
+	        if (p1HasNoRestriction != p2HasNoRestriction) {
+	            return p1HasNoRestriction ? -1 : 1;
+	        }
+
+	        Vector<CoCodeDtl> disclosingSrcList = CoCodeManager.getCodeDtlsRegardlessUseYn(CoConstDef.CD_SOURCE_CODE_DISCLOSURE_SCOPE);
+	        int p1Order = 1;
+	        int p2Order = 1;
+	        
+	        if (disclosingSrcList != null) {
+	        	for (CoCodeDtl bean : disclosingSrcList) {
+	        		if (bean.getCdDtlNo().equals(p1.getDisclosingSrc())) {
+	        			p1Order = bean.getCdOrder();
+	        		}
+	        		if (bean.getCdDtlNo().equals(p2.getDisclosingSrc())) {
+	        			p2Order = bean.getCdOrder();
+	        		}
+	        	}
+	        }
+	        
+	        if (p1Order != p2Order) {
+	            return Integer.compare(p1Order, p2Order);
+	        }
+	        
+	        String p1Name = avoidNull(p1.getLicenseName());
+	        String p2Name = avoidNull(p2.getLicenseName());
+	        return p1Name.compareToIgnoreCase(p2Name);
+	    };
+		
+	    ProjectIdentification topLicense = !CollectionUtils.isEmpty(licenseList) ? licenseList.stream().min(licenseComparator).orElse(null) : null;
+	    ProjectIdentification topAndLicense = !CollectionUtils.isEmpty(andList) ? andList.stream().min(licenseComparator).orElse(null) : null;
+
+	    List<ProjectIdentification> resultList = new ArrayList<>();
+	    
+	    if (topLicense != null && topAndLicense != null) {
+	        int finalCompare = licenseComparator.compare(topLicense, topAndLicense);
+	        if (finalCompare <= 0) {
+	            resultList.addAll(licenseList);
+	        } else {
+	            resultList.addAll(andList);
+	        }
+	    } else if (topLicense != null) {
+	    	resultList.addAll(licenseList);
+	    } else if (topAndLicense != null) {
+	    	resultList.addAll(andList);
+	    }
+	    
+		return resultList;
 	}
 
 	public static List<String> checkUserPermissions(String userId, String[] prjIds, String gubn) {
@@ -6369,44 +6493,6 @@ public class CommonFunction extends CoTopComponent {
 		}
 	}
 
-	public static OssMaster getOssVulnerabilityInfo(OssMaster ossMaster) {
-		OssMaster bean = null;
-		if (!isEmpty(ossMaster.getIncludeCpe()) && CoConstDef.FLAG_YES.equals(avoidNull(ossMaster.getInCpeMatchFlag()))) {
-			List<String> includeCpeList = new ArrayList<>();
-			for (String includeCpe : ossMaster.getIncludeCpe().split(",")) {
-				String[] splitIncludeCpe = includeCpe.split(":");
-				if (splitIncludeCpe.length > 2 && splitIncludeCpe.length == 13) {
-					includeCpeList.add(splitIncludeCpe[3] + ":" + splitIncludeCpe[4]);
-				} else {
-					includeCpeList.add(includeCpe);
-				}
-			}
-			if (!includeCpeList.isEmpty()) {
-				ossMaster.setIncludeCpes(includeCpeList.toArray(new String[includeCpeList.size()]));
-			}
-		}
-		if (!isEmpty(ossMaster.getExcludeCpe())) {
-			List<String> excludeCpeList = new ArrayList<>();
-			for (String excludeCpe : ossMaster.getExcludeCpe().split(",")) {
-				String[] splitExcludeCpe = excludeCpe.split(":");
-				if (splitExcludeCpe.length > 2 && splitExcludeCpe.length == 13) {
-					excludeCpeList.add(splitExcludeCpe[3] + ":" + splitExcludeCpe[4]);
-				} else {
-					excludeCpeList.add(excludeCpe);
-				}
-			}
-			if (!excludeCpeList.isEmpty()) {
-				ossMaster.setExcludeCpes(excludeCpeList.toArray(new String[excludeCpeList.size()]));
-			}
-		}
-		if (!isEmpty(ossMaster.getOssVersionAlias())) {
-			String[] ossVersionAliases = Arrays.stream(ossMaster.getOssVersionAlias().split(",")).map(String::trim).toArray(String[]::new);
-			ossMaster.setOssVersionAliases(ossVersionAliases);
-		}
-		bean = ossService.getOssVulnerabilityInfo(ossMaster);
-		return bean;
-	}
-
 	public static String normalizeText(String text) {
 	    text = Jsoup.parse(text).text();
 	    text = text.replace("\r\n", "\n").replace("\r", "\n");
@@ -6416,5 +6502,599 @@ public class CommonFunction extends CoTopComponent {
 	    text = Normalizer.normalize(text, Normalizer.Form.NFC);
 	    return text;
 	}
-}
 
+	public static boolean hasProjectChanged(Project before, Project after) {
+		if (before == null || after == null) {
+	        return true;
+	    }
+
+	    boolean isChanged = !Objects.equals(before.getPrjName(), after.getPrjName())
+				        || !Objects.equals(before.getPrjVersion(), after.getPrjVersion())
+				        || !Objects.equals(before.getPublicYn(), after.getPublicYn())
+				        || !Objects.equals(before.getOsType(), after.getOsType())
+				        || !Objects.equals(before.getDistributionType(), after.getDistributionType())
+				        || !Objects.equals(before.getNetworkServerType(), after.getNetworkServerType())
+				        || !Objects.equals(before.getDistributeTarget(), after.getDistributeTarget())
+				        || !Objects.equals(before.getNoticeType(), after.getNoticeType())
+				        || !Objects.equals(before.getPriority(), after.getPriority())
+				        || !Objects.equals(before.getSecMailDesc(), after.getSecMailDesc())
+				        || !Objects.equals(before.getSecPersonNm(), after.getSecPersonNm())
+				        || !Objects.equals(before.getComment(), after.getComment())
+				        || !Objects.equals(before.getReviewer(), after.getReviewer())
+				        || !Objects.equals(before.getDivision(), after.getDivision())
+				        || !Objects.equals(before.getCreator(), after.getCreator());
+
+	    if (isChanged) {
+	    	return true;
+	    }
+	    if (!Objects.equals(before.getModelListInfo(), after.getModelListInfo())) {
+	    	return true;
+	    }
+	    if (!Objects.equals(before.getWatcherListInfo(), after.getWatcherListInfo())) {
+	    	return true;
+	    }
+	    return false;
+	}
+	
+	public static String configurePackageUrl(OssComponents bean) {
+		String key = bean.getOssName() + "_" + avoidNull(bean.getOssVersion());
+		OssMaster om = CoCodeManager.OSS_INFO_UPPER.getOrDefault(key.toUpperCase(), null);
+		if (om != null) {
+			String purl = om.getPurl();
+			if (!isEmpty(purl)) {
+				List<String> purlList = Arrays.asList(purl.split(","));
+				String primaryPurlPriority = "";
+				String secondaryPurlPriority = "";
+				String tertiaryPurlPriority = "";
+				
+				for (String purlStr : purlList) {
+					if (!isEmpty(purlStr)) {
+						if (!purlStr.startsWith("pkg:github") && !purlStr.startsWith("pkg:generic")) {
+							primaryPurlPriority = purlStr.trim();
+							break;
+						}
+						if (purlStr.startsWith("pkg:github") && isEmpty(secondaryPurlPriority)) {
+							secondaryPurlPriority = purlStr.trim();
+						} else if (purlStr.startsWith("pkg:generic") && isEmpty(tertiaryPurlPriority)) {
+							tertiaryPurlPriority = purlStr.trim();
+						}
+					}
+				}
+				
+				if (!isEmpty(primaryPurlPriority)) {
+					return primaryPurlPriority;
+				} else if (!isEmpty(secondaryPurlPriority)) {
+					return secondaryPurlPriority;
+				} else if (!isEmpty(tertiaryPurlPriority)) {
+					return tertiaryPurlPriority;
+				}
+			}
+		}
+		return null;
+	}
+	
+	// 매모리 이슈 대응
+	private static final class OsvMatchKey {
+	    private final String ossName;
+	    private final String ossVersion;
+	    private final String id;
+
+	    public OsvMatchKey(String ossName, String ossVersion, String id) {
+	        this.ossName = ossName;
+	        this.ossVersion = ossVersion;
+	        this.id = id;
+	    }
+
+	    @Override
+	    public boolean equals(Object o) {
+	        if (this == o) return true;
+	        if (o == null || getClass() != o.getClass()) return false;
+	        OsvMatchKey that = (OsvMatchKey) o;
+	        return Objects.equals(ossName, that.ossName) &&
+	               Objects.equals(ossVersion, that.ossVersion) &&
+	               Objects.equals(id, that.id);
+	    }
+
+	    @Override
+	    public int hashCode() {
+	        return Objects.hash(ossName, ossVersion, id);
+	    }
+	}
+	
+	public static Map<String, Vulnerability> filterAndMergeOsvVulnerabilities(OssMaster bean, List<Vulnerability> rawFilteredList) {
+	    if (CollectionUtils.isEmpty(rawFilteredList)) {
+	        return Collections.emptyMap();
+	    }
+
+	    List<Vulnerability> versionPassedList = new ArrayList<>();
+	    Set<String> existingKeys = new HashSet<>();
+	    
+	    String uniqueKey;
+	    
+	    // 버전 검증 및 데이터 정제 단계 (메모리 가비지 생성 최소화)
+	    for (Vulnerability osvVulnInfo : rawFilteredList) {
+	        if (isEmpty(osvVulnInfo.getOssName()) && isEmpty(osvVulnInfo.getProduct())) {
+	            if (bean != null && !isEmpty(bean.getOssName())) {
+	                osvVulnInfo.setOssName(bean.getOssName());
+	            }
+	        } else if (isEmpty(osvVulnInfo.getOssName()) && !isEmpty(osvVulnInfo.getProduct())) {
+	            osvVulnInfo.setOssName(osvVulnInfo.getProduct());
+	        }
+	        
+	        if (isEmpty(osvVulnInfo.getOssVersion()) && isEmpty(osvVulnInfo.getVersion())) {
+	            if (bean != null) {
+	                osvVulnInfo.setOssVersion(bean.getOssVersion());
+	            }
+	        } else if (isEmpty(osvVulnInfo.getOssVersion()) && !isEmpty(osvVulnInfo.getVersion())) {
+	            osvVulnInfo.setOssVersion(osvVulnInfo.getVersion());
+	        }
+	        
+	        uniqueKey = generateKey(osvVulnInfo.getOssName(), osvVulnInfo.getOssVersion(), osvVulnInfo.getGroupKeyId(), null);
+	        
+	        String ossVersion = osvVulnInfo.getOssVersion();
+	        String searchVersionP1 = osvVulnInfo.getSearchVersionP1();
+	        String searchVersionP2 = osvVulnInfo.getSearchVersionP2();
+	        String searchVersionP3Yn = osvVulnInfo.getSearchVersionP3Yn();
+	        String affectedVersion = osvVulnInfo.getAffectedVersion();
+	        String ossVersionAlias = osvVulnInfo.getOssVersionAlias();
+	        
+	        if (!existingKeys.contains(uniqueKey)) {
+	            if (!isEmpty(ossVersion)) {
+	                if (isEmpty(searchVersionP1) && isEmpty(searchVersionP2)) {
+	                    continue;
+	                }
+	            } else {
+	                if (CoConstDef.FLAG_NO.equals(searchVersionP3Yn)) {
+	                    continue;
+	                }
+	            }
+	            
+	            boolean isMatched = false;
+	            if (!isEmpty(ossVersion)) {
+	                if (!isEmpty(searchVersionP1)) {
+	                	Set<String> versionSet = new HashSet<>();
+	                	if (searchVersionP1.contains("|")) {
+	                		String[] versionArray = searchVersionP1.split("[|]");
+	                		for (String version : versionArray) {
+	                			String[] versions = version.split(",");
+	                			for (String v : versions) {
+	                				versionSet.add(v.trim());
+	                			}
+	                		}
+	                	} else {
+	                		String[] versionArray = searchVersionP1.split(",");
+	                		for (String v : versionArray) {
+	                			versionSet.add(v.trim());
+	                		}
+	                	}
+	                	
+	                    String trimmedOssVer = ossVersion.trim();
+	                    if (versionSet.contains(trimmedOssVer)) {
+	                    	isMatched = true;
+	                    }
+	                    
+	                    if (!isMatched && !isEmpty(ossVersionAlias)) {
+	                    	for (String ossVersionAliasStr : ossVersionAlias.split(",")) {
+	                    		if (versionSet.contains(ossVersionAliasStr.trim())) {
+	    	                    	isMatched = true;
+	    	                    	break;
+	    	                    }
+	                    	}
+	                    }
+	                }
+	                
+	                if (!isMatched) {
+	                    boolean isMatchedInRange = false;
+	                    if (!isEmpty(searchVersionP2)) {
+	                        isMatchedInRange = isVersionInRange(ossVersion, searchVersionP2, affectedVersion);
+	                        if (!isMatchedInRange) {
+	                        	if (bean != null && bean.getOssVersionAliases() != null) {
+		                            for (String alias : bean.getOssVersionAliases()) {
+		                                if (isVersionInRange(alias, searchVersionP2, affectedVersion)) {
+		                                    isMatchedInRange = true;
+		                                    break;
+		                                }
+		                            }
+		                        }
+	                        	if (!isMatchedInRange && !isEmpty(ossVersionAlias)) {
+	                        		for (String ossVersionAliasStr : ossVersionAlias.split(",")) {
+	                        			if (isVersionInRange(ossVersionAliasStr, searchVersionP2, affectedVersion)) {
+		                                    isMatchedInRange = true;
+		                                    break;
+		                                }
+	    	                    	}
+	                        	}
+	                        }
+	                    }
+	                    if (!isMatchedInRange) {
+	                        continue;
+	                    }
+	                }
+	            }
+	        }
+	        
+	        versionPassedList.add(osvVulnInfo);
+	        existingKeys.add(uniqueKey);
+	    }
+
+	    // 크로스 매칭 매지 단계 (O(N^2) 전수조사 로직 제거)
+	    Map<String, Vulnerability> mergedOsvMap = new LinkedHashMap<>();
+	    
+	    // 동일 OSS명 + 버전 내에서 ID 혹은 Alias가 하나라도 겹치면 매핑하기 위한 역색인 인덱스 맵
+	    Map<OsvMatchKey, Vulnerability> indexMap = new HashMap<>();
+
+	    for (Vulnerability item : versionPassedList) {
+	        String ossName = !isEmpty(item.getOssName()) ? item.getOssName().trim() : "";
+	        String ossVersion = !isEmpty(item.getOssVersion()) ? item.getOssVersion().trim() : "";
+	        
+	        // 현재 아이템이 가진 모든 ID 후보군 모으기
+	        Set<String> currentIds = new HashSet<>();
+	        if (!isEmpty(item.getCveId())) {
+	            currentIds.add(item.getCveId().trim());
+	        }
+	        if (!isEmpty(item.getAliasId())) {
+	            for (String alias : item.getAliasId().split(",")) {
+	                if (!isEmpty(alias)) {
+	                    currentIds.add(alias.trim());
+	                }
+	            }
+	        }
+	        
+	        // 역색인 맵 조회를 통해 겹치는 기존 데이터가 있는지 O(1) 속도로 역추적
+	        Vulnerability existingItem = null;
+	        for (String id : currentIds) {
+	            OsvMatchKey searchKey = new OsvMatchKey(ossName, ossVersion, id);
+	            existingItem = indexMap.get(searchKey);
+	            if (existingItem != null) {
+	                break; // 겹치는 대상을 찾았으므로 즉시 탈출
+	            }
+	        }
+	        
+	        if (existingItem != null) {
+	            // [병합 처리] 기존 객체에 식별자 통합
+	            Set<String> combinedIds = new HashSet<>(currentIds);
+	            if (!isEmpty(existingItem.getCveId())) {
+	                combinedIds.add(existingItem.getCveId().trim());
+	            }
+	            if (!isEmpty(existingItem.getAliasId())) {
+	                for (String a : existingItem.getAliasId().split(",")) {
+	                    if (!isEmpty(a)) {
+	                        combinedIds.add(a.trim());
+	                    }
+	                }
+	            }
+	            
+	            String bestId = getPriorityRepresentativeId(combinedIds);
+	            existingItem.setId(bestId);
+	            existingItem.setCveId(bestId);
+	            
+	            combinedIds.remove(bestId);
+	            existingItem.setAliasId(!combinedIds.isEmpty() ? String.join(",", combinedIds) : "");
+	            
+	            if (isEmpty(existingItem.getPatchLink()) && !isEmpty(item.getPatchLink())) {
+	                existingItem.setPatchLink(item.getPatchLink());
+	            }
+	            
+	            // 병합 과정에서 추가되었을 수 있는 식별자들도 기존 객체를 가리키도록 인덱스 관계망 업데이트
+	            for (String id : currentIds) {
+	                indexMap.putIfAbsent(new OsvMatchKey(ossName, ossVersion, id), existingItem);
+	            }
+	        } else {
+	            // [신규 처리] 겹치는 식별자가 없다면 대표 ID 선정 후 등록
+	            String bestId = getPriorityRepresentativeId(currentIds);
+	            item.setId(bestId);
+	            item.setCveId(bestId);
+	            
+	            currentIds.remove(bestId);
+	            item.setAliasId(!currentIds.isEmpty() ? String.join(",", currentIds) : "");
+	            
+	            // 최종 결과 맵에 바인딩 (포맷팅 1회 제한)
+	            String mapKey = ossName + "_" + ossVersion + "_" + bestId;
+	            mergedOsvMap.put(mapKey, item);
+	            
+	            // 새로운 관계망을 역색인 인덱스에 보관 (이후 들어올 아이템들이 참조할 수 있도록)
+	            indexMap.put(new OsvMatchKey(ossName, ossVersion, bestId), item);
+	            if (!isEmpty(item.getAliasId())) {
+	                for (String alias : item.getAliasId().split(",")) {
+	                    if (!isEmpty(alias)) {
+	                        indexMap.put(new OsvMatchKey(ossName, ossVersion, alias.trim()), item);
+	                    }
+	                }
+	            }
+	        }
+	    }
+	    
+	    return mergedOsvMap;
+	}
+
+//	public static Map<String, Vulnerability> filterAndMergeOsvVulnerabilities(OssMaster bean, List<Vulnerability> rawFilteredList) {
+//		List<Vulnerability> versionPassedList = new ArrayList<>();
+//		Set<String> existingKeys = new HashSet<>();
+//		
+//		for (Vulnerability osvVulnInfo : rawFilteredList) {
+//			if (isEmpty(osvVulnInfo.getOssName()) && isEmpty(osvVulnInfo.getProduct())) {
+//				if (bean != null && !isEmpty(bean.getOssName())) {
+//					osvVulnInfo.setOssName(bean.getOssName());
+//				}
+//			} else if (isEmpty(osvVulnInfo.getOssName()) && !isEmpty(osvVulnInfo.getProduct())) {
+//				osvVulnInfo.setOssName(osvVulnInfo.getProduct());
+//			}
+//			if (isEmpty(osvVulnInfo.getOssVersion()) && isEmpty(osvVulnInfo.getVersion())) {
+//				if (bean != null) {
+//					osvVulnInfo.setOssVersion(bean.getOssVersion());
+//				}
+//			} else if (isEmpty(osvVulnInfo.getOssVersion()) && !isEmpty(osvVulnInfo.getVersion())) {
+//				osvVulnInfo.setOssVersion(osvVulnInfo.getVersion());
+//			}
+//		    // Version validation logic
+//		    String uniqueKey = generateKey(osvVulnInfo.getOssName(), osvVulnInfo.getOssVersion(), osvVulnInfo.getGroupKeyId(), null);
+//		    
+//		    String ossVersion = osvVulnInfo.getOssVersion();
+//		    String searchVersionP1 = osvVulnInfo.getSearchVersionP1();
+//		    String searchVersionP2 = osvVulnInfo.getSearchVersionP2();
+//		    String searchVersionP3Yn = osvVulnInfo.getSearchVersionP3Yn();
+//		    
+//		    if (!existingKeys.contains(uniqueKey)) {
+//		        if (!isEmpty(ossVersion)) {
+//		            if (isEmpty(searchVersionP1) && isEmpty(searchVersionP2)) {
+//		                continue;
+//		            }
+//		        } else {
+//		            if (CoConstDef.FLAG_NO.equals(searchVersionP3Yn)) {
+//		                continue;
+//		            }
+//		        }
+//		        
+//		        boolean isMatched = false;
+//		        if (!isEmpty(ossVersion)) {
+//		            if (!isEmpty(searchVersionP1)) {
+//		            	List<String> versions = new ArrayList<>();
+//		            	if (searchVersionP1.contains("|")) {
+//		            		versions = Arrays.asList(searchVersionP1.split("\\|"));
+//		            	} else {
+//		            		versions = Arrays.asList(searchVersionP1.split(","));
+//		            	}
+//		                for (String version : versions) {
+//		                    if (version.trim().equals(ossVersion.trim())) {
+//		                        isMatched = true;
+//		                        break;
+//		                    }
+//		                }
+//		            }
+//		            
+//		            if (!isMatched) {
+//		                boolean isMatchedInRange = false;
+//		                if (!isEmpty(searchVersionP2)) {
+//		                	isMatchedInRange = isVersionInRange(ossVersion, searchVersionP2);
+//		                	if (bean != null) {
+//		                		if (!isMatchedInRange && bean.getOssVersionAliases() != null) {
+//			                		for (String alias : bean.getOssVersionAliases()) {
+//			    	                    if (isVersionInRange(alias, searchVersionP2)) {
+//			    	                    	isMatchedInRange = true;
+//			    	                        break;
+//			    	                    }
+//			    	                }
+//			                	}
+//		                	}
+//		                }
+//		                if (!isMatchedInRange) {
+//		                    continue;
+//		                }
+//		            }
+//		        }
+//		    }
+//		    
+//		    // Add items that successfully passed version validation
+//		    versionPassedList.add(osvVulnInfo);
+//		    existingKeys.add(uniqueKey);
+//		}
+//
+//		// Cross-match and merge OSV IDs / Alias IDs within the same OSS Name & Version, then sort by priority
+//		Map<String, Vulnerability> mergedOsvMap = new LinkedHashMap<>();
+//		for (Vulnerability item : versionPassedList) {
+//		    String ossName = !isEmpty(item.getOssName()) ? item.getOssName().trim() : "";
+//		    String ossVersion = !isEmpty(item.getOssVersion()) ? item.getOssVersion().trim() : "";
+//		    
+//		    Set<String> currentIds = new HashSet<>();
+//		    if (!isEmpty(item.getCveId())) {
+//		    	currentIds.add(item.getCveId().trim());
+//		    }
+//		    if (!isEmpty(item.getAliasId())) {
+//		        for (String alias : item.getAliasId().split(",")) {
+//		            if (!isEmpty(alias)) {
+//		            	currentIds.add(alias.trim());
+//		            }
+//		        }
+//		    }
+//		    
+//		    String foundExistingKey = null;
+//		    for (Map.Entry<String, Vulnerability> entry : mergedOsvMap.entrySet()) {
+//		        Vulnerability existingItem = entry.getValue();
+//		        String exOssName = !isEmpty(existingItem.getOssName()) ? existingItem.getOssName().trim() : "";
+//		        String exOssVersion = !isEmpty(existingItem.getOssVersion()) ? existingItem.getOssVersion().trim() : "";
+//		        
+//		        // Check for ID overlap (including alias) only if OSS name and version are identical
+//		        if (exOssName.equals(ossName) && exOssVersion.equals(ossVersion)) {
+//		            Set<String> existingIds = new HashSet<>();
+//		            if (!isEmpty(existingItem.getCveId())) {
+//		            	existingIds.add(existingItem.getCveId().trim());
+//		            }
+//		            if (!isEmpty(existingItem.getAliasId())) {
+//		                for (String alias : existingItem.getAliasId().split(",")) {
+//		                    if (!isEmpty(alias)) {
+//		                    	existingIds.add(alias.trim());
+//		                    }
+//		                }
+//		            }
+//		            
+//		            boolean hasIntersection = false;
+//		            for (String id : currentIds) {
+//		                if (existingIds.contains(id)) {
+//		                    hasIntersection = true;
+//		                    break;
+//		                }
+//		            }
+//		            
+//		            if (hasIntersection) {
+//		                foundExistingKey = entry.getKey();
+//		                break;
+//		            }
+//		        }
+//		    }
+//		    
+//		    if (foundExistingKey != null) {
+//		        // If overlap exists, merge IDs with the existing item and re-determine the representative ID based on priority
+//		        Vulnerability existingItem = mergedOsvMap.get(foundExistingKey);
+//		        
+//		        Set<String> combinedIds = new HashSet<>(currentIds);
+//		        if (!isEmpty(existingItem.getCveId())) {
+//		        	combinedIds.add(existingItem.getCveId().trim());
+//		        }
+//		        if (!isEmpty(existingItem.getAliasId())) {
+//		            for (String a : existingItem.getAliasId().split(",")) {
+//		            	if(!isEmpty(a)) {
+//		            		combinedIds.add(a.trim());
+//		            	}
+//		            }
+//		        }
+//		        
+//		        String bestId = getPriorityRepresentativeId(combinedIds);
+//		        existingItem.setId(bestId);
+//		        existingItem.setCveId(bestId);
+//		        
+//		        combinedIds.remove(bestId);
+//		        existingItem.setAliasId(!combinedIds.isEmpty() ? String.join(",", combinedIds) : "");
+//		        
+//		        if (isEmpty(existingItem.getPatchLink()) && !isEmpty(item.getPatchLink())) {
+//		            existingItem.setPatchLink(item.getPatchLink());
+//		        }
+//		    } else {
+//		        // If no overlap, register as a single item and organize representative ID
+//		        String bestId = getPriorityRepresentativeId(currentIds);
+//		        item.setId(bestId);
+//		        item.setCveId(bestId);
+//		        
+//		        currentIds.remove(bestId);
+//		        item.setAliasId(!currentIds.isEmpty() ? String.join(",", currentIds) : "");
+//		        
+//		        String mapKey = String.format("%s_%s_%s", ossName, ossVersion, bestId);
+//		        mergedOsvMap.put(mapKey, item);
+//		    }
+//		}
+//		
+//		return mergedOsvMap;
+//	}
+	
+	private static String generateKey(String ossName, String ossVersion, String cveId, String cvssScore) {
+		if (!isEmpty(cvssScore)) {
+			return String.format("%s_%s_%s_%s", String.valueOf(ossName), String.valueOf(ossVersion), String.valueOf(cveId), String.valueOf(cvssScore));
+		} else {
+			return String.format("%s_%s_%s", String.valueOf(ossName), String.valueOf(ossVersion), String.valueOf(cveId));
+		}
+	}
+	
+	private static boolean isVersionInRange(String targetVersion, String rangeRaw, String affectedVersion) {
+        if (rangeRaw == null || rangeRaw.isEmpty() || "-".equals(rangeRaw)) {
+        	return false;
+        }
+        
+        String[] orRanges = rangeRaw.split("\\|");
+	    String[] affectedVersions = !isEmpty(affectedVersion) ? affectedVersion.split("\\s*,\\s*(?=\\[|\\()") : new String[0];
+
+	    for (int i = 0; i < orRanges.length; i++) {
+	        String[] parts = orRanges[i].split("~");
+	        if (parts.length < 2) {
+	        	continue;
+	        }
+
+	        String start = parts[0].trim();
+	        String end = parts[1].trim();
+
+	        int startCompare = compareVersion(targetVersion, start);
+	        int endCompare = compareVersion(targetVersion, end);
+
+	        boolean endExclusive = i < affectedVersions.length && affectedVersions[i].trim().endsWith(")");
+	        boolean endMatched = endExclusive ? endCompare < 0 : endCompare <= 0;
+
+	        if (startCompare >= 0 && endMatched) {
+	            return true;
+	        }
+	    }
+
+	    return false;
+    }
+	
+	private static int compareVersion(String v1, String v2) {
+		if ("0".equals(v1) || "0".equals(v2)) {
+			if ("0".equals(v1) && "0".equals(v2)) {
+				return 0;
+			}
+			return "0".equals(v1) ? -1 : 1;
+		}
+
+		String cleanV1 = REVISION_PATTERN.matcher(v1).replaceAll("");
+		String cleanV2 = REVISION_PATTERN.matcher(v2).replaceAll("");
+
+		String[] vals1 = cleanV1.split("\\.");
+		String[] vals2 = cleanV2.split("\\.");
+		int i = 0;
+
+		while (i < vals1.length && i < vals2.length && vals1[i].equals(vals2[i])) {
+			i++;
+		}
+
+		if (i < vals1.length && i < vals2.length) {
+			try {
+				int num1 = Integer.parseInt(vals1[i].replaceAll("[^0-9]", ""));
+				int num2 = Integer.parseInt(vals2[i].replaceAll("[^0-9]", ""));
+				return Integer.compare(num1, num2);
+			} catch (NumberFormatException e) {
+				return vals1[i].compareTo(vals2[i]);
+			}
+		}
+		return Integer.compare(vals1.length, vals2.length);
+	}
+	
+	private static String getPriorityRepresentativeId(Set<String> idSet) {
+		if (idSet == null || idSet.isEmpty()) {
+			return null;
+		}
+	    
+	    List<String> sortedList = new ArrayList<>(idSet);
+	    sortedList.sort((id1, id2) -> {
+	        int p1 = getPriorityScore(id1);
+	        int p2 = getPriorityScore(id2);
+	        if (p1 != p2) {
+	            return Integer.compare(p1, p2);
+	        }
+	        return id1.compareToIgnoreCase(id2);
+	    });
+	    
+	    return sortedList.get(0);
+	}
+
+	private static int getPriorityScore(String id) {
+	    if (id == null) {
+	    	return 3;
+	    }
+	    String upperId = id.toUpperCase();
+	    if (upperId.startsWith("CVE-")) {
+	        return 1;
+	    } else if (upperId.startsWith("GHSA-")) {
+	        return 2;
+	    }
+	    return 3;
+	}
+	
+	public static boolean isBigDecimal(String cvssScore) {
+		if (isEmpty(cvssScore) || cvssScore.trim().isEmpty() || ("-").equals(cvssScore)) {
+	        return false;
+	    }
+		try {
+			new BigDecimal(cvssScore);
+			return true;
+		} catch (NumberFormatException e) {
+			return false;
+		}
+	}
+}

@@ -8,6 +8,7 @@ package oss.fosslight.domain;
 import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 import oss.fosslight.common.CommonFunction;
 
@@ -304,6 +305,7 @@ public class ProjectIdentification extends ComBean implements Serializable, Comp
 	
 	/** The vulnerability. */
 	private String vulnerability;
+	private String skipVulnerabilityResolution;
 	
 	private String comments;
 	private String incCommentsFlag;
@@ -322,6 +324,8 @@ public class ProjectIdentification extends ComBean implements Serializable, Comp
 	
 	/** The Restriction. */
 	private String restriction;
+	
+	private String disclosingSrc;
 	
 	private String guireportFlag = "N";
 	
@@ -364,7 +368,12 @@ public class ProjectIdentification extends ComBean implements Serializable, Comp
 	private String refLoadedVal;
 	
 	private String originalDownloadLocation;
+	
 	private int urlSearchSeq;
+	
+	private int jobSeq;
+	
+	private Map<String, Object> filtersParam;
 	
 	public String getRedirectLocation() {
 		return redirectLocation;
@@ -1955,6 +1964,14 @@ public class ProjectIdentification extends ComBean implements Serializable, Comp
 		this.restriction = restriction;
 	}
 
+	public String getDisclosingSrc() {
+		return disclosingSrc;
+	}
+
+	public void setDisclosingSrc(String disclosingSrc) {
+		this.disclosingSrc = disclosingSrc;
+	}
+
 	public String getCvssScore2() {
 		return cvssScore2;
 	}
@@ -2234,5 +2251,29 @@ public class ProjectIdentification extends ComBean implements Serializable, Comp
 
 	public void setUrlSearchSeq(int urlSearchSeq) {
 		this.urlSearchSeq = urlSearchSeq;
+	}
+
+	public String getSkipVulnerabilityResolution() {
+		return skipVulnerabilityResolution;
+	}
+
+	public void setSkipVulnerabilityResolution(String skipVulnerabilityResolution) {
+		this.skipVulnerabilityResolution = skipVulnerabilityResolution;
+	}
+
+	public int getJobSeq() {
+		return jobSeq;
+	}
+
+	public void setJobSeq(int jobSeq) {
+		this.jobSeq = jobSeq;
+	}
+
+	public Map<String, Object> getFiltersParam() {
+		return filtersParam;
+	}
+
+	public void setFiltersParam(Map<String, Object> filtersParam) {
+		this.filtersParam = filtersParam;
 	}
 }

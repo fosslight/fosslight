@@ -70,6 +70,8 @@ public class Project extends ComBean implements Serializable {
 	/** The distribution type. */
 	private String distributionType;
 	
+	private String[] distributionTypes;
+	
 	/**  distribution type 코드의 상세 코드 설명 (유형에 따른 버튼 표시 제어를 위해 필요). */
 	private String distributionTypeOfCodeDtlExp;
 	
@@ -380,6 +382,8 @@ public class Project extends ComBean implements Serializable {
 	private String reqPerUserNms;
 	private String rejPerUserNm;
 	
+	private int jobSeq;
+	
 	public String getIgnoreUserCommentReg() {
 		return ignoreUserCommentReg;
 	}
@@ -404,6 +408,7 @@ public class Project extends ComBean implements Serializable {
 	
 	/** The identification csv file id. */
 	private String identificationCsvFileId;
+	private String copyIdentificationCsvFileId;
 	private String identificationCsvFileSeq;
 	
 	/** The dep csv file id. */
@@ -791,6 +796,8 @@ public class Project extends ComBean implements Serializable {
 	
 	private int prjAddIdx;
 	
+	private String actionType;
+	
 	/**
 	 * Gets the upd vuln.
 	 *
@@ -874,6 +881,12 @@ public class Project extends ComBean implements Serializable {
 	private String cvssScoreMax;
 	
 	private int prjRefIdx;
+	
+	private List<Project> prjAddList;
+	
+	private String resetFlag;
+	
+	private Map<String, Object> filtersParam;
 	
 	/**
 	 * Gets the prj id.
@@ -4901,7 +4914,15 @@ public class Project extends ComBean implements Serializable {
 	public String getIdentificationCsvFileFlag() {
 		return identificationCsvFileFlag;
 	}
-
+	
+	public void setCopyIdentificationCsvFileId(String copyIdentificationCsvFileId) {
+		this.copyIdentificationCsvFileId = copyIdentificationCsvFileId;
+	}
+	
+	public String getCopyIdentificationCsvFileId() {
+		return copyIdentificationCsvFileId;
+	}
+	
 	public void setIdentificationCsvFileFlag(String identificationCsvFileFlag) {
 		this.identificationCsvFileFlag = identificationCsvFileFlag;
 	}
@@ -4920,5 +4941,53 @@ public class Project extends ComBean implements Serializable {
 
 	public void setIdentificationCsvFileSeq(String identificationCsvFileSeq) {
 		this.identificationCsvFileSeq = identificationCsvFileSeq;
+	}
+
+	public String getActionType() {
+		return actionType;
+	}
+
+	public void setActionType(String actionType) {
+		this.actionType = actionType;
+	}
+
+	public List<Project> getPrjAddList() {
+		return prjAddList;
+	}
+
+	public void setPrjAddList(List<Project> prjAddList) {
+		this.prjAddList = prjAddList;
+	}
+
+	public String getResetFlag() {
+		return resetFlag;
+	}
+
+	public void setResetFlag(String resetFlag) {
+		this.resetFlag = resetFlag;
+	}
+
+	public String[] getDistributionTypes() {
+		return distributionTypes;
+	}
+
+	public void setDistributionTypes(String[] distributionTypes) {
+		this.distributionTypes = distributionTypes;
+	}
+
+	public Map<String, Object> getFiltersParam() {
+		return filtersParam;
+	}
+
+	public void setFiltersParam(Map<String, Object> filtersParam) {
+		this.filtersParam = filtersParam;
+	}
+
+	public int getJobSeq() {
+		return jobSeq;
+	}
+
+	public void setJobSeq(int jobSeq) {
+		this.jobSeq = jobSeq;
 	}
 }

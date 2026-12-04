@@ -38,7 +38,7 @@ public interface ProjectService extends HistoryConfig{
 
 	public String getDivision(Project project);
 
-	public void registComponentsThird(String prjId, String identificationSubStatusPartner, List<OssComponents> ossComponents, List<PartnerMaster> thirdPartyList);
+	public void registComponentsThird(String prjId, String identificationSubStatusPartner, List<OssComponents> ossComponents, List<PartnerMaster> thirdPartyList, boolean shouldReset);
 	
 	public List<Map<String, String>> getProjectNameList(Project project);
 	
@@ -52,10 +52,14 @@ public interface ProjectService extends HistoryConfig{
 	
 	public void registSrcOss(List<ProjectIdentification> ossComponent, List<List<ProjectIdentification>> ossComponentLicense, Project project, String refDiv);
 	
+	public void registSrcOss(List<ProjectIdentification> ossComponent, List<List<ProjectIdentification>> ossComponentLicense, Project project, String refDiv, boolean isUploadProcess);
+	
 	public void registOss(List<ProjectIdentification> ossComponent, List<List<ProjectIdentification>> ossComponentLicense, String refId, String refDiv);
 	
 	public Map<String, List<String>> nickNameValid(String prjId, List<ProjectIdentification> ossComponent, List<List<ProjectIdentification>> ossComponentLicense);
 	
+	public String makeNickNameValidResult(String prjId, List<ProjectIdentification> ossComponent, List<List<ProjectIdentification>> ossComponentLicense);
+
 	public List<PartnerMaster> nickNameValidMessage(String prjId, String partnerId, List<OssComponents> thirdPartyData, String code);
 
 	public void registBom(String prjId, String merge, List<ProjectIdentification> projectIdentification, List<ProjectIdentification> checkGridBomList);
@@ -177,6 +181,12 @@ public interface ProjectService extends HistoryConfig{
 	
 	String makeZipFileId(Map<String, Object>paramMap, Project project);
 
+	String getSupplementNoticeFileId(String prjId, String zipFlag) throws Exception;
+
+	Map<String, Object> applyAndroidIdentificationGridData(ProjectIdentification identification, Map<String, Object> map);
+
+	Map<String, Object> applyAndroidIdentificationGridData(ProjectIdentification identification, Map<String, Object> map, boolean forSupplementNotice);
+
 	public List<Map<String, String>> getBomCompare(List<ProjectIdentification> beforeBomList, List<ProjectIdentification> afterBomList, String flag) throws Exception;
 
 	public void deleteStatisticsMostUsedInfo(Project project);
@@ -224,6 +234,8 @@ public interface ProjectService extends HistoryConfig{
 	public List<OssComponents> getDependenciesDataList(Project project);
 
 	public void registDepOss(List<ProjectIdentification> ossComponents, List<List<ProjectIdentification>> ossComponentsLicense, Project project);
+	
+	public void registDepOss(List<ProjectIdentification> ossComponents, List<List<ProjectIdentification>> ossComponentsLicense, Project project, boolean isUploadProcess);
 
 	public void registBinOss(List<ProjectIdentification> ossComponent, List<List<ProjectIdentification>> ossComponentLicense, Project project);
 
@@ -237,7 +249,7 @@ public interface ProjectService extends HistoryConfig{
 
 	public void setLoadToList(Map<String, Object> map, String prjId);
 
-	void updateOssComponentList(Project project, String refDiv, String refId, List<ProjectIdentification> ossComponent, List<List<ProjectIdentification>> ossComponentLicense);
+	public void updateOssComponentList(Project project, String refDiv, String refId, List<ProjectIdentification> ossComponent, List<List<ProjectIdentification>> ossComponentLicense, boolean isUploadProcess);
 	
 	public Map<String, Object> changeProjectStatus(Project project);
 
@@ -247,11 +259,11 @@ public interface ProjectService extends HistoryConfig{
 
 	public void updateSecurityPerson(Project project);
 
-	public boolean initAutoReview(String prjId);
+	public boolean initAutoReview(String prjId, String userId, Integer jobSeq);
 
 	public void updateProjectNotification(Project project, Map<String, Object> param);
 
-	public Map<String, Object> requestProjectPermission(String prjId, String userId, String status);
+	public Map<String, Object> requestProjectPermission(String prjId, String comment, String userId, String status);
 
 	public void updateRequestProjectPermission(String prjId, String userId, String status, String rejPerUserNm);
 	
@@ -264,4 +276,26 @@ public interface ProjectService extends HistoryConfig{
 	public void deleteIdentificationUploadSearchData(HashMap<String, Object> param);
 	
   	public void sendMailInactiveProject();
+
+	public void sbomComparisonService(ProjectIdentification bean, List<ProjectIdentification> bomList);
+
+	public void replaceOssComponentsSnapshots(ProjectIdentification bean, List<ProjectIdentification> bomList, boolean shouldMerge);
+	
+	public void vulnerabilitySummaryEmailDispatcher(Project project);
+
+	public Map<String, Object> validateAnalysisProgress(Map<String, Object> param);
+
+	public String exportDependencyTreeToTxt(String prjId, List<ProjectIdentification> ossComponents);
+
+	public void registCommentWithNickNameValid(String prjId, List<ProjectIdentification> ossComponent, List<List<ProjectIdentification>> ossComponentLicense, String referenceDiv);
+
+	public void registCommentWithNickNameValid(String prjId, List<ProjectIdentification> ossComponent, List<List<ProjectIdentification>> ossComponentLicense, String referenceDiv, String userId);
+
+	List<String> getAllowedProjectReportExtensions();
+
+	boolean isAllowedProjectReportExtension(String fileExtension);
+
+	public Double selectMaxProjectVersion(String prjName);
+
+	public List<OssComponents> filterMaxScoreWithoutVersion(List<OssComponents> list);
 }

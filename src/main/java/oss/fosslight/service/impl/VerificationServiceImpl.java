@@ -8,6 +8,7 @@ package oss.fosslight.service.impl;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
@@ -20,6 +21,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 import org.apache.commons.collections.CollectionUtils;
@@ -130,24 +133,35 @@ public class VerificationServiceImpl extends CoTopComponent implements Verificat
 	@Override
 	public List<OssComponents> getVerifyOssList(Project projectMaster) {
 		List<OssComponents> componentList = verificationMapper.selectVerifyOssList(projectMaster);
-		if (!CollectionUtils.isEmpty(componentList) && CoConstDef.FLAG_YES.equals(avoidNull(projectMaster.getNetworkServerType()))) {
+		if (!CollectionUtils.isEmpty(componentList)) {
+			boolean hasNetworkServerType = false;
+			if (CoConstDef.FLAG_YES.equals(avoidNull(projectMaster.getNetworkServerType()))) {
+				hasNetworkServerType = true;
+			}
 			List<OssComponents> collateOssComponentList = null;
 			for (OssComponents ossComponent : componentList) {
-				String restrictionStr = ossComponent.getRestriction();
-				if (!isEmpty(restrictionStr)) {
-					String[] restrictions = restrictionStr.split(",");
-					for (String restriction : restrictions) {
-						if (CoConstDef.CD_LICENSE_NETWORK_RESTRICTION.equals(restriction.trim())) {
-							if (collateOssComponentList == null) {
-								collateOssComponentList = new ArrayList<>();
+				if (isEmpty(ossComponent.getFilePath())) {
+					ossComponent.setFilePath(ossComponent.getOssName() + "-" + avoidNull(ossComponent.getOssVersion()) + "/");
+				}
+				if (hasNetworkServerType) {
+					String restrictionStr = ossComponent.getRestriction();
+					if (!isEmpty(restrictionStr)) {
+						String[] restrictions = restrictionStr.split(",");
+						for (String restriction : restrictions) {
+							if (CoConstDef.CD_LICENSE_NETWORK_RESTRICTION.equals(restriction.trim())) {
+								if (collateOssComponentList == null) {
+									collateOssComponentList = new ArrayList<>();
+								}
+								collateOssComponentList.add(ossComponent);
+								break;
 							}
-							collateOssComponentList.add(ossComponent);
-							break;
 						}
 					}
 				}
 			}
-			componentList = collateOssComponentList;
+			if (hasNetworkServerType) {
+				componentList = collateOssComponentList;
+			}
 		}
 		
 		if (componentList != null && !componentList.isEmpty() && componentList.get(0) == null) {
@@ -423,6 +437,11 @@ public class VerificationServiceImpl extends CoTopComponent implements Verificat
 				basePath = CommonFunction.emptyCheckProperty("upload.path", "/upload") + "/" + baseFile.getLogiNm();
 			} else {
 				baseFile = fileMapper.selectFileInfoById(project.getSrcAndroidNoticeXmlId());
+				if (baseFile != null && baseFile.getLogiNm().endsWith(".zip")) {
+					if (!isEmpty(project.getSrcAndroidNoticeFileId())) {
+						baseFile = fileMapper.selectFileInfoById(project.getSrcAndroidNoticeFileId());
+					}
+				}
 				basePath = baseFile.getLogiPath() + "/" + baseFile.getLogiNm();
 			}
 			
@@ -441,7 +460,7 @@ public class VerificationServiceImpl extends CoTopComponent implements Verificat
 					
 					if (returnSuccess > 0){
 						log.debug(filePath + "/" + _fName + " is delete success.");
-					}else{
+					} else {
 						log.debug(filePath + "/" + _fName + " is delete failed.");
 					}
 				}
@@ -449,20 +468,66 @@ public class VerificationServiceImpl extends CoTopComponent implements Verificat
 			
 			String fileName = CommonFunction.getNoticeFileName(project.getPrjId(), project.getPrjName(), project.getPrjVersion(), CommonFunction.getCurrentDateTime("yyMMdd"), "html");
 			
-			if (oss.fosslight.util.FileUtil.copyFile(basePath, filePath, fileName)) {
-				// 파일 등록
-				String FileSeq = fileService.registFileWithFileName(filePath, fileName);
-				
-				// project 정보 업데이트
-				Project projectParam = new Project();
-				projectParam.setPrjId(project.getPrjId());
-				projectParam.setNoticeFileId(FileSeq);
-				projectParam.setUseCustomNoticeYn(StringUtil.nvl(project.getUseCustomNoticeYn(),CoConstDef.FLAG_NO));
-				
-				verificationMapper.updateNoticeFileInfo(projectParam);
-			} else {
-				procResult = false;
+			Path sourceFile = Paths.get(basePath);
+	        String contents = new String(Files.readAllBytes(sourceFile), java.nio.charset.StandardCharsets.UTF_8);
+			
+	        if (!isEmpty(contents)) {
+	        	String metaTag = "<meta charset=\"UTF-8\">";
+
+	            Pattern headPattern = Pattern.compile("<head\\b[^>]*>", Pattern.CASE_INSENSITIVE);
+	            Matcher headMatcher = headPattern.matcher(contents);
+
+	            if (headMatcher.find()) {
+	                int headStart = headMatcher.end();
+	                Pattern headEndPattern = Pattern.compile("</head\\s*>", Pattern.CASE_INSENSITIVE);
+	                Matcher headEndMatcher = headEndPattern.matcher(contents);
+	                headEndMatcher.region(headStart, contents.length());
+
+	                int headEnd = contents.length();
+
+	                if (headEndMatcher.find()) {
+	                    headEnd = headEndMatcher.start();
+	                }
+
+	                String headContent = contents.substring(headStart, headEnd);
+	                Pattern charsetPattern = Pattern.compile("<meta\\b[^>]*charset\\s*=", Pattern.CASE_INSENSITIVE);
+
+	                if (!charsetPattern.matcher(headContent).find()) {
+	                	contents = contents.substring(0, headStart)
+	                            + "\n"
+	                            + metaTag
+	                            + contents.substring(headStart);
+	                }
+	            } else {
+	                Pattern htmlPattern = Pattern.compile("<html\\b[^>]*>", Pattern.CASE_INSENSITIVE);
+	                Matcher htmlMatcher = htmlPattern.matcher(contents);
+	                if (htmlMatcher.find()) {
+	                	contents = contents.substring(0, htmlMatcher.end())
+	                            + "\n<head>\n"
+	                            + metaTag
+	                            + "\n</head>"
+	                            + contents.substring(htmlMatcher.end());
+	                } else {
+	                	contents = metaTag + "\n" + contents;
+	                }
+				}
 			}
+	        
+	        if (Files.notExists(rootPath)) {
+	            Files.createDirectories(rootPath);
+	        }
+	        
+	        Path targetFile = rootPath.resolve(fileName);
+	        Files.write(targetFile, contents.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+	        
+	        String FileSeq = fileService.registFileWithFileName(filePath, fileName);
+	        
+	        Project projectParam = new Project();
+	        projectParam.setPrjId(project.getPrjId());
+	        projectParam.setNoticeFileId(FileSeq);
+	        projectParam.setUseCustomNoticeYn(avoidNull(project.getUseCustomNoticeYn(), CoConstDef.FLAG_NO));
+
+	        verificationMapper.updateNoticeFileInfo(projectParam);
 		} catch (Exception e) {
 			log.error(e.getMessage(), e);
 			procResult = false;
@@ -498,24 +563,44 @@ public class VerificationServiceImpl extends CoTopComponent implements Verificat
 						log.debug(filePath + "/" + _fName + " is delete failed.");
 					}
 				}
-			}			
+			}
+			
+			if (!isEmpty(contents)) {
+				String metaTag = "<meta charset=\"UTF-8\">";
+				String lowerContents = contents.toLowerCase();
+				if (!lowerContents.contains("charset=\"utf-8\"") && !lowerContents.contains("charset=utf-8")) {
+		            if (contents.contains("<head>")) {
+		                contents = contents.replace("<head>", "<head>\n    " + metaTag);
+		            } else if (contents.contains("<html>")) {
+		                contents = contents.replace("<html>", "<html>\n<head>\n    " + metaTag + "\n</head>");
+		            } else {
+		                contents = metaTag + "\n" + contents;
+		            }
+		        }
+		    }
 			
 			String fileName = CommonFunction.getNoticeFileName(project.getPrjId(), project.getPrjName(), project.getPrjVersion(), CommonFunction.getCurrentDateTime("yyMMdd"), "html");
 			
-			if (oss.fosslight.util.FileUtil.writeFile(filePath, fileName, contents)) {
-				// 파일 등록
-				String FileSeq = fileService.registFileWithFileName(filePath, fileName);
-				
-				// project 정보 업데이트
-				Project projectParam = new Project();
-				projectParam.setPrjId(project.getPrjId());
-				projectParam.setNoticeFileId(FileSeq);
-				projectParam.setUseCustomNoticeYn(StringUtil.nvl(project.getUseCustomNoticeYn(),CoConstDef.FLAG_NO));
-				
-				verificationMapper.updateNoticeFileInfo(projectParam);
-			} else {
-				procResult = false;
-			}
+			try {
+	            if (Files.notExists(rootPath)) {
+	                Files.createDirectories(rootPath);
+	            }
+	            
+	            Path targetFile = rootPath.resolve(fileName);
+	            Files.write(targetFile, StringUtil.nvl(contents, "").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+
+	            String FileSeq = fileService.registFileWithFileName(filePath, fileName);
+	            
+	            Project projectParam = new Project();
+	            projectParam.setPrjId(project.getPrjId());
+	            projectParam.setNoticeFileId(FileSeq);
+	            projectParam.setUseCustomNoticeYn(StringUtil.nvl(project.getUseCustomNoticeYn(), CoConstDef.FLAG_NO));
+	            
+	            verificationMapper.updateNoticeFileInfo(projectParam);
+	        } catch (IOException ioException) {
+	            log.error("File Write Error (UTF-8 Enforce): " + ioException.getMessage(), ioException);
+	            procResult = false;
+	        }
 		} catch (Exception e) {
 			log.error(e.getMessage(), e);
 			
@@ -587,17 +672,12 @@ public class VerificationServiceImpl extends CoTopComponent implements Verificat
 		Project prjInfo = projectService.getProjectBasicInfo(ossNotice.getPrjId());
 		String androidNoticeContents = getAndroidNotice(prjInfo);
 		
-		if (CoConstDef.FLAG_YES.equals(ossNotice.getPreviewOnly()) && !isEmpty(androidNoticeContents)) {
+		if (!isEmpty(androidNoticeContents)) {
 			return androidNoticeContents;
 		} else {
-			if (!isEmpty(androidNoticeContents)) {
-				return "binAndroid"; 
-			} else {
-				ossNotice.setNetworkServerFlag(prjInfo.getNetworkServerType());
-
-				// Convert Map to Apache Velocity Template
-				return CommonFunction.VelocityTemplateToString(getNoticeHtmlInfo(ossNotice, true));
-			}
+			ossNotice.setNetworkServerFlag(prjInfo.getNetworkServerType());
+			// Convert Map to Apache Velocity Template
+			return CommonFunction.VelocityTemplateToString(getNoticeHtmlInfo(ossNotice, true));
 		}
 	}
 	
@@ -612,8 +692,49 @@ public class VerificationServiceImpl extends CoTopComponent implements Verificat
 				&& CoConstDef.CD_NOTICE_TYPE_PLATFORM_GENERATED.equals(avoidNull((String) NoticeInfo.get("noticeType"), CoConstDef.CD_DTL_NOTICE_TYPE_GENERAL)) 
 				&& !isEmpty(prjInfo.getSrcAndroidNoticeFileId())) {
 			T2File androidFile = fileService.selectFileInfoById(prjInfo.getSrcAndroidNoticeFileId());
-			
-			return CommonFunction.getStringFromFile(androidFile.getLogiPath() + "/" + androidFile.getLogiNm());
+			String htmlContent = CommonFunction.getStringFromFile(androidFile.getLogiPath() + "/" + androidFile.getLogiNm(), true);
+			if (!isEmpty(htmlContent)) {
+				String metaTag = "<meta charset=\"UTF-8\">";
+
+	            Pattern headPattern = Pattern.compile("<head\\b[^>]*>", Pattern.CASE_INSENSITIVE);
+	            Matcher headMatcher = headPattern.matcher(htmlContent);
+
+	            if (headMatcher.find()) {
+	                int headStart = headMatcher.end();
+	                Pattern headEndPattern = Pattern.compile("</head\\s*>", Pattern.CASE_INSENSITIVE);
+	                Matcher headEndMatcher = headEndPattern.matcher(htmlContent);
+	                headEndMatcher.region(headStart, htmlContent.length());
+
+	                int headEnd = htmlContent.length();
+
+	                if (headEndMatcher.find()) {
+	                    headEnd = headEndMatcher.start();
+	                }
+
+	                String headContent = htmlContent.substring(headStart, headEnd);
+	                Pattern charsetPattern = Pattern.compile("<meta\\b[^>]*charset\\s*=", Pattern.CASE_INSENSITIVE);
+
+	                if (!charsetPattern.matcher(headContent).find()) {
+	                    htmlContent = htmlContent.substring(0, headStart)
+	                            + "\n"
+	                            + metaTag
+	                            + htmlContent.substring(headStart);
+	                }
+	            } else {
+	                Pattern htmlPattern = Pattern.compile("<html\\b[^>]*>", Pattern.CASE_INSENSITIVE);
+	                Matcher htmlMatcher = htmlPattern.matcher(htmlContent);
+	                if (htmlMatcher.find()) {
+	                    htmlContent = htmlContent.substring(0, htmlMatcher.end())
+	                            + "\n<head>\n"
+	                            + metaTag
+	                            + "\n</head>"
+	                            + htmlContent.substring(htmlMatcher.end());
+	                } else {
+	                    htmlContent = metaTag + "\n" + htmlContent;
+	                }
+				}
+			}
+	        return htmlContent;
 		}
 		
 		return null;
@@ -709,7 +830,7 @@ public class VerificationServiceImpl extends CoTopComponent implements Verificat
 			}
 			
 			log.info("VERIFY END : " + prjId);
-			
+
 			//STEP 2 : Verify 진행후 특정 위치의 파일리스트 출력
 			//STEP 3 : 결과 문자열 리스트값을 배열로 변환 		
 			String chk_list_file_path = null;
@@ -954,7 +1075,7 @@ public class VerificationServiceImpl extends CoTopComponent implements Verificat
 			}
 			
 			secondDeCompResultMap.clear();
-			
+
 			if (!secondDeCompResultFileMap.isEmpty()) {
 				for (String path : secondDeCompResultFileMap.keySet()) {
 					if (!deCompResultFileMap.containsKey(path)) {
@@ -1393,11 +1514,11 @@ public class VerificationServiceImpl extends CoTopComponent implements Verificat
 					readmeFileName = readmeFileName.substring(readmeFileName.lastIndexOf("/") + 1);
 				}
 				
-				if (readmePath.indexOf(" ") > -1) {
-					log.info("do space replase ok");
-					
-					readmePath = readmePath.replaceAll(" ", "*");
-				}
+//				if (readmePath.indexOf(" ") > -1) {
+//					log.info("do space replase ok");
+//					
+//					readmePath = readmePath.replaceAll(" ", "*");
+//				}
 				
 				log.info("readmePath : " + readmePath);
 				log.info("readmeFileName : " + readmeFileName);
@@ -1406,7 +1527,20 @@ public class VerificationServiceImpl extends CoTopComponent implements Verificat
 				
 				File readmeFile = new File(VERIFY_PATH_OUTPUT +"/" + prjId +"/" + readmeFileName);
 				if (isChangedPackageFile || !readmeFile.exists()){
-					ShellCommander.shellCommandWaitFor(new String[]{"/bin/bash", "-c", "cp "+VERIFY_PATH_DECOMP +"/" + prjId +"/" + readmePath+ " " + VERIFY_PATH_OUTPUT +"/" + prjId +"/"});
+					Path sourcePath = Paths.get(VERIFY_PATH_DECOMP, String.valueOf(prjId), readmePath);
+					Path targetPath = Paths.get(VERIFY_PATH_OUTPUT, String.valueOf(prjId), readmeFileName);
+					if (Files.isRegularFile(sourcePath) && Files.isReadable(sourcePath)) {
+						try {
+							Files.copy(sourcePath, targetPath, StandardCopyOption.REPLACE_EXISTING);
+						} catch (NoSuchFileException e) {
+							log.warn("README file disappeared before it could be copied. Skipping README: {}", sourcePath);
+							readmeFileName = "";
+						}
+					} else {
+						log.warn("README file listed by verification was not found. Skipping README: {}", sourcePath);
+						readmeFileName = "";
+					}
+//					ShellCommander.shellCommandWaitFor(new String[]{"/bin/bash", "-c", "cp "+VERIFY_PATH_DECOMP +"/" + prjId +"/" + readmePath+ " " + VERIFY_PATH_OUTPUT +"/" + prjId +"/"});
 				}
 				
 				resMap.put("readmeFileName", readmeFileName);
@@ -1463,14 +1597,18 @@ public class VerificationServiceImpl extends CoTopComponent implements Verificat
 			File f = new File(binaryFile);
 			if (f.exists()) {
 				boolean isExistFile = false;
+				int cnt = 0;
 				for (File bFile : f.listFiles()){
-					if (bFile.exists() &&f.listFiles().length == 1) {
-						isExistFile = true;
-						if (packagingFileIdx == 1) {
-							File copiedFile = new File(VERIFY_PATH_OUTPUT + "/" + prjId + "/verify_binary_list");
-							Files.copy(bFile.toPath(), copiedFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
-						} else {
-							FileUtil.addFileContents(VERIFY_PATH_OUTPUT +"/"+prjId+"/verify_binary_list", bFile.getPath());
+					if (bFile.exists()) {
+						if(bFile.getName().startsWith("binary_list")) {
+							isExistFile = true;
+							if (packagingFileIdx == 1 && cnt == 0) {
+								File copiedFile = new File(VERIFY_PATH_OUTPUT + "/" + prjId + "/verify_binary_list");
+								Files.copy(bFile.toPath(), copiedFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
+							} else {
+								FileUtil.addFileContents(VERIFY_PATH_OUTPUT + "/" + prjId + "/verify_binary_list", bFile.getPath());
+							}
+							cnt++;
 						}
 					}
 				}
@@ -1488,6 +1626,20 @@ public class VerificationServiceImpl extends CoTopComponent implements Verificat
 				}
 			} else {
 				project.setBinaryFileYn("");
+			}
+
+			boolean flBinaryInstalled = false;
+			String flBinaryInstallFilePath = VERIFY_PATH_OUTPUT + "/" + prjId + "/fl_binary_install";
+			String flBinaryInstallContent = CommonFunction.getStringFromFile(flBinaryInstallFilePath);
+			if (!isEmpty(flBinaryInstallContent) && flBinaryInstallContent.contains("Name: fosslight_binary")) {
+				flBinaryInstalled = true;
+				log.info("VERIFY fosslight_binary is installed.");
+			} else {
+				log.warn("VERIFY fosslight_binary is NOT installed. Please install it via 'pip install fosslight_binary'.");
+			}
+
+			if(!project.getBinaryFileYn().equals(CoConstDef.FLAG_YES) && !flBinaryInstalled) {
+				project.setBinaryFileYn("I");
 			}
 
 			if (doUpdate) {
@@ -1513,8 +1665,8 @@ public class VerificationServiceImpl extends CoTopComponent implements Verificat
 			resMap.put("verifyReadme", readmeFileName);
 			resMap.put("verifyCheckList", !isEmpty(verify_chk_list) ? CoConstDef.FLAG_YES : "");
 			resMap.put("verifyProprietary", !isEmpty(exceptFileContent) ? CoConstDef.FLAG_YES : "");
-			resMap.put("verifyBinary", project.getBinaryFileYn().equals(CoConstDef.FLAG_YES) ? CoConstDef.FLAG_YES : "");
-			
+			resMap.put("verifyBinary", !isEmpty(project.getBinaryFileYn()) ? project.getBinaryFileYn() : "");
+
 			//path not found.가 1건이라도 있으면 status_verify_yn의 flag는 N으로 저장함.
 			// packagingFileId, filePath는 1번만 저장하며, gValidIdxlist의 값때문에 마지막 fileSeq일때 저장함.
 			if (doUpdate && packagingFileIdx == fileSeqs.size()) {
@@ -1842,7 +1994,7 @@ public class VerificationServiceImpl extends CoTopComponent implements Verificat
 				T2File spdxFileInfo = fileService.selectFileInfo(spdxSheetFileId);
 				Project prjInfo = projectService.getProjectBasicInfo(ossNotice.getPrjId());
 				String fileName = "spdx_" + CommonFunction.getNoticeFileName(prjInfo.getPrjId(), prjInfo.getPrjName(), prjInfo.getPrjVersion(), null, CommonFunction.getCurrentDateTime("yyMMdd"), "", true);
-				fileName += "."+FilenameUtils.getExtension(spdxFileInfo.getOrigNm());
+				fileName += ".xlsx";
 				String filePath = NOTICE_PATH + "/" + prjInfo.getPrjId();
 				FileUtil.moveTo(spdxFileInfo.getLogiPath() + "/" + spdxFileInfo.getLogiNm(), filePath, fileName);
 				project.setSpdxSheetFileId(fileService.registFileDownload(filePath, fileName, fileName));
@@ -2476,8 +2628,7 @@ public class VerificationServiceImpl extends CoTopComponent implements Verificat
 	}
 
 	@Override
-	public ResponseEntity<FileSystemResource> getReviewReport(String prjId,
-			String rESOURCE_PUBLIC_DOWNLOAD_REVIEW_REPORT_FILE_PATH_PREFIX) throws IOException {
+	public ResponseEntity<FileSystemResource> getReviewReport(String prjId, String rESOURCE_PUBLIC_DOWNLOAD_REVIEW_REPORT_FILE_PATH_PREFIX) throws IOException {
 		String fileName = "";
 		String filePath = rESOURCE_PUBLIC_DOWNLOAD_REVIEW_REPORT_FILE_PATH_PREFIX;
 
@@ -2522,15 +2673,12 @@ public class VerificationServiceImpl extends CoTopComponent implements Verificat
 			if (isEmpty(prjName)) {
 				prjName = project.getPrjName();
 			}
-			
 			if (isEmpty(prjId)) {
 				prjId = project.getPrjId();
 			}
-			
 			if (isEmpty(prjVersion)) {
 				prjVersion = project.getPrjVersion();
 			}
-			
 			if (isEmpty(distributeSite)) {
 				distributeSite = project.getDistributeTarget();
 			}
@@ -2586,10 +2734,7 @@ public class VerificationServiceImpl extends CoTopComponent implements Verificat
 				}
 			}
 			
-			String componentKey = (hideOssVersionFlag
-									? bean.getOssName() 
-									: bean.getOssName() + "|" + bean.getOssVersion()).toUpperCase();
-			
+			String componentKey = (hideOssVersionFlag ? bean.getOssName() : bean.getOssName() + "|" + bean.getOssVersion()).toUpperCase();
 			if ("-".equals(bean.getOssName())) {
 				componentKey += dashSeq++;
 			}
@@ -2626,14 +2771,8 @@ public class VerificationServiceImpl extends CoTopComponent implements Verificat
 			}
 			
 			if (hideOssVersionFlag) {
-				
-				List<String> copyrightList = componentCopyright.containsKey(componentKey) 
-						? (List<String>) componentCopyright.get(componentKey) 
-						: new ArrayList<>();
-						
-				List<String> attributionList = componentAttribution.containsKey(componentKey) 
-						? (List<String>) componentAttribution.get(componentKey) 
-						: new ArrayList<>();
+				List<String> copyrightList = componentCopyright.containsKey(componentKey) ? (List<String>) componentCopyright.get(componentKey) : new ArrayList<>();
+				List<String> attributionList = componentAttribution.containsKey(componentKey) ? (List<String>) componentAttribution.get(componentKey) : new ArrayList<>();
 						
 				if (!isEmpty(bean.getCopyrightText())) {
 					for (String copyright : bean.getCopyrightText().split("\n")) {
@@ -2658,7 +2797,6 @@ public class VerificationServiceImpl extends CoTopComponent implements Verificat
 				
 				if (CoConstDef.FLAG_NO.equals(avoidNull(bean.getAdminCheckYn(), CoConstDef.FLAG_NO))) {
 					String ossCopyright = findAddedOssCopyright(bean.getOssId(), bean.getLicenseId(), bean.getOssCopyright());
-					
 					// multi license 추가 copyright
 					if (!isEmpty(ossCopyright)) {
 						for (String copyright : ossCopyright.split("\n")) {
@@ -2694,7 +2832,6 @@ public class VerificationServiceImpl extends CoTopComponent implements Verificat
 					licenseInfo.put(license.getLicenseName(), license);
 				}
 			} else {
-				
 				// 라이선스 정보 생성
 				OssComponentsLicense license = new OssComponentsLicense();
 				license.setLicenseId(bean.getLicenseId());
@@ -2771,13 +2908,8 @@ public class VerificationServiceImpl extends CoTopComponent implements Verificat
 			List<String> checkKeyInfo = new ArrayList<>();
 			
 			for (OssComponents bean : addOssComponentList) {
-				String componentKey = (hideOssVersionFlag
-											? bean.getOssName() 
-											: bean.getOssName() + "|" + bean.getOssVersion()).toUpperCase();
-				
-				String checkKey = (hideOssVersionFlag
-										? bean.getOssName() + "|" + bean.getLicenseName()
-										: bean.getOssName() + "|" + bean.getOssVersion() + "|" + bean.getLicenseName()).toUpperCase();
+				String componentKey = (hideOssVersionFlag ? bean.getOssName() : bean.getOssName() + "|" + bean.getOssVersion()).toUpperCase();
+				String checkKey = (hideOssVersionFlag ? bean.getOssName() + "|" + bean.getLicenseName() : bean.getOssName() + "|" + bean.getOssVersion() + "|" + bean.getLicenseName()).toUpperCase();
 				
 				if (checkKeyInfo.contains(checkKey)) {
 					continue;
@@ -2794,8 +2926,7 @@ public class VerificationServiceImpl extends CoTopComponent implements Verificat
 				license.setAttribution(bean.getAttribution());
 				bean.addOssComponentsLicense(license);
 				
-				if (CoConstDef.CD_DTL_OBLIGATION_DISCLOSURE.equals(bean.getObligationType())
-						|| CoConstDef.CD_DTL_NOTICE_TYPE_ACCOMPANIED.equals(ossNotice.getNoticeType())) { // Accompanied with source code 의 경우 source 공개 의무
+				if (CoConstDef.CD_DTL_OBLIGATION_DISCLOSURE.equals(bean.getObligationType()) || CoConstDef.CD_DTL_NOTICE_TYPE_ACCOMPANIED.equals(ossNotice.getNoticeType())) { // Accompanied with source code 의 경우 source 공개 의무
 					srcInfo.put(componentKey, bean);
 				} else {
 					noticeInfo.put(componentKey, bean);
@@ -2829,17 +2960,17 @@ public class VerificationServiceImpl extends CoTopComponent implements Verificat
 			if (!isEmpty(bean.getCopyrightText())) {
 				bean.setCopyrightText(bean.getCopyrightText().replaceAll(regex, "<br>"));
 			}
-
 			if (!isEmpty(bean.getOssAttribution()) && !ossAttributionMap.containsKey(avoidNull(bean.getOssName()) + "_" + avoidNull(bean.getOssVersion()))) {
 				ossAttributionMap.put(avoidNull(bean.getOssName()) + "_" + avoidNull(bean.getOssVersion()), avoidNull(bean.getOssName(), "") + "__" + bean.getOssAttribution());
 			}
-			
 			if (!isEmpty(bean.getOssName())) {
 				bean.setOssName(StringUtil.replaceHtmlEscape(bean.getOssName()));
 			}
-			
 			if (isProtocol && !isEmpty(bean.getHomepage()) && !bean.getHomepage().contains("://")) {
 				bean.setHomepage("http://" + bean.getHomepage());
+			}
+			if (isEmpty(bean.getPackageUrl())) {
+				bean.setPackageUrl(CommonFunction.configurePackageUrl(bean));
 			}
 			
 			noticeList.add(bean);
@@ -2867,17 +2998,17 @@ public class VerificationServiceImpl extends CoTopComponent implements Verificat
 			if (!isEmpty(bean.getCopyrightText())) {
 				bean.setCopyrightText(bean.getCopyrightText().replaceAll(regex, "<br>"));
 			}
-
 			if (!isEmpty(bean.getOssAttribution()) && !ossAttributionMap.containsKey(avoidNull(bean.getOssName()) + "_" + avoidNull(bean.getOssVersion()))) {
 				ossAttributionMap.put(avoidNull(bean.getOssName()) + "_" + avoidNull(bean.getOssVersion()), avoidNull(bean.getOssName(), "") + "__" + bean.getOssAttribution());
 			}
-			
 			if (!isEmpty(bean.getOssName())) {
 				bean.setOssName(StringUtil.replaceHtmlEscape(bean.getOssName()));
 			}
-			
 			if (isProtocol && !isEmpty(bean.getHomepage()) && !bean.getHomepage().contains("://")) {
 				bean.setHomepage("//" + bean.getHomepage());
+			}
+			if (isEmpty(bean.getPackageUrl())) {
+				bean.setPackageUrl(CommonFunction.configurePackageUrl(bean));
 			}
 			
 			srcList.add(bean);
@@ -3474,8 +3605,13 @@ public class VerificationServiceImpl extends CoTopComponent implements Verificat
 		pv.setAppendix("bomList", bomList);
 		
 		T2CoValidationResult vr = pv.validate(new HashMap<>());
+		boolean isAdminCheck = false;
+		if (map.containsKey("adminCheckList")) {
+			isAdminCheck = vr.isAdminCheck((List<String>) map.get("adminCheckList"));
+		}
+		
 		boolean isValid = true;
-		if (!vr.isValid()) {
+		if (!vr.isValid() && !isAdminCheck) {
 			Map<String, String> customErrorMap = new HashMap<>();
 			for (String key : vr.getValidMessageMap().keySet()) {
 				if (!key.contains(".")) {

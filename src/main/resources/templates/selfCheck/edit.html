@@ -7,8 +7,22 @@
     <div class="wrapper">
         <div class="custom-layout" th:classappend="${project.prjId != null} ? 'multi-grid-page' : ''">
             <section class="content-header">
-                <div class="container-fluid">
-                	<div class="card card-outline card-dark p-2" style="background-color: #f5f4f3;">
+                <div class="container-fluid p-0">
+                	<div class="card card-secondary" style="background-color: #f5f4f3;">
+                		<div class="card-header">
+                			<div class="d-flex-align justify-content-end w-100" style="margin: initial;">
+	                       		<span class="mr-2 px-2 pointer" th:onclick="|fn.shareUrl()|" th:title="'Share URL'">
+                            		<i class="fas fa-share-alt customIcon2"></i>
+								</span>
+								<input type="hidden" id="copyUrl"/>
+                            	<span th:if="${project.statusPermission != 0}" class="mr-2 px-2 pointer" id="delete" th:onclick="|fn.delete()|" title="delete">
+									<i class="far fa-trash-alt customIcon2"></i>
+								</span>
+	                           	<span class="btn btn-tool ml-1 pointer" id="expandBtn" data-card-widget="collapse" title="Collapse">
+	                           		<i class="fas fa-minus"></i>
+	                           	</span>
+	                      	</div>
+              			</div>
                         <div class="card-body p-1">
                             <div class="card tbws1">
                             	<div id="divViewMode"></div>
@@ -127,13 +141,6 @@
                             	</ul>
                         	</div>
                             <div class="d-flex-align" style="margin-left: auto;">
-                            	<span class="mr-2 px-2 pointer" th:onclick="|fn.shareUrl()|" th:title="'Share URL'">
-                            		<i class="fas fa-share-alt customIcon2"></i>
-								</span>
-								<input type="hidden" id="copyUrl"/>
-                            	<span th:if="${project.statusPermission != 0}" class="mr-2 px-2 pointer" id="delete" th:onclick="|fn.delete()|" title="delete">
-									<i class="far fa-trash-alt customIcon2"></i>
-								</span>
                             	<span th:if="${project.statusPermission != 0}" class="px-2 pointer" id="reset" title="reset" th:onclick="|fn.reset()|">
                             		<i class="fas fa-undo-alt customIcon2"></i>
 								</span>
@@ -192,11 +199,6 @@
 										<input type="hidden" id="allowDownloadNoticeTextYn" name="allowDownloadNoticeTextYn" th:value="${project?.allowDownloadNoticeTextYn}" />
 										<input type="hidden" id="allowDownloadSimpleHTMLYn" name="allowDownloadSimpleHTMLYn" th:value="${project?.allowDownloadSimpleHTMLYn}" />
 										<input type="hidden" id="allowDownloadSimpleTextYn" name="allowDownloadSimpleTextYn" th:value="${project?.allowDownloadSimpleTextYn}" />
-										<input type="hidden" id="allowDownloadSPDXSheetYn" name="allowDownloadSPDXSheetYn" th:value="${project?.allowDownloadSPDXSheetYn}" />
-										<input type="hidden" id="allowDownloadSPDXRdfYn" name="allowDownloadSPDXRdfYn" th:value="${project?.allowDownloadSPDXRdfYn}" />
-										<input type="hidden" id="allowDownloadSPDXTagYn" name="allowDownloadSPDXTagYn" th:value="${project?.allowDownloadSPDXTagYn}" />
-										<input type="hidden" id="allowDownloadSPDXJsonYn" name="allowDownloadSPDXJsonYn" th:value="${project?.allowDownloadSPDXJsonYn}" />
-										<input type="hidden" id="allowDownloadSPDXYamlYn" name="allowDownloadSPDXYamlYn" th:value="${project?.allowDownloadSPDXYamlYn}" />
 										<input type="hidden" id="isSimpleNotice" name="isSimpleNotice">
 										<input type="hidden" name="previewOnly" id="previewOnly" th:value="N"/>
 										
@@ -287,13 +289,6 @@
                                                 		<option value="noticeSimpleDownload" th:text="'Simple (html)'"></option>
                                                 		<option th:if="${@CoCodeManager.getCodeExpString(@CommonFunction.getCoConstDefVal('CD_NOTICE_INFO'), @CommonFunction.getCoConstDefVal('CD_DTL_NOTICE_TEXT')) == 'Y'}"
                                                         	value="noticeTextSimpleDownload" th:text="'Simple (text)'"></option>
-                                            		<th:block th:if="${@CoCodeManager.getCodeExpString(@CommonFunction.getCoConstDefVal('CD_NOTICE_INFO'), @CommonFunction.getCoConstDefVal('CD_DTL_NOTICE_SPDX')) == 'Y'}">
-                                                		<option value="spdxSpreadSheet" th:text="'SPDX (spreadsheet)'"></option>
-                                                		<option value="spdxRdf" th:text="'SPDX (RDF)'"></option>
-                                                		<option value="spdxTag" th:text="'SPDX (TAG)'"></option>
-                                                		<option value="spdxJson" th:text="'SPDX (JSON)'"></option>
-                                                		<option value="spdxYaml" th:text="'SPDX (YAML)'"></option>
-                                            		</th:block>
                                             		</select>
                                         		</div>
                                         		<div class="d-flex align-items-center">

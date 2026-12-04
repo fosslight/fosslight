@@ -60,7 +60,7 @@ public class ApiRequestServiceImpl extends CoTopComponent implements ApiRequestS
     private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
     private RestTemplate sharedRestTemplate;
     private static final UriComponents OSORI_API_TEMPLATE = UriComponentsBuilder.fromHttpUrl(OSORI_API_URL)
-													            .queryParam("equalFlag", CoConstDef.FLAG_NO)
+													            .queryParam("equalFlag", CoConstDef.FLAG_YES)
 													            .queryParam("page", "0")
 													            .queryParam("size", "20")
 													            .queryParam("sort", "name")
@@ -107,9 +107,25 @@ public class ApiRequestServiceImpl extends CoTopComponent implements ApiRequestS
 		        url.setDownloadLocation(redirectlocationUrl);
 		        url = downloadlocationFormatter(url, bean.getUrlSearchSeq());
 
-		        String checkName;
+		        String checkName = "";
 		        if (url.getDownloadLocation().equals(bean.getDownloadLocation()) || url.getDownloadLocation().equals(bean.getDownloadLocation() + "/")) {
-		            checkName = generateCheckOSSName(bean.getUrlSearchSeq(), bean.getDownloadLocation(), p);
+		        	Set<String> names = urlToNameMap.get(bean.getDownloadLocation());
+		        	if (names != null) {
+		        		for (String name : names) {
+							if (bean.getOssName().equalsIgnoreCase(name)) {
+								continue;
+							}
+							if (!isEmpty(checkName)) {
+								checkName += "|";
+							}
+							checkName += name;
+						}
+		        		if (!isEmpty(checkName)) {
+		        			bean.setCheckOssList("Y");
+		        		}
+		        	} else {
+		        		checkName = generateCheckOSSName(bean.getUrlSearchSeq(), bean.getDownloadLocation(), p);
+		        	}
 		        } else {
 		            bean.setDownloadLocation(redirectlocationUrl);
 		            bean.setOssNickName(generateCheckOSSName(bean.getUrlSearchSeq(), redirectlocationUrl, p));
@@ -126,7 +142,7 @@ public class ApiRequestServiceImpl extends CoTopComponent implements ApiRequestS
 
 			            bean.setRedirectLocation(redirectlocationUrl);
 		            } else {
-		            	checkName = "";
+			            checkName = generateCheckOSSName(bean.getUrlSearchSeq(), redirectlocationUrl, p);
 		            }
 		        }
 
@@ -366,6 +382,7 @@ public class ApiRequestServiceImpl extends CoTopComponent implements ApiRequestS
 				case 12 :
 					ArrayList<String> name = new ArrayList<>();
 					name.add("codelinaro");
+					name.add(ossNameMatcher.group(4));
 					for(String nick : ossNameMatcher.group(5).split("/")) {
 						name.add(nick);
 					}

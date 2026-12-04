@@ -100,6 +100,14 @@
     			<when test="@oss.fosslight.util.StringUtil@equals('PRIORITY', sidx)">
     				ORDER BY PRIORITY
     			</when>
+    			<when test="@oss.fosslight.util.StringUtil@equals('CVSS_SCORE', sidx)">
+    				ORDER BY (
+				        CASE 
+				            WHEN IFNULL(CVSS_SCORE_MAX, '') = '' OR CVSS_SCORE_MAX = 'N/A' THEN -1
+				            ELSE CAST(CVSS_SCORE_MAX AS DECIMAL(10,1))
+				        END
+				    )
+    			</when>
     		</choose>
     		<if test="!@oss.fosslight.util.StringUtil@isEmpty(sord)">
     			<choose>
@@ -113,7 +121,69 @@
     		</if>
     	</if>
     </sql>
-	
+	<sql id="filters">
+		AND
+		<foreach collection="filtersParam.rules" item="item" separator="AND">
+			<choose>
+				<when test='item.field == "product"'>
+					TBL.OSS_NAME
+				</when>
+				<when test='item.field == "version"'>
+					TBL.OSS_VERSION
+				</when>
+				<when test='item.field == "cvssScore"'>
+					TBL.CVSS_SCORE
+				</when>
+				<when test='item.field == "cveId"'>
+					TBL.CVE_ID
+				</when>
+				<when test='item.field == "modiDate"'>
+					TBL.MODI_DATE
+				</when>
+			</choose>
+			<choose>
+				<when test='item.op == "eq"'>
+					= #{item.data}
+				</when>
+				<when test='item.op == "ne"'>
+					<![CDATA[<>]]> #{item.data}
+				</when>
+				<when test='item.op == "bw"'>
+					LIKE CONCAT(#{item.data}, '%')
+				</when>
+				<when test='item.op == "bn"'>
+					NOT LIKE CONCAT(#{item.data}, '%')
+				</when>
+				<when test='item.op == "ew"'>
+					LIKE CONCAT('%', #{item.data})
+				</when>
+				<when test='item.op == "en"'>
+					NOT LIKE CONCAT('%', #{item.data})
+				</when>
+				<when test='item.op == "cn"'>
+					LIKE CONCAT('%', #{item.data}, '%')
+				</when>
+				<when test='item.op == "nc"'>
+					NOT LIKE CONCAT('%', #{item.data}, '%')
+				</when>
+				<when test='item.op == "lt"'>
+					<![CDATA[<]]> #{item.data}
+				</when>
+				<when test='item.op == "le"'>
+					<![CDATA[<=]]> #{item.data}
+				</when>
+				<when test='item.op == "gt"'>
+					<![CDATA[>]]> #{item.data}
+				</when>
+				<when test='item.op == "ge"'>
+					<![CDATA[>=]]> #{item.data}
+				</when>
+				<otherwise>
+
+				</otherwise>
+			</choose>
+		</foreach>
+    </sql>
 	<select id="selectProjectTotalCount" parameterType="oss.fosslight.domain.Project" resultType="int">
 		/* ProjectMapper.selectProjectTotalCount */
 		SELECT COUNT(*) FROM (
@@ -127,8 +197,8 @@
 					, T1.OS_TYPE
 					, T1.OS_TYPE_ETC
 					, CASE 
-							WHEN T1.COMPLETE_YN = 'Y' AND STATUS_REQUEST_YN = 'N' THEN 'COMP' 
 							WHEN T1.DROP_YN = 'Y' AND STATUS_REQUEST_YN = 'N' THEN 'DROP'
+							WHEN T1.COMPLETE_YN = 'Y' AND STATUS_REQUEST_YN = 'N' THEN 'COMP' 
 							WHEN T1.IDENTIFICATION_STATUS = 'REV' OR T1.VERIFICATION_STATUS = 'REV'	THEN 'REV' 
 							WHEN T1.IDENTIFICATION_STATUS = 'REQ' OR T1.VERIFICATION_STATUS = 'REQ' OR STATUS_REQUEST_YN = 'Y'	THEN 'REQ' 
 							WHEN T1.IDENTIFICATION_STATUS = 'CONF' AND T1.VERIFICATION_STATUS = 'CONF' AND T1.DISTRIBUTION_STATUS = 'DONE' THEN 'FREV'
@@ -223,7 +293,22 @@
 				AND T1.PRJ_VERSION LIKE CONCAT(REGEXP_REPLACE(#{prjVersion}, '_', '\\\\_'),'%')
 		 	</if>
 			<if test="!@oss.fosslight.util.StringUtil@isEmpty(distributionType)">
-				AND T1.DISTRIBUTION_TYPE = #{distributionType}
+				<choose>
+			 		<when test="distributionTypes != null">
+			 			AND
+						<foreach collection="distributionTypes" item="item" open="(" close=")" separator="OR">
+							T1.DISTRIBUTION_TYPE = #{item}
+						</foreach>
+			 		</when>
+			 		<otherwise>
+			 			<if test="!@oss.fosslight.util.StringUtil@isEmpty(distributionType)">
+							AND T1.DISTRIBUTION_TYPE = #{distributionType}
+						</if>
+			 		</otherwise>
+			 	</choose>
+			</if>
+			<if test="!@oss.fosslight.util.StringUtil@isEmpty(osType)">
+				AND T1.OS_TYPE = #{osType}
 			</if>
 			<if test="!@oss.fosslight.util.StringUtil@isEmpty(noticeType)">
 				AND T2.NOTICE_TYPE = #{noticeType}
@@ -362,8 +447,8 @@
 					, T1.OS_TYPE
 					, T1.OS_TYPE_ETC
 					, CASE 
-							WHEN T1.COMPLETE_YN = 'Y' AND STATUS_REQUEST_YN = 'N' THEN 'COMP' 
 							WHEN T1.DROP_YN = 'Y' AND STATUS_REQUEST_YN = 'N' THEN 'DROP'
+							WHEN T1.COMPLETE_YN = 'Y' AND STATUS_REQUEST_YN = 'N' THEN 'COMP' 
 							WHEN T1.IDENTIFICATION_STATUS = 'REV' OR T1.VERIFICATION_STATUS = 'REV' THEN 'REV' 
 							WHEN T1.IDENTIFICATION_STATUS = 'REQ' OR T1.VERIFICATION_STATUS = 'REQ' OR STATUS_REQUEST_YN = 'Y' THEN 'REQ'
 							WHEN T1.IDENTIFICATION_STATUS = 'CONF' AND T1.VERIFICATION_STATUS = 'CONF' AND T1.DISTRIBUTION_STATUS = 'DONE' THEN 'FREV'
@@ -499,8 +584,21 @@
 			<if test="!@oss.fosslight.util.StringUtil@isEmpty(prjVersion)">
 				AND T1.PRJ_VERSION LIKE CONCAT(REGEXP_REPLACE(#{prjVersion}, '_', '\\\\_'),'%')
 		 	</if>
-			<if test="!@oss.fosslight.util.StringUtil@isEmpty(distributionType)">
-				AND T1.DISTRIBUTION_TYPE = #{distributionType}
+		 	<choose>
+		 		<when test="distributionTypes != null">
+		 			AND
+					<foreach collection="distributionTypes" item="item" open="(" close=")" separator="OR">
+						T1.DISTRIBUTION_TYPE = #{item}
+					</foreach>
+		 		</when>
+		 		<otherwise>
+		 			<if test="!@oss.fosslight.util.StringUtil@isEmpty(distributionType)">
+						AND T1.DISTRIBUTION_TYPE = #{distributionType}
+					</if>
+		 		</otherwise>
+		 	</choose>
+			<if test="!@oss.fosslight.util.StringUtil@isEmpty(osType)">
+				AND T1.OS_TYPE = #{osType}
 			</if>
 			<if test="!@oss.fosslight.util.StringUtil@isEmpty(schStartDate)">
 				AND DATE_FORMAT(T1.CREATED_DATE,'%Y%m%d') <![CDATA[>=]]> #{schStartDate}
@@ -759,8 +857,8 @@
             , A.STATUS_VERIFY_YN
             , A.CHANGED_NOTICE_YN
             , CASE 
+            		WHEN A.DROP_YN = 'Y' AND A.STATUS_REQUEST_YN = 'N' THEN 'DROP' 
 					WHEN A.COMPLETE_YN = 'Y' AND A.STATUS_REQUEST_YN = 'N' THEN 'COMP' 
-					WHEN A.DROP_YN = 'Y' AND A.STATUS_REQUEST_YN = 'N' THEN 'DROP' 
 					WHEN A.IDENTIFICATION_STATUS = 'REV' OR A.VERIFICATION_STATUS = 'REV' THEN 'REV' 
 					WHEN A.IDENTIFICATION_STATUS = 'REQ' OR A.VERIFICATION_STATUS = 'REQ' OR A.STATUS_REQUEST_YN = 'Y' THEN 'REQ'
 					WHEN A.IDENTIFICATION_STATUS = 'CONF' AND A.VERIFICATION_STATUS = 'CONF' AND A.DISTRIBUTION_STATUS = 'DONE' THEN 'FREV'
@@ -772,6 +870,7 @@
 		   , A.PUBLIC_YN
 	   	   , A.VULNERABILITY_RESOLUTION
 		   , A.CVSS_SCORE_MAX
+		   , A.JOB_SEQ
 		   , (SELECT COUNT(1) 
 				FROM OSS_COMPONENTS OC 
 		  INNER JOIN OSS_COMPONENTS_LICENSE OCL 
@@ -781,7 +880,7 @@
 				  ON OCL.LICENSE_ID = LM.LICENSE_ID 
 				 AND LM.USE_YN = 'Y'
 			   WHERE OC.REFERENCE_ID = A.PRJ_ID AND OC.REFERENCE_DIV = '13'
-				 AND LM.LICENSE_TYPE NOT IN ('NA', 'PF')) AS IDENTIFICATION_SUB_STATUS_BOM 
+				 AND LM.LICENSE_TYPE NOT IN ('NA', 'PF')) AS IDENTIFICATION_SUB_STATUS_BOM
 		FROM
 			PROJECT_MASTER A 
 			LEFT JOIN COMMENTS_HISTORY B ON A.COMMENT = B.COMM_ID
@@ -873,6 +972,9 @@
 			, TRANSFER_DIVISION
 			, PRIORITY
 			, DIVISION
+			<if test="jobSeq != null and jobSeq != 0">
+				, JOB_SEQ
+			</if>
 		)
 		VALUES
 		(
@@ -905,6 +1007,9 @@
 		    , #{transferDivision}
 			, #{priority}
 			, (SELECT DIVISION FROM T2_USERS WHERE USER_ID = #{loginUserName})
+			<if test="jobSeq != null and jobSeq != 0">
+				, #{jobSeq}
+			</if>
 		) ON DUPLICATE KEY UPDATE
 			<if test="!@oss.fosslight.util.StringUtil@isEmpty(prjId)">
 			PRJ_ID                            = #{prjId} ,
@@ -931,6 +1036,9 @@
 			</if>
 			<if test="!@oss.fosslight.util.StringUtil@isEmpty(division)">
 			, DIVISION                    = #{division}
+			</if>
+			<if test="jobSeq != null and jobSeq != 0">
+				, JOB_SEQ				  = #{jobSeq}
 			</if>
 	</insert>
 	
@@ -1285,7 +1393,7 @@
 	<select id="getLicenses" parameterType="string" resultType="oss.fosslight.domain.ProjectIdentification">
 	/* ProjectMapper.getLicenses */
 		SELECT T1.LICENSE_ID, T1.OSS_LICENSE_COMB, T1.OSS_COPYRIGHT, CASE WHEN IFNULL(SHORT_IDENTIFIER, '') = '' THEN T2.LICENSE_NAME ELSE T2.SHORT_IDENTIFIER END AS LICENSE_NAME
-		, T2.LICENSE_TEXT, T2.LICENSE_TYPE
+		, T2.LICENSE_TEXT, T2.LICENSE_TYPE, TRIM(LEADING ',' FROM T2.RESTRICTION) AS RESTRICTION, T2.DISCLOSING_SRC
 		FROM OSS_LICENSE_DECLARED T1
 		INNER JOIN LICENSE_MASTER T2 ON T1.LICENSE_ID = T2.LICENSE_ID
 		WHERE T1.OSS_ID = #{ossId}
@@ -1397,7 +1505,7 @@
 			, REFERENCE_DIV
 			, COMPONENT_IDX
 			<if test="!@oss.fosslight.util.StringUtil@isEmpty(ossId)">
-			, OSS_ID
+				, OSS_ID
 			</if>
 			, OSS_NAME
 			, OSS_VERSION
@@ -1407,37 +1515,40 @@
 			, EXCLUDE_YN
 			, COPYRIGHT
 			<if test="!@oss.fosslight.util.StringUtil@isEmpty(binaryName)">
-			, BINARY_NAME
+				, BINARY_NAME
 			</if>
 			<if test="!@oss.fosslight.util.StringUtil@isEmpty(binarySize)">
-			, BINARY_SIZE
+				, BINARY_SIZE
 			</if>
 			<if test="!@oss.fosslight.util.StringUtil@isEmpty(binaryNotice)">
-			, BINARY_NOTICE
+				, BINARY_NOTICE
 			</if>
 			<if test="!@oss.fosslight.util.StringUtil@isEmpty(customBinaryYn)">
-			, CUSTOM_BINARY_YN
+				, CUSTOM_BINARY_YN
 			</if>
 			<if test="!@oss.fosslight.util.StringUtil@isEmpty(mergePreDiv)">
-			, MERGE_PRE_DIV
+				, MERGE_PRE_DIV
 			</if>
 			<if test="!@oss.fosslight.util.StringUtil@isEmpty(obligationType)">
-			, OBLIGATION_TYPE
+				, OBLIGATION_TYPE
 			</if>
 			<if test="!@oss.fosslight.util.StringUtil@isEmpty(refComponentId)">
-			, REF_COMPONENT_ID
+				, REF_COMPONENT_ID
 			</if>
 			<if test="!@oss.fosslight.util.StringUtil@isEmpty(dependencies)">
-			, DEPENDENCIES
+				, DEPENDENCIES
 			</if>
 			, REF_DIV
 			, PRE_OBLIGATION_TYPE
 			, ADMIN_CHECK_YN
 			<if test="!@oss.fosslight.util.StringUtil@isEmpty(refOssName)">
-			, REF_OSS_NAME
+				, REF_OSS_NAME
 			</if>
 			<if test="!@oss.fosslight.util.StringUtil@isEmpty(packageUrl)">
-			, PACKAGE_URL
+				, PACKAGE_URL
+			</if>
+			<if test="jobSeq != null and jobSeq != 0">
+				, JOB_SEQ
 			</if>
 			)
 			VALUES
@@ -1456,48 +1567,43 @@
 			, #{excludeYn}
 			, #{copyrightText}
 			<if test="!@oss.fosslight.util.StringUtil@isEmpty(binaryName)">
-			, #{binaryName}
+				, #{binaryName}
 			</if>
 			<if test="!@oss.fosslight.util.StringUtil@isEmpty(binarySize)">
-			, #{binarySize}
+				, #{binarySize}
 			</if>
 			<if test="!@oss.fosslight.util.StringUtil@isEmpty(binaryNotice)">
-			, #{binaryNotice}
+				, #{binaryNotice}
 			</if>
 			<if test="!@oss.fosslight.util.StringUtil@isEmpty(customBinaryYn)">
-			, #{customBinaryYn}
+				, #{customBinaryYn}
 			</if>
 			<if test="!@oss.fosslight.util.StringUtil@isEmpty(mergePreDiv)">
-			, #{mergePreDiv}
+				, #{mergePreDiv}
 			</if>
 			<if test="!@oss.fosslight.util.StringUtil@isEmpty(obligationType)">
-			, #{obligationType}
+				, #{obligationType}
 			</if>
 			<if test="!@oss.fosslight.util.StringUtil@isEmpty(refComponentId)">
-			, #{refComponentId}
+				, #{refComponentId}
 			</if>
 			<if test="!@oss.fosslight.util.StringUtil@isEmpty(dependencies)">
-			, #{dependencies}
+				, #{dependencies}
 			</if>
-			<choose>
-				<when test="!@oss.fosslight.util.StringUtil@isEmpty(refDiv)">
-				, #{refDiv}
-				</when>
-				<otherwise>
-				, (SELECT REFERENCE_DIV FROM OSS_COMPONENTS WHERE COMPONENT_ID = #{refComponentId})
-				</otherwise>
-			</choose>
+			, #{refDiv}
 			, #{preObligationType}
 			, #{adminCheckYn}
 			<if test="!@oss.fosslight.util.StringUtil@isEmpty(refOssName)">
-			, #{refOssName}
+				, #{refOssName}
 			</if>
 			<if test="!@oss.fosslight.util.StringUtil@isEmpty(packageUrl)">
-			, #{packageUrl}
+				, #{packageUrl}
+			</if>
+			<if test="jobSeq != null and jobSeq != 0">
+				, #{jobSeq}
 			</if>
 			)
 	</insert>
-	
 	
 	<select id="selectLastComponent" resultType="String">
 		SELECT MAX(COMPONENT_ID) 
@@ -1730,6 +1836,15 @@
 			T1.FILE_ID = #{csvFileId}
 		AND
 			T1.DEL_YN = 'N'
+		AND NOT EXISTS (
+			SELECT 1
+			FROM OSS_COMPONENTS
+			WHERE REFERENCE_ID = #{referenceId}
+			<if test="!@oss.fosslight.util.StringUtil@isEmpty(referenceDiv)">
+				AND REFERENCE_DIV = #{referenceDiv}
+			</if>
+			AND REF_LOADED_VAL IN (SELECT FILE_SEQ FROM T2_FILE WHERE FILE_ID = #{csvFileId})
+		)
 	</select>
 
 	<delete id="deleteFileBySeq" parameterType="oss.fosslight.domain.T2File">
@@ -1896,7 +2011,8 @@
 			RTN.LICENSE_TYPE,
 			RTN.DEPENDENCIES,
 			RTN.REF_OSS_NAME,
-			RTN.PACKAGE_URL
+			RTN.PACKAGE_URL,
+			RTN.JOB_SEQ
 		FROM  (
 			SELECT 
 				A1.REFERENCE_ID, A1.COMPONENT_ID, A1.REF_COMPONENT_ID, A1.REFERENCE_DIV, A1.COMPONENT_IDX,A1.OSS_ID, A1.OSS_NAME, A1.OSS_VERSION
@@ -1906,7 +2022,7 @@
 				, GROUP_CONCAT(A2.LICENSE_NAME ORDER BY A2.LICENSE_ID DESC SEPARATOR ',') AS LICENSE_NAME
 				, IFNULL(A1.REF_DIV, (SELECT S.REFERENCE_DIV FROM OSS_COMPONENTS S WHERE S.COMPONENT_ID = A1.REF_COMPONENT_ID)) AS REF_DIV
 				, (CASE WHEN GROUP_CONCAT(A3.LICENSE_TYPE) REGEXP 'PMS|WCP|CP' THEN 1 WHEN A3.LICENSE_TYPE IS NULL THEN 1 ELSE CONCAT(GROUP_CONCAT(A2.LICENSE_NAME ORDER BY A2.LICENSE_ID DESC SEPARATOR ','), '-', 2) END) AS LICENSE_TYPE_IDX
-				, A3.LICENSE_TYPE, A1.DEPENDENCIES, A1.REF_OSS_NAME, A1.PACKAGE_URL
+				, A3.LICENSE_TYPE, A1.DEPENDENCIES, A1.REF_OSS_NAME, A1.PACKAGE_URL, PRJ.JOB_SEQ
 			FROM OSS_COMPONENTS A1 
 				INNER JOIN PROJECT_MASTER PRJ ON A1.REFERENCE_ID = PRJ.PRJ_ID
 				INNER JOIN OSS_COMPONENTS_LICENSE A2 
@@ -2265,8 +2381,8 @@
 		       ,A.MODIFIED_DATE
 		       ,A.DIVISION 
 			, CASE 
-					WHEN A.COMPLETE_YN = 'Y' THEN 'COMP' 
 					WHEN A.DROP_YN = 'Y' THEN 'DROP' 
+					WHEN A.COMPLETE_YN = 'Y' THEN 'COMP' 
 					WHEN A.IDENTIFICATION_STATUS = 'REV' OR A.VERIFICATION_STATUS = 'REV'	THEN 'REV' 
 					WHEN A.IDENTIFICATION_STATUS = 'REQ' OR A.VERIFICATION_STATUS = 'REQ'	THEN 'REQ'
 					WHEN T1.IDENTIFICATION_STATUS = 'CONF' AND T1.VERIFICATION_STATUS = 'CONF' AND T1.DISTRIBUTION_STATUS = 'DONE' THEN 'REV'
@@ -2291,6 +2407,9 @@
 			</if>			
 			<if test="!@oss.fosslight.util.StringUtil@isEmpty(networkServerType)">
 				AND T1.NETWORK_SERVER_TYPE = #{networkServerType}
+			</if>
+			<if test="!@oss.fosslight.util.StringUtil@isEmpty(osType)">
+				AND A.OS_TYPE = #{osType}
 			</if>
 			<if test="!@oss.fosslight.util.StringUtil@isEmpty(schStartDate)">
 				AND A.CREATED_DATE <![CDATA[>=]]> #{schStartDate}
@@ -2688,6 +2807,9 @@
 			<if test="!@oss.fosslight.util.StringUtil@isEmpty(distributeDeployTime)">
 				, DISTRIBUTE_DEPLOY_TIME = #{distributeDeployTime}
 			</if>
+			<if test="!@oss.fosslight.util.StringUtil@isEmpty(identificationCsvFileId)">
+				, IDENTIFICATION_CSV_FILE_ID = #{identificationCsvFileId}
+			</if>
 			<if test="!@oss.fosslight.util.StringUtil@isEmpty(srcCsvFileId)">
 				, SRC_CSV_FILE_ID = #{srcCsvFileId}
 			</if>
@@ -2962,9 +3084,14 @@
 		SET
 			EXCEPT_FILE_CONTENT = #{exceptFileContent},
 			VERIFY_FILE_CONTENT = #{verifyFileContent}
-			<if test="!@oss.fosslight.util.StringUtil@isEmpty(binaryFileYn)">
-			,BINARY_FILE_YN = #{binaryFileYn}
-			</if>
+		<choose>
+			<when test="@oss.fosslight.util.StringUtil@isEmpty(binaryFileYn)">
+				,BINARY_FILE_YN = NULL
+			</when>
+			<otherwise>
+				,BINARY_FILE_YN = #{binaryFileYn}
+			</otherwise>
+		</choose>
 		WHERE
 			PRJ_ID	= #{prjId}
 	</update>
@@ -3055,6 +3182,7 @@
 			M.OBLIGATION_TYPE,
 			M.DEPENDENCIES,
 			M.REF_OSS_NAME,
+   			(SELECT JOB_SEQ FROM PROJECT_MASTER WHERE PRJ_ID = M.REFERENCE_ID) AS JOB_SEQ,
 			M.REF_LOADED_VAL
 			<if test="@oss.fosslight.util.StringUtil@equals('30', referenceDiv)">
 				, BAR.GUIREPORT_FLAG
@@ -3356,7 +3484,8 @@
 		, T1.COPYRIGHT AS COPYRIGHT_TEXT
 		, T1.BINARY_NAME
 		, CASE WHEN NVD.CVSS_SCORE IS NOT NULL THEN NVD.CVSS_SCORE ELSE IFNULL(NVD1.CVSS_SCORE, 0) END CVSS_SCORE 
-		, IFNULL(T1.EXCLUDE_YN, 'N') AS EXCLUDE_YN 
+		, IFNULL(T1.EXCLUDE_YN, 'N') AS EXCLUDE_YN
+		, T1.DEPENDENCIES
 	FROM 
 		OSS_COMPONENTS T1 
 		LEFT JOIN OSS_COMPONENTS_LICENSE T2 
@@ -3813,7 +3942,7 @@
 						, REFERENCE_DIV
 						, COMPONENT_IDX
 						<if test="!@oss.fosslight.util.StringUtil@isEmpty(ossId)">
-						, OSS_ID
+							, OSS_ID
 						</if>
 						, OSS_NAME
 						, OSS_VERSION
@@ -3823,64 +3952,67 @@
 						, EXCLUDE_YN
 						, COPYRIGHT
 						<if test="!@oss.fosslight.util.StringUtil@isEmpty(binaryName)">
-						, BINARY_NAME
+							, BINARY_NAME
 						</if>
 						<if test="!@oss.fosslight.util.StringUtil@isEmpty(binarySize)">
-						, BINARY_SIZE
+							, BINARY_SIZE
 						</if>
 						<if test="!@oss.fosslight.util.StringUtil@isEmpty(binaryNotice)">
-						, BINARY_NOTICE
+							, BINARY_NOTICE
 						</if>
 						<if test="!@oss.fosslight.util.StringUtil@isEmpty(customBinaryYn)">
-						, CUSTOM_BINARY_YN
+							, CUSTOM_BINARY_YN
 						</if>
 						<if test="!@oss.fosslight.util.StringUtil@isEmpty(refPartnerId)">
-						, REF_PARTNER_ID
+							, REF_PARTNER_ID
 						</if>
 						<if test="!@oss.fosslight.util.StringUtil@isEmpty(refPrjId)">
-						, REF_PRJ_ID
+							, REF_PRJ_ID
 						</if>
 						<if test="!@oss.fosslight.util.StringUtil@isEmpty(refBatId)">
-						, REF_BAT_ID
+							, REF_BAT_ID
 						</if>
 						<if test="!@oss.fosslight.util.StringUtil@isEmpty(refComponentId)">
-						, REF_COMPONENT_ID
+							, REF_COMPONENT_ID
 						</if>
 						<if test="!@oss.fosslight.util.StringUtil@isEmpty(reportFileId)">
-						, REPORT_FILE_ID
+							, REPORT_FILE_ID
 						</if>
 						<if test="!@oss.fosslight.util.StringUtil@isEmpty(batStringMatchPercentage)">
-						, BAT_STRING_MATCH_PERCENTAGE
+							, BAT_STRING_MATCH_PERCENTAGE
 						</if>
 						<if test="!@oss.fosslight.util.StringUtil@isEmpty(batPercentage)">
-						, BAT_PERCENTAGE
+							, BAT_PERCENTAGE
 						</if>
 						<if test="!@oss.fosslight.util.StringUtil@isEmpty(batScore)">
-						, BAT_SCORE
+							, BAT_SCORE
 						</if>
 						<if test="@oss.fosslight.util.StringUtil@equals('Y', bomWithAndroidFlag)">
-						, OBLIGATION_TYPE
+							, OBLIGATION_TYPE
 						</if>
 						<if test="!@oss.fosslight.util.StringUtil@isEmpty(comments)">
-						, COMMENTS
+							, COMMENTS
 						</if>
 						<if test="@oss.fosslight.util.StringUtil@equals('16', referenceDiv) and !@oss.fosslight.util.StringUtil@isEmpty(dependencies)">
-						, DEPENDENCIES
+							, DEPENDENCIES
 						</if>
 						<if test="!@oss.fosslight.util.StringUtil@isEmpty(refOssName)">
-						, REF_OSS_NAME
+							, REF_OSS_NAME
 						</if>
 						<if test="!@oss.fosslight.util.StringUtil@isEmpty(tlsh)">
-						, TLSH
+							, TLSH
 						</if>
 						<if test="!@oss.fosslight.util.StringUtil@isEmpty(checkSum)">
-						, CHECK_SUM
+							, CHECK_SUM
 						</if>
 						<if test="!@oss.fosslight.util.StringUtil@isEmpty(packageUrl)">
-						, PACKAGE_URL
+							, PACKAGE_URL
 						</if>
 						<if test="!@oss.fosslight.util.StringUtil@isEmpty(refLoadedVal)">
-						, REF_LOADED_VAL
+							, REF_LOADED_VAL
+						</if>
+						<if test="jobSeq != null and jobSeq != 0">
+							, JOB_SEQ
 						</if>
 					)
 			VALUES
@@ -3889,7 +4021,7 @@
 						, #{referenceDiv}
 						, #{componentIdx}
 						<if test="!@oss.fosslight.util.StringUtil@isEmpty(ossId)">
-						, (CASE WHEN #{ossId} = '' THEN NULL ELSE #{ossId} END)
+							, (CASE WHEN #{ossId} = '' THEN NULL ELSE #{ossId} END)
 						</if>
 						, TRIM(#{ossName})
 						, TRIM(REPLACE(#{ossVersion}, 'N/A',''))
@@ -3899,64 +4031,67 @@
 						, #{excludeYn}
 						, #{copyrightText}
 						<if test="!@oss.fosslight.util.StringUtil@isEmpty(binaryName)">
-						, #{binaryName}
+							, #{binaryName}
 						</if>
 						<if test="!@oss.fosslight.util.StringUtil@isEmpty(binarySize)">
-						, #{binarySize}
+							, #{binarySize}
 						</if>
 						<if test="!@oss.fosslight.util.StringUtil@isEmpty(binaryNotice)">
-						, #{binaryNotice}
+							, #{binaryNotice}
 						</if>
 						<if test="!@oss.fosslight.util.StringUtil@isEmpty(customBinaryYn)">
-						, #{customBinaryYn}
+							, #{customBinaryYn}
 						</if>
 						<if test="!@oss.fosslight.util.StringUtil@isEmpty(refPartnerId)">
-						, #{refPartnerId}
+							, #{refPartnerId}
 						</if>
 						<if test="!@oss.fosslight.util.StringUtil@isEmpty(refPrjId)">
-						, #{refPrjId}
+							, #{refPrjId}
 						</if>
 						<if test="!@oss.fosslight.util.StringUtil@isEmpty(refBatId)">
-						, #{refBatId}
+							, #{refBatId}
 						</if>
 						<if test="!@oss.fosslight.util.StringUtil@isEmpty(refComponentId)">
-						, #{refComponentId}
+							, #{refComponentId}
 						</if>
 						<if test="!@oss.fosslight.util.StringUtil@isEmpty(reportFileId)">
-						, #{reportFileId}
+							, #{reportFileId}
 						</if>
 						<if test="!@oss.fosslight.util.StringUtil@isEmpty(batStringMatchPercentage)">
-						, #{batStringMatchPercentage}
+							, #{batStringMatchPercentage}
 						</if>
 						<if test="!@oss.fosslight.util.StringUtil@isEmpty(batPercentage)">
-						, #{batPercentage}
+							, #{batPercentage}
 						</if>
 						<if test="!@oss.fosslight.util.StringUtil@isEmpty(batScore)">
-						, #{batScore}
+							, #{batScore}
 						</if>
 						<if test="@oss.fosslight.util.StringUtil@equals('Y', bomWithAndroidFlag)">
-						, #{obligationType}
+							, #{obligationType}
 						</if>
 						<if test="!@oss.fosslight.util.StringUtil@isEmpty(comments)">
-						, #{comments}
+							, #{comments}
 						</if>
 						<if test="@oss.fosslight.util.StringUtil@equals('16', referenceDiv) and !@oss.fosslight.util.StringUtil@isEmpty(dependencies)">
-						, #{dependencies}
+							, #{dependencies}
 						</if>
 						<if test="!@oss.fosslight.util.StringUtil@isEmpty(refOssName)">
-						, #{refOssName}
+							, #{refOssName}
 						</if>
 						<if test="!@oss.fosslight.util.StringUtil@isEmpty(tlsh)">
-						, #{tlsh}
+							, #{tlsh}
 						</if>
 						<if test="!@oss.fosslight.util.StringUtil@isEmpty(checkSum)">
-						, #{checkSum}
+							, #{checkSum}
 						</if>
 						<if test="!@oss.fosslight.util.StringUtil@isEmpty(packageUrl)">
-						, #{packageUrl}
+							, #{packageUrl}
 						</if>
 						<if test="!@oss.fosslight.util.StringUtil@isEmpty(refLoadedVal)">
-						, #{refLoadedVal}
+							, #{refLoadedVal}
+						</if>
+						<if test="jobSeq != null and jobSeq != 0">
+							, #{jobSeq}
 						</if>
 					)
 	</insert>
@@ -5110,8 +5245,8 @@
 					 , T1.COMPLETE_YN
 				     , CASE 
 							WHEN T1.PRJ_ID IS NULL THEN '' 
-							WHEN T1.COMPLETE_YN = 'Y' AND STATUS_REQUEST_YN = 'N' THEN 'COMP' 
 							WHEN T1.DROP_YN = 'Y' AND STATUS_REQUEST_YN = 'N' THEN 'DROP' 
+							WHEN T1.COMPLETE_YN = 'Y' AND STATUS_REQUEST_YN = 'N' THEN 'COMP' 
 							WHEN T1.IDENTIFICATION_STATUS = 'REV' OR T1.VERIFICATION_STATUS = 'REV' THEN 'REV' 
 							WHEN T1.IDENTIFICATION_STATUS = 'REQ' OR T1.VERIFICATION_STATUS = 'REQ' OR STATUS_REQUEST_YN = 'Y' THEN 'REQ' 
 							WHEN T1.IDENTIFICATION_STATUS = 'CONF' AND T1.VERIFICATION_STATUS = 'CONF' AND T1.DISTRIBUTION_STATUS = 'DONE' THEN 'REV'
@@ -6044,121 +6179,6 @@
 		ORDER BY LICENSE_NAME
 	</select>
 	
-	<select id="selectVulnerabilityResolutionSecurityList" parameterType="oss.fosslight.domain.Project" resultType="oss.fosslight.domain.OssComponents" fetchSize="1000">
-		WITH
-		OSS_BASE AS (
-		    SELECT DISTINCT
-		        OC.OSS_NAME,
-		        REPLACE(OC.OSS_NAME, ' ', '_') AS OSS_NAME_NORM,
-		        IFNULL(NULLIF(OC.OSS_VERSION,''),'-') AS OSS_VERSION_NORM,
-		        CM.OSS_COMMON_ID
-		    FROM OSS_COMPONENTS OC
-		    LEFT JOIN OSS_COMMON CM
-		      ON OC.OSS_NAME = CM.OSS_NAME
-		    WHERE OC.REFERENCE_ID = #{prjId}
-		      AND OC.REFERENCE_DIV = #{referenceDiv}
-		      AND OC.EXCLUDE_YN <![CDATA[<>]]> 'Y'
-		      AND OC.OSS_NAME IS NOT NULL
-		      AND OC.OSS_NAME <![CDATA[<>]]> '-'
-		),
-		OSS_VERSION_MAP AS (
-		    SELECT
-		        B.OSS_NAME,
-		        B.OSS_NAME_NORM,
-		        B.OSS_VERSION_NORM AS BASE_VERSION,
-		        A.OSS_VERSION_ALIAS AS MAP_VERSION,
-		        B.OSS_COMMON_ID
-		    FROM OSS_BASE B
-		    LEFT JOIN OSS_VERSION_ALIAS A
-		      ON A.OSS_ID = (
-		          SELECT OC.OSS_ID
-		          FROM OSS_COMPONENTS OC
-		          WHERE OC.OSS_NAME = B.OSS_NAME
-		          LIMIT 1
-		      )
-		),
-		CPE_FILTER AS (
-		    SELECT OSS_COMMON_ID,
-		           REPLACE(
-		               CASE
-		                   WHEN (LENGTH(CPE23URI)-LENGTH(REPLACE(CPE23URI,':','')))=12
-		                       THEN SUBSTRING_INDEX(SUBSTRING_INDEX(CPE23URI, ':', 5), ':', -2)
-		                   ELSE CPE23URI
-		               END,
-		               ':','-'
-		           ) AS CRITERIA_NORM,
-		           'I' AS CPE_TYPE
-		    FROM OSS_INCLUDE_CPE
-		    UNION ALL
-		    SELECT OSS_COMMON_ID,
-		           REPLACE(
-		               CASE
-		                   WHEN (LENGTH(CPE23URI)-LENGTH(REPLACE(CPE23URI,':','')))=12
-		                       THEN SUBSTRING_INDEX(SUBSTRING_INDEX(CPE23URI, ':', 5), ':', -2)
-		                   ELSE CPE23URI
-		               END,
-		               ':','-'
-		           ),
-		           'E'
-		    FROM OSS_EXCLUDE_CPE
-		),
-		OSS_NVD_MATCH AS (
-		    SELECT
-		        NVD.CVE_ID,
-		        B.OSS_NAME,
-		        B.OSS_VERSION_NORM,
-		        NVD.VENDORPRODUCT,
-		        B.OSS_COMMON_ID
-		    FROM OSS_BASE B
-		    JOIN NVD_DATA_V3 NVD
-		      ON NVD.PRODUCT = B.OSS_NAME_NORM
-		     AND NVD.VERSION = B.OSS_VERSION_NORM
-		
-		    UNION ALL
-		
-		    SELECT
-		        NVD.CVE_ID,
-		        M.OSS_NAME,
-		        M.BASE_VERSION,
-		        NVD.VENDORPRODUCT,
-		        M.OSS_COMMON_ID
-		    FROM OSS_VERSION_MAP M
-		    JOIN NVD_DATA_V3 NVD
-		      ON NVD.PRODUCT = M.OSS_NAME_NORM
-		     AND NVD.VERSION = M.MAP_VERSION
-		)
-		
-		SELECT
-		    F.OSS_NAME,
-		    IF(F.OSS_VERSION_NORM='','',F.OSS_VERSION_NORM) AS OSS_VERSION,
-		    CVE.CVSS_SCORE,
-		    CVE.CVE_ID,
-		    IFNULL(SEC.VULNERABILITY_RESOLUTION,'Unresolved') AS VULNERABILITY_RESOLUTION
-		FROM (
-		    SELECT DISTINCT M.*
-		    FROM OSS_NVD_MATCH M
-		    LEFT JOIN CPE_FILTER I
-		      ON I.CPE_TYPE='I'
-		     AND I.CRITERIA_NORM=M.VENDORPRODUCT
-		     AND I.OSS_COMMON_ID <![CDATA[<>]]> M.OSS_COMMON_ID
-		    LEFT JOIN CPE_FILTER E
-		      ON E.CPE_TYPE='E'
-		     AND E.CRITERIA_NORM=M.VENDORPRODUCT
-		     AND E.OSS_COMMON_ID=M.OSS_COMMON_ID
-		    WHERE I.OSS_COMMON_ID IS NULL
-		      AND E.OSS_COMMON_ID IS NULL
-		) F
-		JOIN NVD_CVE_V3 CVE
-		  ON CVE.CVE_ID=F.CVE_ID
-		 AND CVE.CVSS_SCORE >= 1.0
-		LEFT JOIN NVD_DATA_SECURITY SEC
-		  ON SEC.REFERENCE_ID = #{prjId}
-		 AND SEC.OSS_NAME = F.OSS_NAME
-		 AND SEC.OSS_VERSION = F.OSS_VERSION_NORM
-		 AND SEC.CVE_ID = F.CVE_ID
-		ORDER BY F.OSS_NAME, F.OSS_VERSION_NORM DESC, CVE.CVSS_SCORE DESC
-	</select>
-	
 	<select id="copySecurityDataForProjectCnt" parameterType="oss.fosslight.domain.Project" resultType="int">
 		SELECT COUNT(*) FROM NVD_DATA_SECURITY WHERE REFERENCE_ID = #{copyPrjId}
 	</select>
@@ -6298,1358 +6318,785 @@
 		AND VULNERABILITY_RESOLUTION != 'Fixed'
 	</select>
 	
-	<select id="selectSecurityListForProject" parameterType="oss.fosslight.domain.ProjectIdentification" resultType="oss.fosslight.domain.ProjectIdentification">
-		SELECT TBL.OSS_NAME, IF(TBL.VERSION = '-', '', TBL.VERSION) AS OSS_VERSION, CVE.CVSS_SCORE, CVE.CVE_ID, DATE_FORMAT(CVE.PUBL_DATE, '%Y-%m-%d') AS PUBL_DATE, #{referenceId} AS REFERENCE_ID
-		FROM NVD_CVE_V3 CVE
-		INNER JOIN
-		(
-			SELECT T1.CVE_ID, T1.OSS_NAME, T1.VERSION
+	<select id="selectSecurityListForProject" parameterType="oss.fosslight.domain.ProjectIdentification" resultType="oss.fosslight.domain.Vulnerability">
+		<if test="!@oss.fosslight.util.StringUtil@isEmpty(skipVulnerabilityResolution)">
+			SELECT DISTINCT TBL.*
+		</if>
+		<if test="@oss.fosslight.util.StringUtil@isEmpty(skipVulnerabilityResolution)">
+			SELECT TBL1.*
+					, IFNULL((SELECT VULNERABILITY_RESOLUTION FROM NVD_DATA_SECURITY WHERE REFERENCE_ID = #{referenceId} AND OSS_NAME = TBL1.OSS_NAME AND OSS_VERSION = TBL1.OSS_VERSION AND CVE_ID = TBL1.CVE_ID LIMIT 1), 'Unresolved') AS VULNERABILITY_RESOLUTION
 			FROM
 			(
-				SELECT NVD.CVE_ID, OC.OSS_NAME, OC.VERSION, NVD.VENDORPRODUCT, COMMON.OSS_COMMON_ID
-				FROM NVD_DATA_V3 NVD
-				INNER JOIN
+				SELECT DISTINCT TBL.*
+		</if>
+				FROM
 				(
-					SELECT OSS_ID, OSS_NAME, IF(IFNULL(OSS_VERSION, '') = '', '-', OSS_VERSION) AS VERSION
-					FROM OSS_COMPONENTS
-					WHERE REFERENCE_ID = #{referenceId}
-					AND REFERENCE_DIV = #{referenceDiv}
-					<if test="!@oss.fosslight.util.StringUtil@isEmpty(ossName)">
-						AND (IFNULL(OSS_NAME, '') = #{ossName} OR REPLACE(IFNULL(OSS_NAME, ''), '_', ' ') = REPLACE(#{ossName}, '_', ' '))
-						AND IFNULL(OSS_VERSION, '') = #{ossVersion}
-					</if>
-					<if test="@oss.fosslight.util.StringUtil@isEmpty(ossName)">
-						AND IFNULL(OSS_NAME, '') != '' 
-						AND IFNULL(OSS_VERSION, '') != ''
-					</if>
-					AND OSS_NAME != '-'
-					AND EXCLUDE_YN != 'Y'
-					GROUP BY OSS_NAME, OSS_VERSION
-				) OC
-				ON NVD.PRODUCT = REPLACE(OC.OSS_NAME, ' ', '_')
-				AND NVD.VERSION = OC.VERSION
-				LEFT JOIN OSS_COMMON COMMON
-				ON OC.OSS_NAME = COMMON.OSS_NAME
-			) T1
-			WHERE NOT EXISTS (
-					SELECT 1
+					SELECT STRAIGHT_JOIN TBL.OSS_NAME, TBL.OSS_VERSION AS VERSION, TBL.OSS_VERSION, CVE.CVSS_SCORE, CVE.CVE_ID, DATE_FORMAT(CVE.PUBL_DATE, '%Y-%m-%d') AS PUBL_DATE, DATE_FORMAT(CVE.MODI_DATE, '%Y-%m-%d') AS MODI_DATE, CVE.VULN_SUMMARY, #{referenceId} AS REFERENCE_ID
 					FROM
 					(
-						SELECT OSS_COMMON_ID,
-							CASE WHEN (LENGTH(CPE23URI) - LENGTH(REPLACE(CPE23URI, ':', ''))) = 12 THEN SUBSTRING_INDEX(SUBSTRING_INDEX(CPE23URI, ':', 5), ':', -2)
-							WHEN (LENGTH(CPE23URI) - LENGTH(REPLACE(CPE23URI, ':', ''))) <![CDATA[<]]> 12 THEN CPE23URI ELSE CPE23URI END CRITERIA
-						FROM OSS_INCLUDE_CPE
-					) TBL
-					WHERE T1.VENDORPRODUCT = REPLACE(TBL.CRITERIA, ':', '-')
-					AND T1.OSS_COMMON_ID != TBL.OSS_COMMON_ID
-				)
-			AND NOT EXISTS (
-					SELECT 1
-					FROM
-					(
-						SELECT OSS_COMMON_ID,
-							CASE WHEN (LENGTH(CPE23URI) - LENGTH(REPLACE(CPE23URI, ':', ''))) = 12 THEN SUBSTRING_INDEX(SUBSTRING_INDEX(CPE23URI, ':', 5), ':', -2)
-							WHEN (LENGTH(CPE23URI) - LENGTH(REPLACE(CPE23URI, ':', ''))) <![CDATA[<]]> 12 THEN CPE23URI ELSE CPE23URI END CRITERIA
-						FROM OSS_EXCLUDE_CPE
-					) TBL
-					WHERE T1.VENDORPRODUCT = REPLACE(TBL.CRITERIA, ':', '-')
-					AND T1.OSS_COMMON_ID = TBL.OSS_COMMON_ID
-				)
-			GROUP BY T1.CVE_ID, T1.OSS_NAME, T1.VERSION
-			
-			UNION
-			
-			SELECT T1.CVE_ID, T1.OSS_NAME, T1.VERSION
-			FROM
-			(
-				SELECT NVD.CVE_ID, OC.OSS_NAME, OC.OSS_VERSION AS VERSION, NVD.VENDORPRODUCT, COMMON.OSS_COMMON_ID
-				FROM NVD_DATA_V3 NVD
-				INNER JOIN
-				(
-					SELECT OC.OSS_NAME, IF(IFNULL(OC.OSS_VERSION, '') = '', '-', OC.OSS_VERSION) AS OSS_VERSION, ALIAS.OSS_VERSION_ALIAS AS VERSION
-					FROM
-					(
-						SELECT OSS_ID, OSS_NAME, OSS_VERSION
-						FROM OSS_COMPONENTS
-						WHERE REFERENCE_ID = #{referenceId}
-						AND REFERENCE_DIV = #{referenceDiv}
+						SELECT OC.OSS_NAME
+								, OC.OSS_VERSION
+								, REPLACE(OC.OSS_NAME, ' ', '_') AS SEARCH_NAME
+						FROM OSS_COMPONENTS OC
+						LEFT JOIN OSS_COMMON COMMON
+						ON OC.OSS_NAME = COMMON.OSS_NAME
+						WHERE OC.REFERENCE_ID = #{referenceId}
+						AND OC.REFERENCE_DIV = #{referenceDiv}
+						AND OC.OSS_NAME != '-'
 						<if test="!@oss.fosslight.util.StringUtil@isEmpty(ossName)">
-							AND (IFNULL(OSS_NAME, '') = #{ossName} OR REPLACE(IFNULL(OSS_NAME, ''), '_', ' ') = REPLACE(#{ossName}, '_', ' '))
-							AND IFNULL(OSS_VERSION, '') = #{ossVersion}
+							AND (IFNULL(OC.OSS_NAME, '') = #{ossName} OR IFNULL(OC.OSS_NAME, '') = REPLACE(#{ossName}, '_', ' '))
+							AND IFNULL(OC.OSS_VERSION, '') = #{ossVersion}
 						</if>
 						<if test="@oss.fosslight.util.StringUtil@isEmpty(ossName)">
-							AND IFNULL(OSS_NAME, '') != '' 
-							AND IFNULL(OSS_VERSION, '') != ''
-						</if>
-						AND OSS_NAME != '-'
-						AND EXCLUDE_YN != 'Y'
-						GROUP BY OSS_ID, OSS_NAME, OSS_VERSION
-					) OC
-					LEFT JOIN OSS_VERSION_ALIAS ALIAS
-					ON OC.OSS_ID = ALIAS.OSS_ID
-					WHERE ALIAS.OSS_VERSION_ALIAS IS NOT NULL
-				) OC
-				ON NVD.PRODUCT = REPLACE(OC.OSS_NAME, ' ', '_')
-				AND NVD.VERSION = OC.VERSION
-				LEFT JOIN OSS_COMMON COMMON
-				ON OC.OSS_NAME = COMMON.OSS_NAME
-			) T1
-			WHERE NOT EXISTS (
-					SELECT 1
-					FROM
-					(
-						SELECT OSS_COMMON_ID,
-							CASE WHEN (LENGTH(CPE23URI) - LENGTH(REPLACE(CPE23URI, ':', ''))) = 12 THEN SUBSTRING_INDEX(SUBSTRING_INDEX(CPE23URI, ':', 5), ':', -2)
-							WHEN (LENGTH(CPE23URI) - LENGTH(REPLACE(CPE23URI, ':', ''))) <![CDATA[<]]> 12 THEN CPE23URI ELSE CPE23URI END CRITERIA
-						FROM OSS_INCLUDE_CPE
-					) TBL
-					WHERE T1.VENDORPRODUCT = REPLACE(TBL.CRITERIA, ':', '-')
-					AND T1.OSS_COMMON_ID != TBL.OSS_COMMON_ID
-				)
-			AND NOT EXISTS (
-					SELECT 1
-					FROM
-					(
-						SELECT OSS_COMMON_ID,
-							CASE WHEN (LENGTH(CPE23URI) - LENGTH(REPLACE(CPE23URI, ':', ''))) = 12 THEN SUBSTRING_INDEX(SUBSTRING_INDEX(CPE23URI, ':', 5), ':', -2)
-							WHEN (LENGTH(CPE23URI) - LENGTH(REPLACE(CPE23URI, ':', ''))) <![CDATA[<]]> 12 THEN CPE23URI ELSE CPE23URI END CRITERIA
-						FROM OSS_EXCLUDE_CPE
-					) TBL
-					WHERE T1.VENDORPRODUCT = REPLACE(TBL.CRITERIA, ':', '-')
-					AND T1.OSS_COMMON_ID = TBL.OSS_COMMON_ID
-				)
-			GROUP BY T1.CVE_ID, T1.OSS_NAME, T1.VERSION
-			
-			UNION
-			
-			SELECT T1.CVE_ID, T1.OSS_NAME, T1.VERSION
-			FROM
-			(
-				SELECT NVD.CVE_ID, OC.OSS_NAME, OC.VERSION, NVD.VENDORPRODUCT, COMMON.OSS_COMMON_ID
-				FROM NVD_DATA_SCORE_V3 NVD
-				INNER JOIN
-				(
-					SELECT OSS_NAME, IF(IFNULL(OSS_VERSION, '') = '', '-', OSS_VERSION) AS VERSION
-					FROM OSS_COMPONENTS
-					WHERE REFERENCE_ID = #{referenceId}
-					AND REFERENCE_DIV = #{referenceDiv}
-					<if test="!@oss.fosslight.util.StringUtil@isEmpty(ossName)">
-						AND (IFNULL(OSS_NAME, '') = #{ossName} OR REPLACE(IFNULL(OSS_NAME, ''), '_', ' ') = REPLACE(#{ossName}, '_', ' '))
-						AND IFNULL(OSS_VERSION, '') = #{ossVersion}
-					</if>
-					<if test="@oss.fosslight.util.StringUtil@isEmpty(ossName)">
-						AND IFNULL(OSS_NAME, '') != '' 
-						AND IFNULL(OSS_VERSION, '') != ''
-						AND OSS_NAME != '-'
-					</if>
-					AND EXCLUDE_YN != 'Y'
-					GROUP BY OSS_NAME, OSS_VERSION
-				) OC
-				ON NVD.PRODUCT = REPLACE(OC.OSS_NAME, ' ', '_')
-				AND NVD.VERSION = OC.VERSION
-				LEFT JOIN OSS_COMMON COMMON
-				ON OC.OSS_NAME = COMMON.OSS_NAME
-			) T1
-			WHERE NOT EXISTS (
-					SELECT 1
-					FROM
-					(
-						SELECT OSS_COMMON_ID,
-							CASE WHEN (LENGTH(CPE23URI) - LENGTH(REPLACE(CPE23URI, ':', ''))) = 12 THEN SUBSTRING_INDEX(SUBSTRING_INDEX(CPE23URI, ':', 5), ':', -2)
-							WHEN (LENGTH(CPE23URI) - LENGTH(REPLACE(CPE23URI, ':', ''))) <![CDATA[<]]> 12 THEN CPE23URI ELSE CPE23URI END CRITERIA
-						FROM OSS_INCLUDE_CPE
-					) TBL
-					WHERE T1.VENDORPRODUCT = REPLACE(TBL.CRITERIA, ':', '-')
-					AND T1.OSS_COMMON_ID != TBL.OSS_COMMON_ID
-				)
-			AND NOT EXISTS (
-					SELECT 1
-					FROM
-					(
-						SELECT OSS_COMMON_ID,
-							CASE WHEN (LENGTH(CPE23URI) - LENGTH(REPLACE(CPE23URI, ':', ''))) = 12 THEN SUBSTRING_INDEX(SUBSTRING_INDEX(CPE23URI, ':', 5), ':', -2)
-							WHEN (LENGTH(CPE23URI) - LENGTH(REPLACE(CPE23URI, ':', ''))) <![CDATA[<]]> 12 THEN CPE23URI ELSE CPE23URI END CRITERIA
-						FROM OSS_EXCLUDE_CPE
-					) TBL
-					WHERE T1.VENDORPRODUCT = REPLACE(TBL.CRITERIA, ':', '-')
-					AND T1.OSS_COMMON_ID = TBL.OSS_COMMON_ID
-				)
-			GROUP BY T1.CVE_ID, T1.OSS_NAME
-			
-			UNION
-			
-			SELECT T1.CVE_ID, T1.OSS_NAME, T1.VERSION
-			FROM
-			(
-				SELECT NVD.CVE_ID, OC.OSS_NAME, OC.OSS_VERSION AS VERSION, NVD.VENDORPRODUCT, COMMON.OSS_COMMON_ID
-				FROM NVD_DATA_SCORE_V3 NVD
-				INNER JOIN
-				(
-					SELECT OC.OSS_NAME, IF(IFNULL(OC.OSS_VERSION, '') = '', '-', OC.OSS_VERSION) AS OSS_VERSION, ALIAS.OSS_VERSION_ALIAS AS VERSION
-					FROM
-					(
-						SELECT OSS_ID, OSS_NAME, OSS_VERSION
-						FROM OSS_COMPONENTS
-						WHERE REFERENCE_ID = #{referenceId}
-						AND REFERENCE_DIV = #{referenceDiv}
-						<if test="!@oss.fosslight.util.StringUtil@isEmpty(ossName)">
-							AND (IFNULL(OSS_NAME, '') = #{ossName} OR REPLACE(IFNULL(OSS_NAME, ''), '_', ' ') = REPLACE(#{ossName}, '_', ' '))
-							AND IFNULL(OSS_VERSION, '') = #{ossVersion}
-						</if>
-						<if test="@oss.fosslight.util.StringUtil@isEmpty(ossName)">
-							AND IFNULL(OSS_NAME, '') != '' 
-							AND OSS_NAME != '-'
-							AND IFNULL(OSS_VERSION, '') != ''
-						</if>
-						AND EXCLUDE_YN != 'Y'
-						GROUP BY OSS_ID, OSS_NAME, OSS_VERSION
-					) OC
-					LEFT JOIN OSS_VERSION_ALIAS ALIAS
-					ON OC.OSS_ID = ALIAS.OSS_ID
-					WHERE ALIAS.OSS_VERSION_ALIAS IS NOT NULL
-				) OC
-				ON NVD.PRODUCT = REPLACE(OC.OSS_NAME, ' ', '_')
-				AND NVD.VERSION = OC.VERSION
-				LEFT JOIN OSS_COMMON COMMON
-				ON OC.OSS_NAME = COMMON.OSS_NAME
-			) T1
-			WHERE NOT EXISTS (
-					SELECT 1
-					FROM
-					(
-						SELECT OSS_COMMON_ID,
-							CASE WHEN (LENGTH(CPE23URI) - LENGTH(REPLACE(CPE23URI, ':', ''))) = 12 THEN SUBSTRING_INDEX(SUBSTRING_INDEX(CPE23URI, ':', 5), ':', -2)
-							WHEN (LENGTH(CPE23URI) - LENGTH(REPLACE(CPE23URI, ':', ''))) <![CDATA[<]]> 12 THEN CPE23URI ELSE CPE23URI END CRITERIA
-						FROM OSS_INCLUDE_CPE
-					) TBL
-					WHERE T1.VENDORPRODUCT = REPLACE(TBL.CRITERIA, ':', '-')
-					AND T1.OSS_COMMON_ID != TBL.OSS_COMMON_ID
-				)
-			AND NOT EXISTS (
-					SELECT 1
-					FROM
-					(
-						SELECT OSS_COMMON_ID,
-							CASE WHEN (LENGTH(CPE23URI) - LENGTH(REPLACE(CPE23URI, ':', ''))) = 12 THEN SUBSTRING_INDEX(SUBSTRING_INDEX(CPE23URI, ':', 5), ':', -2)
-							WHEN (LENGTH(CPE23URI) - LENGTH(REPLACE(CPE23URI, ':', ''))) <![CDATA[<]]> 12 THEN CPE23URI ELSE CPE23URI END CRITERIA
-						FROM OSS_EXCLUDE_CPE
-					) TBL
-					WHERE T1.VENDORPRODUCT = REPLACE(TBL.CRITERIA, ':', '-')
-					AND T1.OSS_COMMON_ID = TBL.OSS_COMMON_ID
-				)
-			GROUP BY T1.CVE_ID, T1.OSS_NAME
-			
-			UNION
-			
-			SELECT T1.CVE_ID, T1.OSS_NAME, T1.VERSION
-			FROM
-			(
-				SELECT NVD.CVE_ID, OC.OSS_NAME, OC.VERSION, NVD.VENDORPRODUCT, COMMON.OSS_COMMON_ID
-				FROM NVD_DATA_V3 NVD
-				INNER JOIN
-				(
-					SELECT NICK.OSS_NICKNAME, NICK.OSS_NAME, IF(IFNULL(OC.OSS_VERSION, '') = '', '-', OC.OSS_VERSION) AS VERSION
-					FROM OSS_COMPONENTS OC
-					INNER JOIN (
-						SELECT OC.OSS_NAME, REPLACE(NICK.OSS_NICKNAME, ' ', '_') AS OSS_NICKNAME
-						FROM OSS_NICKNAME NICK
-						INNER JOIN OSS_COMMON OC
-						ON NICK.OSS_COMMON_ID = OC.OSS_COMMON_ID
-					) NICK
-					ON OC.OSS_NAME = NICK.OSS_NAME
-					WHERE OC.REFERENCE_ID = #{referenceId}
-					AND OC.REFERENCE_DIV = #{referenceDiv}
-					<if test="!@oss.fosslight.util.StringUtil@isEmpty(ossName)">
-						AND (IFNULL(OC.OSS_NAME, '') = #{ossName} OR REPLACE(IFNULL(OC.OSS_NAME, ''), '_', ' ') = REPLACE(#{ossName}, '_', ' '))
-						AND IFNULL(OC.OSS_VERSION, '') = #{ossVersion}
-					</if>
-					<if test="@oss.fosslight.util.StringUtil@isEmpty(ossName)">
-						AND IFNULL(OC.OSS_NAME, '') != '' 
-						AND OC.OSS_NAME != '-'
-						AND IFNULL(OC.OSS_VERSION, '') != ''
-					</if>
-					AND OC.EXCLUDE_YN != 'Y'
-					GROUP BY NICK.OSS_NICKNAME, OC.OSS_VERSION
-				) OC
-				ON NVD.PRODUCT = OC.OSS_NICKNAME
-				AND NVD.VERSION = OC.VERSION
-				LEFT JOIN OSS_COMMON COMMON
-				ON OC.OSS_NAME = COMMON.OSS_NAME
-			) T1
-			WHERE NOT EXISTS (
-					SELECT 1
-					FROM
-					(
-						SELECT OSS_COMMON_ID,
-							CASE WHEN (LENGTH(CPE23URI) - LENGTH(REPLACE(CPE23URI, ':', ''))) = 12 THEN SUBSTRING_INDEX(SUBSTRING_INDEX(CPE23URI, ':', 5), ':', -2)
-							WHEN (LENGTH(CPE23URI) - LENGTH(REPLACE(CPE23URI, ':', ''))) <![CDATA[<]]> 12 THEN CPE23URI ELSE CPE23URI END CRITERIA
-						FROM OSS_INCLUDE_CPE
-					) TBL
-					WHERE T1.VENDORPRODUCT = REPLACE(TBL.CRITERIA, ':', '-')
-					AND T1.OSS_COMMON_ID != TBL.OSS_COMMON_ID
-				)
-			AND NOT EXISTS (
-					SELECT 1
-					FROM
-					(
-						SELECT OSS_COMMON_ID,
-							CASE WHEN (LENGTH(CPE23URI) - LENGTH(REPLACE(CPE23URI, ':', ''))) = 12 THEN SUBSTRING_INDEX(SUBSTRING_INDEX(CPE23URI, ':', 5), ':', -2)
-							WHEN (LENGTH(CPE23URI) - LENGTH(REPLACE(CPE23URI, ':', ''))) <![CDATA[<]]> 12 THEN CPE23URI ELSE CPE23URI END CRITERIA
-						FROM OSS_EXCLUDE_CPE
-					) TBL
-					WHERE T1.VENDORPRODUCT = REPLACE(TBL.CRITERIA, ':', '-')
-					AND T1.OSS_COMMON_ID = TBL.OSS_COMMON_ID
-				)
-			GROUP BY T1.CVE_ID, T1.OSS_NAME, T1.VERSION
-			
-			UNION
-			
-			SELECT T1.CVE_ID, T1.OSS_NAME, T1.VERSION
-			FROM
-			(
-				SELECT NVD.CVE_ID, OC.OSS_NAME, OC.VERSION, NVD.VENDORPRODUCT, COMMON.OSS_COMMON_ID
-				FROM NVD_DATA_V3 NVD
-				INNER JOIN
-				(
-					SELECT NICK.OSS_NICKNAME, NICK.OSS_NAME
-							, IF(IFNULL(OC.OSS_VERSION, '') = '', '-', OC.OSS_VERSION) AS VERSION
-					FROM OSS_COMPONENTS OC
-					INNER JOIN (
-						SELECT OC.OSS_NAME, NICK.OSS_NICKNAME
-						FROM OSS_NICKNAME NICK
-						INNER JOIN OSS_COMMON OC
-						ON NICK.OSS_COMMON_ID = OC.OSS_COMMON_ID
-					) NICK
-					ON OC.OSS_NAME = NICK.OSS_NICKNAME
-					WHERE OC.REFERENCE_ID = #{referenceId}
-					AND OC.REFERENCE_DIV = #{referenceDiv}
-					<if test="!@oss.fosslight.util.StringUtil@isEmpty(ossName)">
-						AND (IFNULL(OC.OSS_NAME, '') = #{ossName} OR REPLACE(IFNULL(OC.OSS_NAME, ''), '_', ' ') = REPLACE(#{ossName}, '_', ' '))
-						AND IFNULL(OC.OSS_VERSION, '') = #{ossVersion}
-					</if>
-					<if test="@oss.fosslight.util.StringUtil@isEmpty(ossName)">
-						AND IFNULL(OC.OSS_NAME, '') != '' 
-						AND OC.OSS_NAME != '-'
-						AND IFNULL(OC.OSS_VERSION, '') != ''
-					</if>
-					AND OC.EXCLUDE_YN != 'Y'
-					GROUP BY NICK.OSS_NICKNAME, OC.OSS_VERSION
-				) OC
-				ON NVD.PRODUCT = REPLACE(OC.OSS_NAME, ' ', '_')
-				AND NVD.VERSION = OC.VERSION
-				LEFT JOIN OSS_COMMON COMMON
-				ON OC.OSS_NAME = COMMON.OSS_NAME
-			) T1
-			WHERE NOT EXISTS (
-					SELECT 1
-					FROM
-					(
-						SELECT OSS_COMMON_ID,
-							CASE WHEN (LENGTH(CPE23URI) - LENGTH(REPLACE(CPE23URI, ':', ''))) = 12 THEN SUBSTRING_INDEX(SUBSTRING_INDEX(CPE23URI, ':', 5), ':', -2)
-							WHEN (LENGTH(CPE23URI) - LENGTH(REPLACE(CPE23URI, ':', ''))) <![CDATA[<]]> 12 THEN CPE23URI ELSE CPE23URI END CRITERIA
-						FROM OSS_INCLUDE_CPE
-					) TBL
-					WHERE T1.VENDORPRODUCT = REPLACE(TBL.CRITERIA, ':', '-')
-					AND T1.OSS_COMMON_ID != TBL.OSS_COMMON_ID
-				)
-			AND NOT EXISTS (
-					SELECT 1
-					FROM
-					(
-						SELECT OSS_COMMON_ID,
-							CASE WHEN (LENGTH(CPE23URI) - LENGTH(REPLACE(CPE23URI, ':', ''))) = 12 THEN SUBSTRING_INDEX(SUBSTRING_INDEX(CPE23URI, ':', 5), ':', -2)
-							WHEN (LENGTH(CPE23URI) - LENGTH(REPLACE(CPE23URI, ':', ''))) <![CDATA[<]]> 12 THEN CPE23URI ELSE CPE23URI END CRITERIA
-						FROM OSS_EXCLUDE_CPE
-					) TBL
-					WHERE T1.VENDORPRODUCT = REPLACE(TBL.CRITERIA, ':', '-')
-					AND T1.OSS_COMMON_ID = TBL.OSS_COMMON_ID
-				)
-			GROUP BY T1.CVE_ID, T1.OSS_NAME, T1.VERSION
-			
-			UNION
-			
-			SELECT T1.CVE_ID, T1.OSS_NAME, T1.VERSION
-			FROM
-			(
-				SELECT NVD.CVE_ID, OC.OSS_NAME, OC.OSS_VERSION AS VERSION, NVD.VENDORPRODUCT, COMMON.OSS_COMMON_ID
-				FROM NVD_DATA_V3 NVD
-				INNER JOIN
-				(
-					SELECT REPLACE(NICK.OSS_NICKNAME, ' ', '_') AS OSS_NICKNAME, NICK.OSS_NAME
-							, IF(IFNULL(OC.OSS_VERSION, '') = '', '-', OC.OSS_VERSION) AS OSS_VERSION
-							, ALIAS.OSS_VERSION_ALIAS AS VERSION
-					FROM OSS_COMPONENTS OC
-					INNER JOIN (
-						SELECT OC.OSS_NAME, NICK.OSS_NICKNAME
-						FROM OSS_NICKNAME NICK
-						INNER JOIN OSS_COMMON OC
-						ON NICK.OSS_COMMON_ID = OC.OSS_COMMON_ID
-					) NICK
-					ON OC.OSS_NAME = NICK.OSS_NAME
-					LEFT JOIN OSS_VERSION_ALIAS ALIAS
-					ON OC.OSS_ID = ALIAS.OSS_ID
-					WHERE OC.REFERENCE_ID = #{referenceId}
-					AND OC.REFERENCE_DIV = #{referenceDiv}
-					<if test="!@oss.fosslight.util.StringUtil@isEmpty(ossName)">
-						AND (IFNULL(OC.OSS_NAME, '') = #{ossName} OR REPLACE(IFNULL(OC.OSS_NAME, ''), '_', ' ') = REPLACE(#{ossName}, '_', ' '))
-						AND IFNULL(OC.OSS_VERSION, '') = #{ossVersion}
-					</if>
-					<if test="@oss.fosslight.util.StringUtil@isEmpty(ossName)">
-						AND IFNULL(OC.OSS_NAME, '') != '' 
-						AND OC.OSS_NAME != '-'
-						AND IFNULL(OC.OSS_VERSION, '') != ''
-					</if>
-					AND OC.EXCLUDE_YN != 'Y'
-					GROUP BY NICK.OSS_NICKNAME, OC.OSS_VERSION, ALIAS.OSS_VERSION_ALIAS
-				) OC
-				ON NVD.PRODUCT = OC.OSS_NICKNAME
-				AND NVD.VERSION = OC.VERSION
-				LEFT JOIN OSS_COMMON COMMON
-				ON OC.OSS_NAME = COMMON.OSS_NAME
-			) T1
-			WHERE NOT EXISTS (
-					SELECT 1
-					FROM
-					(
-						SELECT OSS_COMMON_ID,
-							CASE WHEN (LENGTH(CPE23URI) - LENGTH(REPLACE(CPE23URI, ':', ''))) = 12 THEN SUBSTRING_INDEX(SUBSTRING_INDEX(CPE23URI, ':', 5), ':', -2)
-							WHEN (LENGTH(CPE23URI) - LENGTH(REPLACE(CPE23URI, ':', ''))) <![CDATA[<]]> 12 THEN CPE23URI ELSE CPE23URI END CRITERIA
-						FROM OSS_INCLUDE_CPE
-					) TBL
-					WHERE T1.VENDORPRODUCT = REPLACE(TBL.CRITERIA, ':', '-')
-					AND T1.OSS_COMMON_ID != TBL.OSS_COMMON_ID
-				)
-			AND NOT EXISTS (
-					SELECT 1
-					FROM
-					(
-						SELECT OSS_COMMON_ID,
-							CASE WHEN (LENGTH(CPE23URI) - LENGTH(REPLACE(CPE23URI, ':', ''))) = 12 THEN SUBSTRING_INDEX(SUBSTRING_INDEX(CPE23URI, ':', 5), ':', -2)
-							WHEN (LENGTH(CPE23URI) - LENGTH(REPLACE(CPE23URI, ':', ''))) <![CDATA[<]]> 12 THEN CPE23URI ELSE CPE23URI END CRITERIA
-						FROM OSS_EXCLUDE_CPE
-					) TBL
-					WHERE T1.VENDORPRODUCT = REPLACE(TBL.CRITERIA, ':', '-')
-					AND T1.OSS_COMMON_ID = TBL.OSS_COMMON_ID
-				)
-			GROUP BY T1.CVE_ID, T1.OSS_NAME, T1.VERSION
-			
-			UNION
-			
-			SELECT T1.CVE_ID, T1.OSS_NAME, T1.VERSION
-			FROM
-			(
-				SELECT NVD.CVE_ID, OC.OSS_NAME, OC.OSS_VERSION AS VERSION, NVD.VENDORPRODUCT, COMMON.OSS_COMMON_ID
-				FROM NVD_DATA_V3 NVD
-				INNER JOIN
-				(
-					SELECT NICK.OSS_NICKNAME, NICK.OSS_NAME
-							, IF(IFNULL(OC.OSS_VERSION, '') = '', '-', OC.OSS_VERSION) AS OSS_VERSION
-							, ALIAS.OSS_VERSION_ALIAS AS VERSION
-					FROM OSS_COMPONENTS OC
-					INNER JOIN (
-						SELECT OC.OSS_NAME, NICK.OSS_NICKNAME
-						FROM OSS_NICKNAME NICK
-						INNER JOIN OSS_COMMON OC
-						ON NICK.OSS_COMMON_ID = OC.OSS_COMMON_ID
-					) NICK
-					ON OC.OSS_NAME = NICK.OSS_NICKNAME
-					LEFT JOIN OSS_VERSION_ALIAS ALIAS
-					ON OC.OSS_ID = ALIAS.OSS_ID
-					WHERE OC.REFERENCE_ID = #{referenceId}
-					AND OC.REFERENCE_DIV = #{referenceDiv}
-					<if test="!@oss.fosslight.util.StringUtil@isEmpty(ossName)">
-						AND (IFNULL(OC.OSS_NAME, '') = #{ossName} OR REPLACE(IFNULL(OC.OSS_NAME, ''), '_', ' ') = REPLACE(#{ossName}, '_', ' '))
-						AND IFNULL(OC.OSS_VERSION, '') = #{ossVersion}
-					</if>
-					<if test="@oss.fosslight.util.StringUtil@isEmpty(ossName)">
-						AND IFNULL(OC.OSS_NAME, '') != '' 
-						AND OC.OSS_NAME != '-'
-						AND IFNULL(OC.OSS_VERSION, '') != ''
-					</if>
-					AND OC.EXCLUDE_YN != 'Y'
-					GROUP BY NICK.OSS_NICKNAME, OC.OSS_VERSION, ALIAS.OSS_VERSION_ALIAS
-				) OC
-				ON NVD.PRODUCT = REPLACE(OC.OSS_NAME, ' ', '_')
-				AND NVD.VERSION = OC.VERSION
-				LEFT JOIN OSS_COMMON COMMON
-				ON OC.OSS_NAME = COMMON.OSS_NAME
-			) T1
-			WHERE NOT EXISTS (
-					SELECT 1
-					FROM
-					(
-						SELECT OSS_COMMON_ID,
-							CASE WHEN (LENGTH(CPE23URI) - LENGTH(REPLACE(CPE23URI, ':', ''))) = 12 THEN SUBSTRING_INDEX(SUBSTRING_INDEX(CPE23URI, ':', 5), ':', -2)
-							WHEN (LENGTH(CPE23URI) - LENGTH(REPLACE(CPE23URI, ':', ''))) <![CDATA[<]]> 12 THEN CPE23URI ELSE CPE23URI END CRITERIA
-						FROM OSS_INCLUDE_CPE
-					) TBL
-					WHERE T1.VENDORPRODUCT = REPLACE(TBL.CRITERIA, ':', '-')
-					AND T1.OSS_COMMON_ID != TBL.OSS_COMMON_ID
-				)
-			AND NOT EXISTS (
-					SELECT 1
-					FROM
-					(
-						SELECT OSS_COMMON_ID,
-							CASE WHEN (LENGTH(CPE23URI) - LENGTH(REPLACE(CPE23URI, ':', ''))) = 12 THEN SUBSTRING_INDEX(SUBSTRING_INDEX(CPE23URI, ':', 5), ':', -2)
-							WHEN (LENGTH(CPE23URI) - LENGTH(REPLACE(CPE23URI, ':', ''))) <![CDATA[<]]> 12 THEN CPE23URI ELSE CPE23URI END CRITERIA
-						FROM OSS_EXCLUDE_CPE
-					) TBL
-					WHERE T1.VENDORPRODUCT = REPLACE(TBL.CRITERIA, ':', '-')
-					AND T1.OSS_COMMON_ID = TBL.OSS_COMMON_ID
-				)
-			GROUP BY T1.CVE_ID, T1.OSS_NAME, T1.VERSION
-			
-			UNION
-			
-			SELECT T1.CVE_ID, T1.OSS_NAME, T1.VERSION
-			FROM
-			(
-				SELECT NVD.CVE_ID, OC.OSS_NAME, OC.VERSION, NVD.VENDORPRODUCT, COMMON.OSS_COMMON_ID
-				FROM NVD_DATA_SCORE_V3 NVD
-				INNER JOIN
-				(
-					SELECT REPLACE(NICK.OSS_NICKNAME, ' ', '_') AS OSS_NICKNAME, NICK.OSS_NAME, '-' AS VERSION
-					FROM OSS_COMPONENTS OC
-					INNER JOIN (
-						SELECT OC.OSS_NAME, NICK.OSS_NICKNAME
-						FROM OSS_NICKNAME NICK
-						INNER JOIN OSS_COMMON OC
-						ON NICK.OSS_COMMON_ID = OC.OSS_COMMON_ID
-					) NICK
-					ON OC.OSS_NAME = NICK.OSS_NAME
-					WHERE OC.REFERENCE_ID = #{referenceId}
-					AND OC.REFERENCE_DIV = #{referenceDiv}
-					AND IFNULL(OC.OSS_VERSION, '') = ''
-					<if test="!@oss.fosslight.util.StringUtil@isEmpty(ossName)">
-						AND (IFNULL(OC.OSS_NAME, '') = #{ossName} OR REPLACE(IFNULL(OC.OSS_NAME, ''), '_', ' ') = REPLACE(#{ossName}, '_', ' '))
-						AND IFNULL(OC.OSS_VERSION, '') = #{ossVersion}
-					</if>
-					<if test="@oss.fosslight.util.StringUtil@isEmpty(ossName)">
-						AND IFNULL(OC.OSS_NAME, '') != '' 
-						AND OC.OSS_NAME != '-'
-						AND IFNULL(OC.OSS_VERSION, '') != ''
-					</if>
-					AND OC.EXCLUDE_YN != 'Y'
-					GROUP BY NICK.OSS_NICKNAME, OC.OSS_VERSION
-				) OC
-				ON NVD.PRODUCT = OC.OSS_NICKNAME
-				AND NVD.VERSION = '-'
-				LEFT JOIN OSS_COMMON COMMON
-				ON OC.OSS_NAME = COMMON.OSS_NAME
-			) T1
-			WHERE NOT EXISTS (
-					SELECT 1
-					FROM
-					(
-						SELECT OSS_COMMON_ID,
-							CASE WHEN (LENGTH(CPE23URI) - LENGTH(REPLACE(CPE23URI, ':', ''))) = 12 THEN SUBSTRING_INDEX(SUBSTRING_INDEX(CPE23URI, ':', 5), ':', -2)
-							WHEN (LENGTH(CPE23URI) - LENGTH(REPLACE(CPE23URI, ':', ''))) <![CDATA[<]]> 12 THEN CPE23URI ELSE CPE23URI END CRITERIA
-						FROM OSS_INCLUDE_CPE
-					) TBL
-					WHERE T1.VENDORPRODUCT = REPLACE(TBL.CRITERIA, ':', '-')
-					AND T1.OSS_COMMON_ID != TBL.OSS_COMMON_ID
-				)
-			AND NOT EXISTS (
-					SELECT 1
-					FROM
-					(
-						SELECT OSS_COMMON_ID,
-							CASE WHEN (LENGTH(CPE23URI) - LENGTH(REPLACE(CPE23URI, ':', ''))) = 12 THEN SUBSTRING_INDEX(SUBSTRING_INDEX(CPE23URI, ':', 5), ':', -2)
-							WHEN (LENGTH(CPE23URI) - LENGTH(REPLACE(CPE23URI, ':', ''))) <![CDATA[<]]> 12 THEN CPE23URI ELSE CPE23URI END CRITERIA
-						FROM OSS_EXCLUDE_CPE
-					) TBL
-					WHERE T1.VENDORPRODUCT = REPLACE(TBL.CRITERIA, ':', '-')
-					AND T1.OSS_COMMON_ID = TBL.OSS_COMMON_ID
-				)
-			GROUP BY T1.CVE_ID, T1.OSS_NAME
-			
-			UNION
-			
-			SELECT T1.CVE_ID, T1.OSS_NAME, T1.VERSION
-			FROM
-			(
-				SELECT NVD.CVE_ID, OC.OSS_NAME, OC.VERSION, NVD.VENDORPRODUCT, COMMON.OSS_COMMON_ID
-				FROM NVD_DATA_SCORE_V3 NVD
-				INNER JOIN
-				(
-					SELECT NICK.OSS_NICKNAME, NICK.OSS_NAME, '-' AS VERSION
-					FROM OSS_COMPONENTS OC
-					INNER JOIN (
-						SELECT OC.OSS_NAME, NICK.OSS_NICKNAME
-						FROM OSS_NICKNAME NICK
-						INNER JOIN OSS_COMMON OC
-						ON NICK.OSS_COMMON_ID = OC.OSS_COMMON_ID
-					) NICK
-					ON OC.OSS_NAME = NICK.OSS_NICKNAME
-					WHERE OC.REFERENCE_ID = #{referenceId}
-					AND OC.REFERENCE_DIV = #{referenceDiv}
-					<if test="!@oss.fosslight.util.StringUtil@isEmpty(ossName)">
-						AND (IFNULL(OC.OSS_NAME, '') = #{ossName} OR REPLACE(IFNULL(OC.OSS_NAME, ''), '_', ' ') = REPLACE(#{ossName}, '_', ' '))
-						AND IFNULL(OC.OSS_VERSION, '') = #{ossVersion}
-					</if>
-					<if test="@oss.fosslight.util.StringUtil@isEmpty(ossName)">
-						AND IFNULL(OC.OSS_NAME, '') != '' 
-						AND OC.OSS_NAME != '-'
-						AND IFNULL(OC.OSS_VERSION, '') != ''
-					</if>
-					AND IFNULL(OC.OSS_VERSION, '') = ''
-					AND OC.EXCLUDE_YN != 'Y'
-					GROUP BY NICK.OSS_NICKNAME, OC.OSS_VERSION
-				) OC
-				ON NVD.PRODUCT = REPLACE(OC.OSS_NAME, ' ', '_')
-				AND NVD.VERSION = '-'
-				LEFT JOIN OSS_COMMON COMMON
-				ON OC.OSS_NAME = COMMON.OSS_NAME
-			) T1
-			WHERE NOT EXISTS (
-					SELECT 1
-					FROM
-					(
-						SELECT OSS_COMMON_ID,
-							CASE WHEN (LENGTH(CPE23URI) - LENGTH(REPLACE(CPE23URI, ':', ''))) = 12 THEN SUBSTRING_INDEX(SUBSTRING_INDEX(CPE23URI, ':', 5), ':', -2)
-							WHEN (LENGTH(CPE23URI) - LENGTH(REPLACE(CPE23URI, ':', ''))) <![CDATA[<]]> 12 THEN CPE23URI ELSE CPE23URI END CRITERIA
-						FROM OSS_INCLUDE_CPE
-					) TBL
-					WHERE T1.VENDORPRODUCT = REPLACE(TBL.CRITERIA, ':', '-')
-					AND T1.OSS_COMMON_ID != TBL.OSS_COMMON_ID
-				)
-			AND NOT EXISTS (
-					SELECT 1
-					FROM
-					(
-						SELECT OSS_COMMON_ID,
-							CASE WHEN (LENGTH(CPE23URI) - LENGTH(REPLACE(CPE23URI, ':', ''))) = 12 THEN SUBSTRING_INDEX(SUBSTRING_INDEX(CPE23URI, ':', 5), ':', -2)
-							WHEN (LENGTH(CPE23URI) - LENGTH(REPLACE(CPE23URI, ':', ''))) <![CDATA[<]]> 12 THEN CPE23URI ELSE CPE23URI END CRITERIA
-						FROM OSS_EXCLUDE_CPE
-					) TBL
-					WHERE T1.VENDORPRODUCT = REPLACE(TBL.CRITERIA, ':', '-')
-					AND T1.OSS_COMMON_ID = TBL.OSS_COMMON_ID
-				)
-			GROUP BY T1.CVE_ID, T1.OSS_NAME
-			
-			UNION
-			
-			SELECT NVD.CVE_ID, OC.OSS_NAME, OC.VERSION
-			FROM (
-				SELECT NVD.*
-				FROM NVD_DATA_V3 NVD
-				INNER JOIN (
-					SELECT CASE 
-									WHEN (LENGTH(CPE23URI) - LENGTH(REPLACE(CPE23URI, ':', ''))) = 12 THEN SUBSTRING_INDEX(SUBSTRING_INDEX(CPE23URI, ':', 5), ':', -2)
-									WHEN (LENGTH(CPE23URI) - LENGTH(REPLACE(CPE23URI, ':', ''))) <![CDATA[<]]> 12 THEN CPE23URI ELSE CPE23URI END CRITERIA
-					FROM OSS_INCLUDE_CPE
-					WHERE OSS_COMMON_ID IN (	
-							SELECT (SELECT OSS_COMMON_ID FROM OSS_COMMON WHERE OSS_NAME = OC.OSS_NAME) AS OSS_COMMON_ID
-							FROM OSS_COMPONENTS OC
-							WHERE OC.REFERENCE_ID = #{referenceId}
-							AND OC.REFERENCE_DIV = #{referenceDiv}
 							AND IFNULL(OC.OSS_NAME, '') != '' 
-							AND OC.OSS_NAME != '-' 
-							AND OC.EXCLUDE_YN != 'Y'
-							GROUP BY OC.OSS_NAME)
-					GROUP BY CPE23URI
+							AND IFNULL(OC.OSS_VERSION, '') != ''
+						</if>
+						AND OC.EXCLUDE_YN != 'Y'
+						GROUP BY OC.OSS_NAME, OC.OSS_VERSION
+					) TBL
+					INNER JOIN NVD_DATA_V3 NVD FORCE INDEX (PRODUCTVERSION)
+					ON NVD.PRODUCT = TBL.SEARCH_NAME
+					AND NVD.VERSION = TBL.OSS_VERSION
+					AND NOT EXISTS (
+					    SELECT 1 
+						FROM OSS_COMMON COMMON
+						INNER JOIN OSS_EXCLUDE_CPE OEC ON COMMON.OSS_COMMON_ID = OEC.OSS_COMMON_ID
+						WHERE COMMON.OSS_NAME = TBL.OSS_NAME
+						  AND NVD.VENDORPRODUCT = (
+						    CASE 
+						        WHEN OEC.CPE23URI LIKE 'cpe:2.3:%' THEN 
+						            CONCAT(
+						                SUBSTRING_INDEX(SUBSTRING_INDEX(OEC.CPE23URI, ':', 4), ':', -1),
+						                '-',
+						                SUBSTRING_INDEX(SUBSTRING_INDEX(OEC.CPE23URI, ':', 5), ':', -1)
+						            )
+						        ELSE 
+						            REPLACE(OEC.CPE23URI, ':', '-')
+						    END
+						)
+					)
+					LEFT JOIN NVD_CVE_V3 CVE
+					ON NVD.CVE_ID = CVE.CVE_ID
+					<if test="standardScore != null">
+						WHERE CVE.CVSS_SCORE <![CDATA[>=]]> #{standardScore}
+					</if>
+					
+					UNION ALL
+					
+					SELECT STRAIGHT_JOIN TBL.OSS_NAME, TBL.OSS_VERSION AS VERSION, TBL.OSS_VERSION, CVE.CVSS_SCORE, CVE.CVE_ID, DATE_FORMAT(CVE.PUBL_DATE, '%Y-%m-%d') AS PUBL_DATE, DATE_FORMAT(CVE.MODI_DATE, '%Y-%m-%d') AS MODI_DATE, CVE.VULN_SUMMARY, #{referenceId} AS REFERENCE_ID
+					FROM
+					(
+						SELECT OC.OSS_NAME
+								, OC.OSS_VERSION
+								, REPLACE(OC.OSS_NAME, ' ', '_') AS SEARCH_NAME
+								, OVA.OSS_VERSION_ALIAS AS SEARCH_VERSION
+						FROM OSS_COMPONENTS OC
+						LEFT JOIN OSS_COMMON COMMON
+						ON OC.OSS_NAME = COMMON.OSS_NAME
+						LEFT JOIN OSS_VERSION OV
+						ON COMMON.OSS_COMMON_ID = OV.OSS_COMMON_ID
+						AND IFNULL(OC.OSS_VERSION, '') = IFNULL(OV.OSS_VERSION, '')
+						LEFT JOIN OSS_VERSION_ALIAS OVA
+						ON IFNULL(OC.OSS_ID, OV.OSS_ID) = OVA.OSS_ID
+						WHERE OC.REFERENCE_ID = #{referenceId}
+						AND OC.REFERENCE_DIV = #{referenceDiv}
+						AND OC.OSS_NAME != '-'
+						<if test="!@oss.fosslight.util.StringUtil@isEmpty(ossName)">
+							AND (IFNULL(OC.OSS_NAME, '') = #{ossName} OR IFNULL(OC.OSS_NAME, '') = REPLACE(#{ossName}, '_', ' '))
+							AND IFNULL(OC.OSS_VERSION, '') = #{ossVersion}
+						</if>
+						<if test="@oss.fosslight.util.StringUtil@isEmpty(ossName)">
+							AND IFNULL(OC.OSS_NAME, '') != '' 
+							AND IFNULL(OC.OSS_VERSION, '') != ''
+						</if>
+						AND OC.EXCLUDE_YN != 'Y'
+					   	AND IFNULL(OVA.OSS_VERSION_ALIAS, '') != ''
+						GROUP BY OC.OSS_NAME, OC.OSS_VERSION, OVA.OSS_VERSION_ALIAS
+					) TBL
+					INNER JOIN NVD_DATA_V3 NVD FORCE INDEX (PRODUCTVERSION)
+					ON NVD.PRODUCT = TBL.SEARCH_NAME
+					AND NVD.VERSION = TBL.SEARCH_VERSION
+					AND NOT EXISTS (
+					    SELECT 1 
+						FROM OSS_COMMON COMMON
+						INNER JOIN OSS_EXCLUDE_CPE OEC ON COMMON.OSS_COMMON_ID = OEC.OSS_COMMON_ID
+						WHERE COMMON.OSS_NAME = TBL.OSS_NAME
+						  AND NVD.VENDORPRODUCT = (
+						    CASE 
+						        WHEN OEC.CPE23URI LIKE 'cpe:2.3:%' THEN 
+						            CONCAT(
+						                SUBSTRING_INDEX(SUBSTRING_INDEX(OEC.CPE23URI, ':', 4), ':', -1),
+						                '-',
+						                SUBSTRING_INDEX(SUBSTRING_INDEX(OEC.CPE23URI, ':', 5), ':', -1)
+						            )
+						        ELSE 
+						            REPLACE(OEC.CPE23URI, ':', '-')
+						    END
+						)
+					)
+					LEFT JOIN NVD_CVE_V3 CVE
+					ON NVD.CVE_ID = CVE.CVE_ID
+					<if test="standardScore != null">
+						WHERE CVE.CVSS_SCORE <![CDATA[>=]]> #{standardScore}
+					</if>
+					
+					UNION ALL
+					
+					SELECT STRAIGHT_JOIN TBL.OSS_NAME, TBL.OSS_VERSION AS VERSION, TBL.OSS_VERSION, CVE.CVSS_SCORE, CVE.CVE_ID, DATE_FORMAT(CVE.PUBL_DATE, '%Y-%m-%d') AS PUBL_DATE, DATE_FORMAT(CVE.MODI_DATE, '%Y-%m-%d') AS MODI_DATE, CVE.VULN_SUMMARY, #{referenceId} AS REFERENCE_ID
+					FROM
+					(
+						SELECT OC.OSS_NAME
+								, OC.OSS_VERSION
+								, REPLACE(OIC.CPE23URI, ':', '-') AS SEARCH_NAME
+						FROM OSS_COMPONENTS OC
+						LEFT JOIN OSS_COMMON COMMON
+						ON OC.OSS_NAME = COMMON.OSS_NAME
+						LEFT JOIN OSS_INCLUDE_CPE OIC
+						ON COMMON.OSS_COMMON_ID = OIC.OSS_COMMON_ID
+						WHERE OC.REFERENCE_ID = #{referenceId}
+						AND OC.REFERENCE_DIV = #{referenceDiv}
+						AND OC.OSS_NAME != '-'
+						<if test="!@oss.fosslight.util.StringUtil@isEmpty(ossName)">
+							AND (IFNULL(OC.OSS_NAME, '') = #{ossName} OR IFNULL(OC.OSS_NAME, '') = REPLACE(#{ossName}, '_', ' '))
+							AND IFNULL(OC.OSS_VERSION, '') = #{ossVersion}
+						</if>
+						<if test="@oss.fosslight.util.StringUtil@isEmpty(ossName)">
+							AND IFNULL(OC.OSS_NAME, '') != '' 
+							AND IFNULL(OC.OSS_VERSION, '') != ''
+						</if>
+						AND OC.EXCLUDE_YN != 'Y'
+						AND IFNULL(OIC.CPE23URI, '') != ''
+					   GROUP BY OC.OSS_NAME, OC.OSS_VERSION, OIC.CPE23URI
+					) TBL
+					INNER JOIN NVD_DATA_V3 NVD
+					ON NVD.VENDORPRODUCT = TBL.SEARCH_NAME
+					AND NVD.VERSION = TBL.OSS_VERSION
+					AND NOT EXISTS (
+					    SELECT 1 
+						FROM OSS_COMMON COMMON
+						INNER JOIN OSS_EXCLUDE_CPE OEC ON COMMON.OSS_COMMON_ID = OEC.OSS_COMMON_ID
+						WHERE COMMON.OSS_NAME = TBL.OSS_NAME
+						  AND NVD.VENDORPRODUCT = (
+						    CASE 
+						        WHEN OEC.CPE23URI LIKE 'cpe:2.3:%' THEN 
+						            CONCAT(
+						                SUBSTRING_INDEX(SUBSTRING_INDEX(OEC.CPE23URI, ':', 4), ':', -1),
+						                '-',
+						                SUBSTRING_INDEX(SUBSTRING_INDEX(OEC.CPE23URI, ':', 5), ':', -1)
+						            )
+						        ELSE 
+						            REPLACE(OEC.CPE23URI, ':', '-')
+						    END
+						)
+					)
+					LEFT JOIN NVD_CVE_V3 CVE
+					ON NVD.CVE_ID = CVE.CVE_ID
+					<if test="standardScore != null">
+						WHERE CVE.CVSS_SCORE <![CDATA[>=]]> #{standardScore}
+					</if>
+					
+					UNION ALL
+					
+					SELECT STRAIGHT_JOIN TBL.OSS_NAME, TBL.OSS_VERSION AS VERSION, TBL.OSS_VERSION, CVE.CVSS_SCORE, CVE.CVE_ID, DATE_FORMAT(CVE.PUBL_DATE, '%Y-%m-%d') AS PUBL_DATE, DATE_FORMAT(CVE.MODI_DATE, '%Y-%m-%d') AS MODI_DATE, CVE.VULN_SUMMARY, #{referenceId} AS REFERENCE_ID
+					FROM
+					(
+						SELECT OC.OSS_NAME
+								, OC.OSS_VERSION
+								, REPLACE(OIC.CPE23URI, ':', '-') AS SEARCH_NAME
+								, OVA.OSS_VERSION_ALIAS AS SEARCH_VERSION
+						FROM OSS_COMPONENTS OC
+						LEFT JOIN OSS_COMMON COMMON
+						ON OC.OSS_NAME = COMMON.OSS_NAME
+						LEFT JOIN OSS_INCLUDE_CPE OIC
+						ON COMMON.OSS_COMMON_ID = OIC.OSS_COMMON_ID
+						LEFT JOIN OSS_VERSION OV
+						ON COMMON.OSS_COMMON_ID = OV.OSS_COMMON_ID
+						AND IFNULL(OC.OSS_VERSION, '') = IFNULL(OV.OSS_VERSION, '')
+						LEFT JOIN OSS_VERSION_ALIAS OVA
+						ON IFNULL(OC.OSS_ID, OV.OSS_ID) = OVA.OSS_ID
+						WHERE OC.REFERENCE_ID = #{referenceId}
+						AND OC.REFERENCE_DIV = #{referenceDiv}
+						AND OC.OSS_NAME != '-'
+						<if test="!@oss.fosslight.util.StringUtil@isEmpty(ossName)">
+							AND (IFNULL(OC.OSS_NAME, '') = #{ossName} OR IFNULL(OC.OSS_NAME, '') = REPLACE(#{ossName}, '_', ' '))
+							AND IFNULL(OC.OSS_VERSION, '') = #{ossVersion}
+						</if>
+						<if test="@oss.fosslight.util.StringUtil@isEmpty(ossName)">
+							AND IFNULL(OC.OSS_NAME, '') != '' 
+							AND IFNULL(OC.OSS_VERSION, '') != ''
+						</if>
+						AND OC.EXCLUDE_YN != 'Y'
+						AND IFNULL(OIC.CPE23URI, '') != ''
+						AND IFNULL(OVA.OSS_VERSION_ALIAS, '') != ''
+					   GROUP BY OC.OSS_NAME, OC.OSS_VERSION, OIC.CPE23URI, OVA.OSS_VERSION_ALIAS
+					) TBL
+					INNER JOIN NVD_DATA_V3 NVD
+					ON NVD.VENDORPRODUCT = TBL.SEARCH_NAME
+					AND NVD.VERSION = TBL.SEARCH_VERSION
+					AND NOT EXISTS (
+					    SELECT 1 
+						FROM OSS_COMMON COMMON
+						INNER JOIN OSS_EXCLUDE_CPE OEC ON COMMON.OSS_COMMON_ID = OEC.OSS_COMMON_ID
+						WHERE COMMON.OSS_NAME = TBL.OSS_NAME
+						  AND NVD.VENDORPRODUCT = (
+						    CASE 
+						        WHEN OEC.CPE23URI LIKE 'cpe:2.3:%' THEN 
+						            CONCAT(
+						                SUBSTRING_INDEX(SUBSTRING_INDEX(OEC.CPE23URI, ':', 4), ':', -1),
+						                '-',
+						                SUBSTRING_INDEX(SUBSTRING_INDEX(OEC.CPE23URI, ':', 5), ':', -1)
+						            )
+						        ELSE 
+						            REPLACE(OEC.CPE23URI, ':', '-')
+						    END
+						)
+					)
+					LEFT JOIN NVD_CVE_V3 CVE
+					ON NVD.CVE_ID = CVE.CVE_ID
+					<if test="standardScore != null">
+						WHERE CVE.CVSS_SCORE <![CDATA[>=]]> #{standardScore}
+					</if>
+					
+					UNION ALL
+					
+					SELECT STRAIGHT_JOIN TBL.OSS_NAME, TBL.OSS_VERSION AS VERSION, TBL.OSS_VERSION, CVE.CVSS_SCORE, CVE.CVE_ID, DATE_FORMAT(CVE.PUBL_DATE, '%Y-%m-%d') AS PUBL_DATE, DATE_FORMAT(CVE.MODI_DATE, '%Y-%m-%d') AS MODI_DATE, CVE.VULN_SUMMARY, #{referenceId} AS REFERENCE_ID
+					FROM
+					(
+						SELECT OC.OSS_NAME
+								, OC.OSS_VERSION
+								, REPLACE(NICK.OSS_NICKNAME, ' ', '_') AS SEARCH_NAME
+						FROM OSS_COMPONENTS OC
+						LEFT JOIN OSS_COMMON COMMON
+						ON OC.OSS_NAME = COMMON.OSS_NAME
+						LEFT JOIN OSS_NICKNAME NICK
+						ON COMMON.OSS_COMMON_ID = NICK.OSS_COMMON_ID
+						WHERE OC.REFERENCE_ID = #{referenceId}
+						AND OC.REFERENCE_DIV = #{referenceDiv}
+						AND OC.OSS_NAME != '-'
+						<if test="!@oss.fosslight.util.StringUtil@isEmpty(ossName)">
+							AND (IFNULL(OC.OSS_NAME, '') = #{ossName} OR IFNULL(OC.OSS_NAME, '') = REPLACE(#{ossName}, '_', ' '))
+							AND IFNULL(OC.OSS_VERSION, '') = #{ossVersion}
+						</if>
+						<if test="@oss.fosslight.util.StringUtil@isEmpty(ossName)">
+							AND IFNULL(OC.OSS_NAME, '') != '' 
+							AND IFNULL(OC.OSS_VERSION, '') != ''
+						</if>
+						AND IFNULL(NICK.OSS_NICKNAME, '') != ''
+						AND OC.EXCLUDE_YN != 'Y'
+						GROUP BY OC.OSS_NAME, OC.OSS_VERSION, NICK.OSS_NICKNAME
+					) TBL
+					INNER JOIN NVD_DATA_V3 NVD FORCE INDEX (PRODUCTVERSION)
+					ON NVD.PRODUCT = TBL.SEARCH_NAME
+					AND NVD.VERSION = TBL.OSS_VERSION
+					AND NOT EXISTS (
+					    SELECT 1 
+						FROM OSS_COMMON COMMON
+						INNER JOIN OSS_EXCLUDE_CPE OEC ON COMMON.OSS_COMMON_ID = OEC.OSS_COMMON_ID
+						WHERE COMMON.OSS_NAME = TBL.OSS_NAME
+						  AND NVD.VENDORPRODUCT = (
+						    CASE 
+						        WHEN OEC.CPE23URI LIKE 'cpe:2.3:%' THEN 
+						            CONCAT(
+						                SUBSTRING_INDEX(SUBSTRING_INDEX(OEC.CPE23URI, ':', 4), ':', -1),
+						                '-',
+						                SUBSTRING_INDEX(SUBSTRING_INDEX(OEC.CPE23URI, ':', 5), ':', -1)
+						            )
+						        ELSE 
+						            REPLACE(OEC.CPE23URI, ':', '-')
+						    END
+						)
+					)
+					LEFT JOIN NVD_CVE_V3 CVE
+					ON NVD.CVE_ID = CVE.CVE_ID
+					<if test="standardScore != null">
+						WHERE CVE.CVSS_SCORE <![CDATA[>=]]> #{standardScore}
+					</if>
+					
+					UNION ALL
+					
+					SELECT STRAIGHT_JOIN TBL.OSS_NAME, TBL.OSS_VERSION AS VERSION, TBL.OSS_VERSION, CVE.CVSS_SCORE, CVE.CVE_ID, DATE_FORMAT(CVE.PUBL_DATE, '%Y-%m-%d') AS PUBL_DATE, DATE_FORMAT(CVE.MODI_DATE, '%Y-%m-%d') AS MODI_DATE, CVE.VULN_SUMMARY, #{referenceId} AS REFERENCE_ID
+					FROM
+					(
+						SELECT OC.OSS_NAME
+								, OC.OSS_VERSION
+								, REPLACE(NICK.OSS_NICKNAME, ' ', '_') AS SEARCH_NAME
+								, OVA.OSS_VERSION_ALIAS AS SEARCH_VERSION
+						FROM OSS_COMPONENTS OC
+						LEFT JOIN OSS_COMMON COMMON
+						ON OC.OSS_NAME = COMMON.OSS_NAME
+						LEFT JOIN OSS_NICKNAME NICK
+						ON COMMON.OSS_COMMON_ID = NICK.OSS_COMMON_ID
+						LEFT JOIN OSS_VERSION OV
+						ON COMMON.OSS_COMMON_ID = OV.OSS_COMMON_ID
+						AND IFNULL(OC.OSS_VERSION, '') = IFNULL(OV.OSS_VERSION, '')
+						LEFT JOIN OSS_VERSION_ALIAS OVA
+						ON IFNULL(OC.OSS_ID, OV.OSS_ID) = OVA.OSS_ID
+						WHERE OC.REFERENCE_ID = #{referenceId}
+						AND OC.REFERENCE_DIV = #{referenceDiv}
+						AND OC.OSS_NAME != '-'
+						<if test="!@oss.fosslight.util.StringUtil@isEmpty(ossName)">
+							AND (IFNULL(OC.OSS_NAME, '') = #{ossName} OR IFNULL(OC.OSS_NAME, '') = REPLACE(#{ossName}, '_', ' '))
+							AND IFNULL(OC.OSS_VERSION, '') = #{ossVersion}
+						</if>
+						<if test="@oss.fosslight.util.StringUtil@isEmpty(ossName)">
+							AND IFNULL(OC.OSS_NAME, '') != '' 
+							AND IFNULL(OC.OSS_VERSION, '') != ''
+						</if>
+						AND IFNULL(NICK.OSS_NICKNAME, '') != ''
+						AND IFNULL(OVA.OSS_VERSION_ALIAS, '') != ''
+						AND OC.EXCLUDE_YN != 'Y'
+						GROUP BY OC.OSS_NAME, OC.OSS_VERSION, NICK.OSS_NICKNAME, OVA.OSS_VERSION_ALIAS
+					) TBL
+					INNER JOIN NVD_DATA_V3 NVD FORCE INDEX (PRODUCTVERSION)
+					ON NVD.PRODUCT = TBL.SEARCH_NAME
+					AND NVD.VERSION = TBL.SEARCH_VERSION
+					AND NOT EXISTS (
+					    SELECT 1 
+						FROM OSS_COMMON COMMON
+						INNER JOIN OSS_EXCLUDE_CPE OEC ON COMMON.OSS_COMMON_ID = OEC.OSS_COMMON_ID
+						WHERE COMMON.OSS_NAME = TBL.OSS_NAME
+						  AND NVD.VENDORPRODUCT = (
+						    CASE 
+						        WHEN OEC.CPE23URI LIKE 'cpe:2.3:%' THEN 
+						            CONCAT(
+						                SUBSTRING_INDEX(SUBSTRING_INDEX(OEC.CPE23URI, ':', 4), ':', -1),
+						                '-',
+						                SUBSTRING_INDEX(SUBSTRING_INDEX(OEC.CPE23URI, ':', 5), ':', -1)
+						            )
+						        ELSE 
+						            REPLACE(OEC.CPE23URI, ':', '-')
+						    END
+						)
+					)
+					LEFT JOIN NVD_CVE_V3 CVE
+					ON NVD.CVE_ID = CVE.CVE_ID
+					<if test="standardScore != null">
+						WHERE CVE.CVSS_SCORE <![CDATA[>=]]> #{standardScore}
+					</if>
+					
+					UNION ALL
+					
+					SELECT STRAIGHT_JOIN TBL.OSS_NAME, TBL.OSS_VERSION AS VERSION, TBL.OSS_VERSION, MAX(CVE.CVSS_SCORE) AS CVSS_SCORE, CVE.CVE_ID, DATE_FORMAT(CVE.PUBL_DATE, '%Y-%m-%d') AS PUBL_DATE, DATE_FORMAT(CVE.MODI_DATE, '%Y-%m-%d') AS MODI_DATE, CVE.VULN_SUMMARY, #{referenceId} AS REFERENCE_ID
+					FROM
+					(
+						SELECT OC.OSS_NAME
+								, OC.OSS_VERSION
+								, REPLACE(OC.OSS_NAME, ' ', '_') AS SEARCH_NAME
+						FROM OSS_COMPONENTS OC
+						LEFT JOIN OSS_COMMON COMMON
+						ON OC.OSS_NAME = COMMON.OSS_NAME
+						WHERE OC.REFERENCE_ID = #{referenceId}
+						AND OC.REFERENCE_DIV = #{referenceDiv}
+						AND OC.OSS_NAME != '-'
+						<if test="!@oss.fosslight.util.StringUtil@isEmpty(ossName)">
+							AND (IFNULL(OC.OSS_NAME, '') = #{ossName} OR IFNULL(OC.OSS_NAME, '') = REPLACE(#{ossName}, '_', ' '))
+						</if>
+						<if test="@oss.fosslight.util.StringUtil@isEmpty(ossName)">
+							AND IFNULL(OC.OSS_NAME, '') != '' 
+						</if>
+						AND IFNULL(OC.OSS_VERSION, '') = ''
+						AND OC.EXCLUDE_YN != 'Y'
+						GROUP BY OC.OSS_NAME, OC.OSS_VERSION
+					) TBL
+					INNER JOIN NVD_DATA_SCORE_V3 NVD
+					ON NVD.PRODUCT = TBL.SEARCH_NAME
+					AND NVD.VERSION = '-'
+					AND NOT EXISTS (
+					    SELECT 1 
+						FROM OSS_COMMON COMMON
+						INNER JOIN OSS_EXCLUDE_CPE OEC ON COMMON.OSS_COMMON_ID = OEC.OSS_COMMON_ID
+						WHERE COMMON.OSS_NAME = TBL.OSS_NAME
+						  AND NVD.VENDORPRODUCT = (
+						    CASE 
+						        WHEN OEC.CPE23URI LIKE 'cpe:2.3:%' THEN 
+						            CONCAT(
+						                SUBSTRING_INDEX(SUBSTRING_INDEX(OEC.CPE23URI, ':', 4), ':', -1),
+						                '-',
+						                SUBSTRING_INDEX(SUBSTRING_INDEX(OEC.CPE23URI, ':', 5), ':', -1)
+						            )
+						        ELSE 
+						            REPLACE(OEC.CPE23URI, ':', '-')
+						    END
+						)
+					)
+					LEFT JOIN NVD_CVE_V3 CVE
+					ON NVD.CVE_ID = CVE.CVE_ID
+					<if test="standardScore != null">
+						WHERE CVE.CVSS_SCORE <![CDATA[>=]]> #{standardScore}
+					</if>
+					GROUP BY TBL.OSS_NAME, TBL.OSS_VERSION
+					
+					UNION ALL
+					
+					SELECT STRAIGHT_JOIN TBL.OSS_NAME, TBL.OSS_VERSION AS VERSION, TBL.OSS_VERSION, MAX(CVE.CVSS_SCORE) AS CVSS_SCORE, CVE.CVE_ID, DATE_FORMAT(CVE.PUBL_DATE, '%Y-%m-%d') AS PUBL_DATE, DATE_FORMAT(CVE.MODI_DATE, '%Y-%m-%d') AS MODI_DATE, CVE.VULN_SUMMARY, #{referenceId} AS REFERENCE_ID
+					FROM
+					(
+						SELECT OC.OSS_NAME
+								, OC.OSS_VERSION
+								, REPLACE(OC.OSS_NAME, ' ', '_') AS SEARCH_NAME
+								, OVA.OSS_VERSION_ALIAS AS SEARCH_VERSION
+						FROM OSS_COMPONENTS OC
+						LEFT JOIN OSS_COMMON COMMON
+						ON OC.OSS_NAME = COMMON.OSS_NAME
+						LEFT JOIN OSS_VERSION OV
+						ON COMMON.OSS_COMMON_ID = OV.OSS_COMMON_ID
+						AND IFNULL(OC.OSS_VERSION, '') = IFNULL(OV.OSS_VERSION, '')
+						LEFT JOIN OSS_VERSION_ALIAS OVA
+						ON IFNULL(OC.OSS_ID, OV.OSS_ID) = OVA.OSS_ID
+						WHERE OC.REFERENCE_ID = #{referenceId}
+						AND OC.REFERENCE_DIV = #{referenceDiv}
+						AND OC.OSS_NAME != '-'
+						<if test="!@oss.fosslight.util.StringUtil@isEmpty(ossName)">
+							AND (IFNULL(OC.OSS_NAME, '') = #{ossName} OR IFNULL(OC.OSS_NAME, '') = REPLACE(#{ossName}, '_', ' '))
+						</if>
+						<if test="@oss.fosslight.util.StringUtil@isEmpty(ossName)">
+							AND IFNULL(OC.OSS_NAME, '') != '' 
+						</if>
+						AND IFNULL(OC.OSS_VERSION, '') = ''
+						AND OC.EXCLUDE_YN != 'Y'
+					   	AND IFNULL(OVA.OSS_VERSION_ALIAS, '') != ''
+						GROUP BY OC.OSS_NAME, OC.OSS_VERSION, OVA.OSS_VERSION_ALIAS
+					) TBL
+					INNER JOIN NVD_DATA_V3 NVD FORCE INDEX (PRODUCTVERSION)
+					ON NVD.PRODUCT = TBL.SEARCH_NAME
+					AND NVD.VERSION = TBL.SEARCH_VERSION
+					AND NOT EXISTS (
+					    SELECT 1 
+						FROM OSS_COMMON COMMON
+						INNER JOIN OSS_EXCLUDE_CPE OEC ON COMMON.OSS_COMMON_ID = OEC.OSS_COMMON_ID
+						WHERE COMMON.OSS_NAME = TBL.OSS_NAME
+						  AND NVD.VENDORPRODUCT = (
+						    CASE 
+						        WHEN OEC.CPE23URI LIKE 'cpe:2.3:%' THEN 
+						            CONCAT(
+						                SUBSTRING_INDEX(SUBSTRING_INDEX(OEC.CPE23URI, ':', 4), ':', -1),
+						                '-',
+						                SUBSTRING_INDEX(SUBSTRING_INDEX(OEC.CPE23URI, ':', 5), ':', -1)
+						            )
+						        ELSE 
+						            REPLACE(OEC.CPE23URI, ':', '-')
+						    END
+						)
+					)
+					LEFT JOIN NVD_CVE_V3 CVE
+					ON NVD.CVE_ID = CVE.CVE_ID
+					<if test="standardScore != null">
+						WHERE CVE.CVSS_SCORE <![CDATA[>=]]> #{standardScore}
+					</if>
+					GROUP BY TBL.OSS_NAME, TBL.OSS_VERSION
+					
+					UNION ALL
+					
+					SELECT STRAIGHT_JOIN TBL.OSS_NAME, TBL.OSS_VERSION AS VERSION, TBL.OSS_VERSION, MAX(CVE.CVSS_SCORE) AS CVSS_SCORE, CVE.CVE_ID, DATE_FORMAT(CVE.PUBL_DATE, '%Y-%m-%d') AS PUBL_DATE, DATE_FORMAT(CVE.MODI_DATE, '%Y-%m-%d') AS MODI_DATE, CVE.VULN_SUMMARY, #{referenceId} AS REFERENCE_ID
+					FROM
+					(
+						SELECT OC.OSS_NAME
+								, OC.OSS_VERSION
+								, REPLACE(OIC.CPE23URI, ':', '-') AS SEARCH_NAME
+						FROM OSS_COMPONENTS OC
+						LEFT JOIN OSS_COMMON COMMON
+						ON OC.OSS_NAME = COMMON.OSS_NAME
+						LEFT JOIN OSS_INCLUDE_CPE OIC
+						ON COMMON.OSS_COMMON_ID = OIC.OSS_COMMON_ID
+						WHERE OC.REFERENCE_ID = #{referenceId}
+						AND OC.REFERENCE_DIV = #{referenceDiv}
+						AND OC.OSS_NAME != '-'
+						<if test="!@oss.fosslight.util.StringUtil@isEmpty(ossName)">
+							AND (IFNULL(OC.OSS_NAME, '') = #{ossName} OR IFNULL(OC.OSS_NAME, '') = REPLACE(#{ossName}, '_', ' '))
+						</if>
+						<if test="@oss.fosslight.util.StringUtil@isEmpty(ossName)">
+							AND IFNULL(OC.OSS_NAME, '') != '' 
+						</if>
+						AND IFNULL(OC.OSS_VERSION, '') = ''
+						AND OC.EXCLUDE_YN != 'Y'
+						AND IFNULL(OIC.CPE23URI, '') != ''
+					   GROUP BY OC.OSS_NAME, OC.OSS_VERSION, OIC.CPE23URI
+					) TBL
+					INNER JOIN NVD_DATA_SCORE_V3 NVD
+					ON NVD.VENDORPRODUCT = TBL.SEARCH_NAME
+					AND NOT EXISTS (
+					    SELECT 1 
+						FROM OSS_COMMON COMMON
+						INNER JOIN OSS_EXCLUDE_CPE OEC ON COMMON.OSS_COMMON_ID = OEC.OSS_COMMON_ID
+						WHERE COMMON.OSS_NAME = TBL.OSS_NAME
+						  AND NVD.VENDORPRODUCT = (
+						    CASE 
+						        WHEN OEC.CPE23URI LIKE 'cpe:2.3:%' THEN 
+						            CONCAT(
+						                SUBSTRING_INDEX(SUBSTRING_INDEX(OEC.CPE23URI, ':', 4), ':', -1),
+						                '-',
+						                SUBSTRING_INDEX(SUBSTRING_INDEX(OEC.CPE23URI, ':', 5), ':', -1)
+						            )
+						        ELSE 
+						            REPLACE(OEC.CPE23URI, ':', '-')
+						    END
+						)
+					)
+					LEFT JOIN NVD_CVE_V3 CVE
+					ON NVD.CVE_ID = CVE.CVE_ID
+					<if test="standardScore != null">
+						WHERE CVE.CVSS_SCORE <![CDATA[>=]]> #{standardScore}
+					</if>
+					GROUP BY TBL.OSS_NAME, TBL.OSS_VERSION
+					
+					UNION ALL
+					
+					SELECT STRAIGHT_JOIN TBL.OSS_NAME, TBL.OSS_VERSION AS VERSION, TBL.OSS_VERSION, MAX(CVE.CVSS_SCORE) AS CVSS_SCORE, CVE.CVE_ID, DATE_FORMAT(CVE.PUBL_DATE, '%Y-%m-%d') AS PUBL_DATE, DATE_FORMAT(CVE.MODI_DATE, '%Y-%m-%d') AS MODI_DATE, CVE.VULN_SUMMARY, #{referenceId} AS REFERENCE_ID
+					FROM
+					(
+						SELECT OC.OSS_NAME
+								, OC.OSS_VERSION
+								, REPLACE(OIC.CPE23URI, ':', '-') AS SEARCH_NAME
+								, OVA.OSS_VERSION_ALIAS AS SEARCH_VERSION
+						FROM OSS_COMPONENTS OC
+						LEFT JOIN OSS_COMMON COMMON
+						ON OC.OSS_NAME = COMMON.OSS_NAME
+						LEFT JOIN OSS_INCLUDE_CPE OIC
+						ON COMMON.OSS_COMMON_ID = OIC.OSS_COMMON_ID
+						LEFT JOIN OSS_VERSION OV
+						ON COMMON.OSS_COMMON_ID = OV.OSS_COMMON_ID
+						AND IFNULL(OC.OSS_VERSION, '') = IFNULL(OV.OSS_VERSION, '')
+						LEFT JOIN OSS_VERSION_ALIAS OVA
+						ON IFNULL(OC.OSS_ID, OV.OSS_ID) = OVA.OSS_ID
+						WHERE OC.REFERENCE_ID = #{referenceId}
+						AND OC.REFERENCE_DIV = #{referenceDiv}
+						AND OC.OSS_NAME != '-'
+						<if test="!@oss.fosslight.util.StringUtil@isEmpty(ossName)">
+							AND (IFNULL(OC.OSS_NAME, '') = #{ossName} OR IFNULL(OC.OSS_NAME, '') = REPLACE(#{ossName}, '_', ' '))
+						</if>
+						<if test="@oss.fosslight.util.StringUtil@isEmpty(ossName)">
+							AND IFNULL(OC.OSS_NAME, '') != '' 
+						</if>
+						AND IFNULL(OC.OSS_VERSION, '') = ''
+						AND OC.EXCLUDE_YN != 'Y'
+						AND IFNULL(OIC.CPE23URI, '') != ''
+						AND IFNULL(OVA.OSS_VERSION_ALIAS, '') != ''
+					   GROUP BY OC.OSS_NAME, OC.OSS_VERSION, OIC.CPE23URI, OVA.OSS_VERSION_ALIAS
+					) TBL
+					INNER JOIN NVD_DATA_V3 NVD
+					ON NVD.VENDORPRODUCT = TBL.SEARCH_NAME
+					AND NVD.VERSION = TBL.SEARCH_VERSION
+					AND NOT EXISTS (
+					    SELECT 1 
+						FROM OSS_COMMON COMMON
+						INNER JOIN OSS_EXCLUDE_CPE OEC ON COMMON.OSS_COMMON_ID = OEC.OSS_COMMON_ID
+						WHERE COMMON.OSS_NAME = TBL.OSS_NAME
+						  AND NVD.VENDORPRODUCT = (
+						    CASE 
+						        WHEN OEC.CPE23URI LIKE 'cpe:2.3:%' THEN 
+						            CONCAT(
+						                SUBSTRING_INDEX(SUBSTRING_INDEX(OEC.CPE23URI, ':', 4), ':', -1),
+						                '-',
+						                SUBSTRING_INDEX(SUBSTRING_INDEX(OEC.CPE23URI, ':', 5), ':', -1)
+						            )
+						        ELSE 
+						            REPLACE(OEC.CPE23URI, ':', '-')
+						    END
+						)
+					)
+					LEFT JOIN NVD_CVE_V3 CVE
+					ON NVD.CVE_ID = CVE.CVE_ID
+					<if test="standardScore != null">
+						WHERE CVE.CVSS_SCORE <![CDATA[>=]]> #{standardScore}
+					</if>
+					GROUP BY TBL.OSS_NAME, TBL.OSS_VERSION
+					
+					UNION ALL
+					
+					SELECT STRAIGHT_JOIN TBL.OSS_NAME, TBL.OSS_VERSION AS VERSION, TBL.OSS_VERSION, MAX(CVE.CVSS_SCORE) AS CVSS_SCORE, CVE.CVE_ID, DATE_FORMAT(CVE.PUBL_DATE, '%Y-%m-%d') AS PUBL_DATE, DATE_FORMAT(CVE.MODI_DATE, '%Y-%m-%d') AS MODI_DATE, CVE.VULN_SUMMARY, #{referenceId} AS REFERENCE_ID
+					FROM
+					(
+						SELECT OC.OSS_NAME
+								, OC.OSS_VERSION
+								, REPLACE(NICK.OSS_NICKNAME, ' ', '_') AS SEARCH_NAME
+						FROM OSS_COMPONENTS OC
+						LEFT JOIN OSS_COMMON COMMON
+						ON OC.OSS_NAME = COMMON.OSS_NAME
+						LEFT JOIN OSS_NICKNAME NICK
+						ON COMMON.OSS_COMMON_ID = NICK.OSS_COMMON_ID
+						WHERE OC.REFERENCE_ID = #{referenceId}
+						AND OC.REFERENCE_DIV = #{referenceDiv}
+						AND OC.OSS_NAME != '-'
+						<if test="!@oss.fosslight.util.StringUtil@isEmpty(ossName)">
+							AND (IFNULL(OC.OSS_NAME, '') = #{ossName} OR IFNULL(OC.OSS_NAME, '') = REPLACE(#{ossName}, '_', ' '))
+						</if>
+						<if test="@oss.fosslight.util.StringUtil@isEmpty(ossName)">
+							AND IFNULL(OC.OSS_NAME, '') != '' 
+						</if>
+						AND IFNULL(OC.OSS_VERSION, '') = ''
+						AND IFNULL(NICK.OSS_NICKNAME, '') != ''
+						AND OC.EXCLUDE_YN != 'Y'
+						GROUP BY OC.OSS_NAME, OC.OSS_VERSION, NICK.OSS_NICKNAME
+					) TBL
+					INNER JOIN NVD_DATA_SCORE_V3 NVD
+					ON NVD.PRODUCT = TBL.SEARCH_NAME
+					AND NOT EXISTS (
+					    SELECT 1 
+						FROM OSS_COMMON COMMON
+						INNER JOIN OSS_EXCLUDE_CPE OEC ON COMMON.OSS_COMMON_ID = OEC.OSS_COMMON_ID
+						WHERE COMMON.OSS_NAME = TBL.OSS_NAME
+						  AND NVD.VENDORPRODUCT = (
+						    CASE 
+						        WHEN OEC.CPE23URI LIKE 'cpe:2.3:%' THEN 
+						            CONCAT(
+						                SUBSTRING_INDEX(SUBSTRING_INDEX(OEC.CPE23URI, ':', 4), ':', -1),
+						                '-',
+						                SUBSTRING_INDEX(SUBSTRING_INDEX(OEC.CPE23URI, ':', 5), ':', -1)
+						            )
+						        ELSE 
+						            REPLACE(OEC.CPE23URI, ':', '-')
+						    END
+						)
+					)
+					LEFT JOIN NVD_CVE_V3 CVE
+					ON NVD.CVE_ID = CVE.CVE_ID
+					<if test="standardScore != null">
+						WHERE CVE.CVSS_SCORE <![CDATA[>=]]> #{standardScore}
+					</if>
+					GROUP BY TBL.OSS_NAME, TBL.OSS_VERSION
+					
+					UNION ALL
+					
+					SELECT STRAIGHT_JOIN TBL.OSS_NAME, TBL.OSS_VERSION AS VERSION, TBL.OSS_VERSION, MAX(CVE.CVSS_SCORE) AS CVSS_SCORE, CVE.CVE_ID, DATE_FORMAT(CVE.PUBL_DATE, '%Y-%m-%d') AS PUBL_DATE, DATE_FORMAT(CVE.MODI_DATE, '%Y-%m-%d') AS MODI_DATE, CVE.VULN_SUMMARY, #{referenceId} AS REFERENCE_ID
+					FROM
+					(
+						SELECT OC.OSS_NAME
+								, OC.OSS_VERSION
+								, REPLACE(NICK.OSS_NICKNAME, ' ', '_') AS SEARCH_NAME
+								, OVA.OSS_VERSION_ALIAS AS SEARCH_VERSION
+						FROM OSS_COMPONENTS OC
+						LEFT JOIN OSS_COMMON COMMON
+						ON OC.OSS_NAME = COMMON.OSS_NAME
+						LEFT JOIN OSS_NICKNAME NICK
+						ON COMMON.OSS_COMMON_ID = NICK.OSS_COMMON_ID
+						LEFT JOIN OSS_VERSION OV
+						ON COMMON.OSS_COMMON_ID = OV.OSS_COMMON_ID
+						AND IFNULL(OC.OSS_VERSION, '') = IFNULL(OV.OSS_VERSION, '')
+						LEFT JOIN OSS_VERSION_ALIAS OVA
+						ON IFNULL(OC.OSS_ID, OV.OSS_ID) = OVA.OSS_ID
+						WHERE OC.REFERENCE_ID = #{referenceId}
+						AND OC.REFERENCE_DIV = #{referenceDiv}
+						AND OC.OSS_NAME != '-'
+						<if test="!@oss.fosslight.util.StringUtil@isEmpty(ossName)">
+							AND (IFNULL(OC.OSS_NAME, '') = #{ossName} OR IFNULL(OC.OSS_NAME, '') = REPLACE(#{ossName}, '_', ' '))
+						</if>
+						<if test="@oss.fosslight.util.StringUtil@isEmpty(ossName)">
+							AND IFNULL(OC.OSS_NAME, '') != '' 
+						</if>
+						AND IFNULL(OC.OSS_VERSION, '') = ''
+						AND IFNULL(NICK.OSS_NICKNAME, '') != ''
+						AND IFNULL(OVA.OSS_VERSION_ALIAS, '') != ''
+						AND OC.EXCLUDE_YN != 'Y'
+						GROUP BY OC.OSS_NAME, OC.OSS_VERSION, NICK.OSS_NICKNAME, OVA.OSS_VERSION_ALIAS
+					) TBL
+					INNER JOIN NVD_DATA_V3 NVD FORCE INDEX (PRODUCTVERSION)
+					ON NVD.PRODUCT = TBL.SEARCH_NAME
+					AND NVD.VERSION = TBL.SEARCH_VERSION
+					AND NOT EXISTS (
+					    SELECT 1 
+						FROM OSS_COMMON COMMON
+						INNER JOIN OSS_EXCLUDE_CPE OEC ON COMMON.OSS_COMMON_ID = OEC.OSS_COMMON_ID
+						WHERE COMMON.OSS_NAME = TBL.OSS_NAME
+						  AND NVD.VENDORPRODUCT = (
+						    CASE 
+						        WHEN OEC.CPE23URI LIKE 'cpe:2.3:%' THEN 
+						            CONCAT(
+						                SUBSTRING_INDEX(SUBSTRING_INDEX(OEC.CPE23URI, ':', 4), ':', -1),
+						                '-',
+						                SUBSTRING_INDEX(SUBSTRING_INDEX(OEC.CPE23URI, ':', 5), ':', -1)
+						            )
+						        ELSE 
+						            REPLACE(OEC.CPE23URI, ':', '-')
+						    END
+						)
+					)
+					LEFT JOIN NVD_CVE_V3 CVE
+					ON NVD.CVE_ID = CVE.CVE_ID
+					<if test="standardScore != null">
+						WHERE CVE.CVSS_SCORE <![CDATA[>=]]> #{standardScore}
+					</if>
+					GROUP BY TBL.OSS_NAME, TBL.OSS_VERSION
 				) TBL
-				ON NVD.VENDORPRODUCT = REPLACE(TBL.CRITERIA, ':', '-')
-			) NVD
-			INNER JOIN
-			(
-				SELECT OC.OSS_NAME, IF(IFNULL(OC.OSS_VERSION, '') = '', '-', OC.OSS_VERSION) AS VERSION, OM.CRITERIA
-				FROM OSS_COMPONENTS OC
-				INNER JOIN (
-					SELECT OC.OSS_NAME,
-							CASE 
-								WHEN (LENGTH(CPE.CPE23URI) - LENGTH(REPLACE(CPE.CPE23URI, ':', ''))) = 12 THEN SUBSTRING_INDEX(SUBSTRING_INDEX(CPE.CPE23URI, ':', 5), ':', -2)
-								WHEN (LENGTH(CPE.CPE23URI) - LENGTH(REPLACE(CPE.CPE23URI, ':', ''))) <![CDATA[<]]> 12 THEN CPE.CPE23URI ELSE CPE.CPE23URI END CRITERIA
-					FROM OSS_COMMON OC
-					LEFT JOIN OSS_INCLUDE_CPE CPE
-					ON OC.OSS_COMMON_ID = CPE.OSS_COMMON_ID
-					WHERE CPE.CPE23URI IS NOT NULL
-				) OM
-				ON OC.OSS_NAME = OM.OSS_NAME
-				WHERE OC.REFERENCE_ID = #{referenceId}
-				AND OC.REFERENCE_DIV = #{referenceDiv}
-				<if test="!@oss.fosslight.util.StringUtil@isEmpty(ossName)">
-					AND (IFNULL(OC.OSS_NAME, '') = #{ossName} OR REPLACE(IFNULL(OC.OSS_NAME, ''), '_', ' ') = REPLACE(#{ossName}, '_', ' '))
+				<if test="filtersParam != null">
+				    WHERE 1=1
+				    <include refid="filters"/>
 				</if>
-				<if test="@oss.fosslight.util.StringUtil@isEmpty(ossName)">
-					AND IFNULL(OC.OSS_NAME, '') != '' 
-					AND OC.OSS_NAME != '-' 
-				</if>
-				AND OC.EXCLUDE_YN != 'Y'
-				GROUP BY OC.OSS_NAME, OC.OSS_VERSION, OM.CRITERIA
-			) OC
-			ON NVD.VENDORPRODUCT = REPLACE(OC.CRITERIA, ':', '-')
-			AND NVD.VERSION = OC.VERSION 
-			GROUP BY NVD.CVE_ID, OC.OSS_NAME
-			
-			UNION
-			
-			SELECT T1.CVE_ID, T1.OSS_NAME, T1.VERSION
-			FROM
-			(
-				SELECT NVD.CVE_ID, OC.OSS_NAME, OC.VERSION, NVD.VENDORPRODUCT, COMMON.OSS_COMMON_ID
-				FROM NVD_DATA_V3 NVD
-				INNER JOIN (
-					SELECT OC.OSS_NAME, IF(IFNULL(OC.OSS_VERSION, '') = '', '-', OC.OSS_VERSION) AS VERSION
-					FROM OSS_COMPONENTS OC
-					WHERE OC.REFERENCE_ID = #{referenceId}
-					AND OC.REFERENCE_DIV = #{referenceDiv}
-					<if test="!@oss.fosslight.util.StringUtil@isEmpty(ossName)">
-						AND (IFNULL(OC.OSS_NAME, '') = #{ossName} OR REPLACE(IFNULL(OC.OSS_NAME, ''), '_', ' ') = REPLACE(#{ossName}, '_', ' '))
-					</if>
-					<if test="@oss.fosslight.util.StringUtil@isEmpty(ossName)">
-						AND IFNULL(OC.OSS_NAME, '') != '' 
-						AND OC.OSS_NAME != '-' 
-					</if>
-					AND OC.EXCLUDE_YN != 'Y'
-					GROUP BY OC.OSS_NAME
-				) OC
-				ON NVD.PRODUCT = REPLACE(OC.OSS_NAME, ' ', '_')
-				AND NVD.VERSION = OC.VERSION
-				LEFT JOIN OSS_COMMON COMMON
-				ON OC.OSS_NAME = COMMON.OSS_NAME
-			) T1
-			WHERE NOT EXISTS (
-					SELECT 1
-					FROM
-					(
-						SELECT OSS_COMMON_ID,
-							CASE WHEN (LENGTH(CPE23URI) - LENGTH(REPLACE(CPE23URI, ':', ''))) = 12 THEN SUBSTRING_INDEX(SUBSTRING_INDEX(CPE23URI, ':', 5), ':', -2)
-							WHEN (LENGTH(CPE23URI) - LENGTH(REPLACE(CPE23URI, ':', ''))) <![CDATA[<]]> 12 THEN CPE23URI ELSE CPE23URI END CRITERIA
-						FROM OSS_INCLUDE_CPE
-					) TBL
-					WHERE T1.VENDORPRODUCT = REPLACE(TBL.CRITERIA, ':', '-')
-					AND T1.OSS_COMMON_ID != TBL.OSS_COMMON_ID
-				)
-			AND NOT EXISTS (
-					SELECT 1
-					FROM
-					(
-						SELECT OSS_COMMON_ID,
-							CASE WHEN (LENGTH(CPE23URI) - LENGTH(REPLACE(CPE23URI, ':', ''))) = 12 THEN SUBSTRING_INDEX(SUBSTRING_INDEX(CPE23URI, ':', 5), ':', -2)
-							WHEN (LENGTH(CPE23URI) - LENGTH(REPLACE(CPE23URI, ':', ''))) <![CDATA[<]]> 12 THEN CPE23URI ELSE CPE23URI END CRITERIA
-						FROM OSS_EXCLUDE_CPE
-					) TBL
-					WHERE T1.VENDORPRODUCT = REPLACE(TBL.CRITERIA, ':', '-')
-					AND T1.OSS_COMMON_ID = TBL.OSS_COMMON_ID
-				)
-			GROUP BY T1.CVE_ID, T1.OSS_NAME, T1.VERSION
-			
-			UNION
-			
-			SELECT T1.CVE_ID, T1.OSS_NAME, T1.VERSION
-			FROM
-			(
-				SELECT NVD.CVE_ID, OC.OSS_NAME, OSS_VERSION AS VERSION, NVD.VENDORPRODUCT, COMMON.OSS_COMMON_ID
-				FROM NVD_DATA_V3 NVD
-				INNER JOIN (
-					SELECT OC.OSS_NAME, OC.OSS_VERSION, ALIAS.OSS_VERSION_ALIAS AS VERSION
-					FROM
-					(
-						SELECT OC.OSS_ID, OC.OSS_NAME, IF(IFNULL(OC.OSS_VERSION, '') = '', '-', OC.OSS_VERSION) AS OSS_VERSION
-						FROM OSS_COMPONENTS OC
-						WHERE OC.REFERENCE_ID = #{referenceId}
-						AND OC.REFERENCE_DIV = #{referenceDiv}
-						<if test="!@oss.fosslight.util.StringUtil@isEmpty(ossName)">
-							AND (IFNULL(OC.OSS_NAME, '') = #{ossName} OR REPLACE(IFNULL(OC.OSS_NAME, ''), '_', ' ') = REPLACE(#{ossName}, '_', ' '))
-						</if>
-						<if test="@oss.fosslight.util.StringUtil@isEmpty(ossName)">
-							AND IFNULL(OC.OSS_NAME, '') != '' 
-							AND OC.OSS_NAME != '-' 
-						</if>
-						AND OC.EXCLUDE_YN != 'Y'
-						GROUP BY OC.OSS_NAME
-					) OC
-					LEFT JOIN OSS_VERSION_ALIAS ALIAS
-					ON OC.OSS_ID = ALIAS.OSS_ID
-				) OC
-				ON NVD.PRODUCT = REPLACE(OC.OSS_NAME, ' ', '_')
-				AND NVD.VERSION = OC.VERSION
-				LEFT JOIN OSS_COMMON COMMON
-				ON OC.OSS_NAME = COMMON.OSS_NAME
-			) T1
-			WHERE NOT EXISTS (
-					SELECT 1
-					FROM
-					(
-						SELECT OSS_COMMON_ID,
-							CASE WHEN (LENGTH(CPE23URI) - LENGTH(REPLACE(CPE23URI, ':', ''))) = 12 THEN SUBSTRING_INDEX(SUBSTRING_INDEX(CPE23URI, ':', 5), ':', -2)
-							WHEN (LENGTH(CPE23URI) - LENGTH(REPLACE(CPE23URI, ':', ''))) <![CDATA[<]]> 12 THEN CPE23URI ELSE CPE23URI END CRITERIA
-						FROM OSS_INCLUDE_CPE
-					) TBL
-					WHERE T1.VENDORPRODUCT = REPLACE(TBL.CRITERIA, ':', '-')
-					AND T1.OSS_COMMON_ID != TBL.OSS_COMMON_ID
-				)
-			AND NOT EXISTS (
-					SELECT 1
-					FROM
-					(
-						SELECT OSS_COMMON_ID,
-							CASE WHEN (LENGTH(CPE23URI) - LENGTH(REPLACE(CPE23URI, ':', ''))) = 12 THEN SUBSTRING_INDEX(SUBSTRING_INDEX(CPE23URI, ':', 5), ':', -2)
-							WHEN (LENGTH(CPE23URI) - LENGTH(REPLACE(CPE23URI, ':', ''))) <![CDATA[<]]> 12 THEN CPE23URI ELSE CPE23URI END CRITERIA
-						FROM OSS_EXCLUDE_CPE
-					) TBL
-					WHERE T1.VENDORPRODUCT = REPLACE(TBL.CRITERIA, ':', '-')
-					AND T1.OSS_COMMON_ID = TBL.OSS_COMMON_ID
-				)
-			GROUP BY T1.CVE_ID, T1.OSS_NAME, T1.VERSION
-			
-			UNION
-			
-			SELECT T1.CVE_ID, T1.OSS_NAME, T1.VERSION
-			FROM
-			(
-				SELECT NVD.CVE_ID, OC.OSS_NAME, OC.VERSION, NVD.VENDORPRODUCT, COMMON.OSS_COMMON_ID
-				FROM NVD_DATA_V3 NVD
-				INNER JOIN (
-					SELECT OC.OSS_NAME, IF(IFNULL(OC.OSS_VERSION, '') = '', '-', OC.OSS_VERSION) AS VERSION
-					FROM OSS_COMPONENTS OC
-					WHERE OC.REFERENCE_ID = #{referenceId}
-					AND OC.REFERENCE_DIV = #{referenceDiv}
-					<if test="!@oss.fosslight.util.StringUtil@isEmpty(ossName)">
-						AND (IFNULL(OC.OSS_NAME, '') = #{ossName} OR REPLACE(IFNULL(OC.OSS_NAME, ''), '_', ' ') = REPLACE(#{ossName}, '_', ' '))
-					</if>
-					<if test="@oss.fosslight.util.StringUtil@isEmpty(ossName)">
-						AND IFNULL(OC.OSS_NAME, '') != '' 
-						AND OC.OSS_NAME != '-' 
-					</if>
-					AND OC.EXCLUDE_YN != 'Y'
-					GROUP BY OC.OSS_NAME, OC.OSS_VERSION
-				) OC
-				ON NVD.PRODUCT = REPLACE(OC.OSS_NAME, ' ', '_')
-				INNER JOIN (
-					SELECT OC.OSS_NAME, REPLACE(NICK.OSS_NICKNAME, ' ', '_') AS OSS_NICKNAME
-					FROM OSS_NICKNAME NICK
-					INNER JOIN OSS_COMMON OC
-					ON NICK.OSS_COMMON_ID = OC.OSS_COMMON_ID
-				) NICK
-				ON OC.OSS_NAME = NICK.OSS_NAME
-				LEFT JOIN OSS_COMMON COMMON
-				ON OC.OSS_NAME = COMMON.OSS_NAME
-				WHERE NVD.PRODUCT = NICK.OSS_NICKNAME
-				AND NVD.VERSION = OC.VERSION
-			) T1
-			WHERE NOT EXISTS (
-					SELECT 1
-					FROM
-					(
-						SELECT OSS_COMMON_ID,
-							CASE WHEN (LENGTH(CPE23URI) - LENGTH(REPLACE(CPE23URI, ':', ''))) = 12 THEN SUBSTRING_INDEX(SUBSTRING_INDEX(CPE23URI, ':', 5), ':', -2)
-							WHEN (LENGTH(CPE23URI) - LENGTH(REPLACE(CPE23URI, ':', ''))) <![CDATA[<]]> 12 THEN CPE23URI ELSE CPE23URI END CRITERIA
-						FROM OSS_INCLUDE_CPE
-					) TBL
-					WHERE T1.VENDORPRODUCT = REPLACE(TBL.CRITERIA, ':', '-')
-					AND T1.OSS_COMMON_ID != TBL.OSS_COMMON_ID
-				)
-			AND NOT EXISTS (
-					SELECT 1
-					FROM
-					(
-						SELECT OSS_COMMON_ID,
-							CASE WHEN (LENGTH(CPE23URI) - LENGTH(REPLACE(CPE23URI, ':', ''))) = 12 THEN SUBSTRING_INDEX(SUBSTRING_INDEX(CPE23URI, ':', 5), ':', -2)
-							WHEN (LENGTH(CPE23URI) - LENGTH(REPLACE(CPE23URI, ':', ''))) <![CDATA[<]]> 12 THEN CPE23URI ELSE CPE23URI END CRITERIA
-						FROM OSS_EXCLUDE_CPE
-					) TBL
-					WHERE T1.VENDORPRODUCT = REPLACE(TBL.CRITERIA, ':', '-')
-					AND T1.OSS_COMMON_ID = TBL.OSS_COMMON_ID
-				)
-			GROUP BY T1.CVE_ID, T1.OSS_NAME, T1.VERSION
-			
-			UNION
-			
-			SELECT T1.CVE_ID, T1.OSS_NAME, T1.VERSION
-			FROM
-			(
-				SELECT NVD.CVE_ID, OC.OSS_NAME, OC.OSS_VERSION AS VERSION, NVD.VENDORPRODUCT, COMMON.OSS_COMMON_ID
-				FROM NVD_DATA_V3 NVD
-				INNER JOIN (
-					SELECT OC.OSS_NAME, OC.OSS_VERSION, ALIAS.OSS_VERSION_ALIAS AS VERSION
-					FROM
-					(
-						SELECT OC.OSS_ID, OC.OSS_NAME, IF(IFNULL(OC.OSS_VERSION, '') = '', '-', OC.OSS_VERSION) AS OSS_VERSION
-						FROM OSS_COMPONENTS OC
-						WHERE OC.REFERENCE_ID = #{referenceId}
-						AND OC.REFERENCE_DIV = #{referenceDiv}
-						<if test="!@oss.fosslight.util.StringUtil@isEmpty(ossName)">
-							AND (IFNULL(OC.OSS_NAME, '') = #{ossName} OR REPLACE(IFNULL(OC.OSS_NAME, ''), '_', ' ') = REPLACE(#{ossName}, '_', ' '))
-						</if>
-						<if test="@oss.fosslight.util.StringUtil@isEmpty(ossName)">
-							AND IFNULL(OC.OSS_NAME, '') != '' 
-							AND OC.OSS_NAME != '-' 
-						</if>
-						AND OC.EXCLUDE_YN != 'Y'
-						GROUP BY OC.OSS_ID, OC.OSS_NAME, OC.OSS_VERSION
-					) OC
-					LEFT JOIN OSS_VERSION_ALIAS ALIAS
-					ON OC.OSS_ID = ALIAS.OSS_ID
-				) OC
-				ON NVD.PRODUCT = REPLACE(OC.OSS_NAME, ' ', '_')
-				AND NVD.VERSION = OC.VERSION
-				INNER JOIN (
-					SELECT OC.OSS_NAME, REPLACE(NICK.OSS_NICKNAME, ' ', '_') AS OSS_NICKNAME
-					FROM OSS_NICKNAME NICK
-					INNER JOIN OSS_COMMON OC
-					ON NICK.OSS_COMMON_ID = OC.OSS_COMMON_ID
-				) NICK
-				ON OC.OSS_NAME = NICK.OSS_NAME
-				LEFT JOIN OSS_COMMON COMMON
-				ON OC.OSS_NAME = COMMON.OSS_NAME
-				WHERE NVD.PRODUCT = NICK.OSS_NICKNAME
-				AND NVD.VERSION = OC.VERSION
-			) T1
-			WHERE NOT EXISTS (
-					SELECT 1
-					FROM
-					(
-						SELECT OSS_COMMON_ID,
-							CASE WHEN (LENGTH(CPE23URI) - LENGTH(REPLACE(CPE23URI, ':', ''))) = 12 THEN SUBSTRING_INDEX(SUBSTRING_INDEX(CPE23URI, ':', 5), ':', -2)
-							WHEN (LENGTH(CPE23URI) - LENGTH(REPLACE(CPE23URI, ':', ''))) <![CDATA[<]]> 12 THEN CPE23URI ELSE CPE23URI END CRITERIA
-						FROM OSS_INCLUDE_CPE
-					) TBL
-					WHERE T1.VENDORPRODUCT = REPLACE(TBL.CRITERIA, ':', '-')
-					AND T1.OSS_COMMON_ID != TBL.OSS_COMMON_ID
-				)
-			AND NOT EXISTS (
-					SELECT 1
-					FROM
-					(
-						SELECT OSS_COMMON_ID,
-							CASE WHEN (LENGTH(CPE23URI) - LENGTH(REPLACE(CPE23URI, ':', ''))) = 12 THEN SUBSTRING_INDEX(SUBSTRING_INDEX(CPE23URI, ':', 5), ':', -2)
-							WHEN (LENGTH(CPE23URI) - LENGTH(REPLACE(CPE23URI, ':', ''))) <![CDATA[<]]> 12 THEN CPE23URI ELSE CPE23URI END CRITERIA
-						FROM OSS_EXCLUDE_CPE
-					) TBL
-					WHERE T1.VENDORPRODUCT = REPLACE(TBL.CRITERIA, ':', '-')
-					AND T1.OSS_COMMON_ID = TBL.OSS_COMMON_ID
-				)
-			GROUP BY T1.CVE_ID, T1.OSS_NAME, T1.VERSION
-		) TBL
-		ON CVE.CVE_ID = TBL.CVE_ID
-		AND CVE.CVSS_SCORE >= #{standardScore}
-		ORDER BY TBL.OSS_NAME, TBL.VERSION DESC, CVE.CVSS_SCORE DESC
+		<if test="@oss.fosslight.util.StringUtil@isEmpty(skipVulnerabilityResolution)">
+			) TBL1
+		</if>
 	</select>
 	
 	<select id="getCpeInfoAndRangeForProject" parameterType="oss.fosslight.domain.ProjectIdentification" resultType="oss.fosslight.domain.CamelMap">
-		SELECT CONF.MATCH_CRITERIA_ID, CONF.CVE_ID, CONF.PRODUCT, CONF.VERSION, CONF.CRITERIA, CONF.VER_START_INC, CONF.VER_END_INC, CONF.VER_START_EXC, CONF.VER_END_EXC
-				, (SELECT GROUP_CONCAT(DISTINCT PATCH_LINK) FROM NVD_DATA_PATCH_LINK WHERE CVE_ID = CONF.CVE_ID) AS PATCH_LINK
-				, (SELECT GROUP_CONCAT(CONCAT(VENDOR, ':', PRODUCT, '|', MATCH_CRITERIA_ID)) FROM NVD_DATA_RUNNING_ON_WITH WHERE MATCH_CRITERIA_ID = CONF.MATCH_CRITERIA_ID AND CVE_ID = CONF.CVE_ID) AS RUNNING_ON_WITH
-				, (SELECT COUNT(1) FROM NVD_CPE_MATCH 
-					WHERE MATCH_CRITERIA_ID = CONF.MATCH_CRITERIA_ID 
-					AND CPE23URI = CONF.CRITERIA 
-					AND IFNULL(VER_START_INC, '') = IFNULL(CONF.VER_START_INC, '')
-					AND IFNULL(VER_END_INC, '') = IFNULL(CONF.VER_END_INC, '')
-					AND IFNULL(VER_START_EXC, '') = IFNULL(CONF.VER_START_EXC, '')
-					AND IFNULL(VER_END_EXC, '') = IFNULL(CONF.VER_END_EXC, '')
-				) AS CPE_INFO_CNT
-		FROM NVD_DATA_CONFIGURATIONS CONF
-		WHERE EXISTS (
-			SELECT 1
-			FROM (	
-				SELECT CVE.CVE_ID, TBL.OSS_NAME
-				FROM NVD_CVE_V3 CVE
-				INNER JOIN
-				(
-					SELECT NVD.CVE_ID, OC.OSS_NAME, OC.VERSION
-					FROM NVD_DATA_V3 NVD
-					INNER JOIN
-					(
-						SELECT OSS_ID, OSS_NAME, IF(IFNULL(OSS_VERSION, '') = '', '-', OSS_VERSION) AS VERSION
-						FROM OSS_COMPONENTS
-						WHERE REFERENCE_ID = #{referenceId}
-						AND REFERENCE_DIV = #{referenceDiv}
-						<if test="!@oss.fosslight.util.StringUtil@isEmpty(ossName)">
-							AND (IFNULL(OSS_NAME, '') = #{ossName} OR REPLACE(IFNULL(OSS_NAME, ''), '_', ' ') = REPLACE(#{ossName}, '_', ' '))
-							AND IFNULL(OSS_VERSION, '') = #{ossVersion}
-						</if>
-						<if test="@oss.fosslight.util.StringUtil@isEmpty(ossName)">
-							AND IFNULL(OSS_NAME, '') != '' 
-							AND OSS_NAME != '-'
-							AND IFNULL(OSS_VERSION, '') != ''
-						</if>
-						AND EXCLUDE_YN != 'Y'
-						GROUP BY OSS_NAME, OSS_VERSION
-					) OC
-					ON NVD.PRODUCT = REPLACE(OC.OSS_NAME, ' ', '_')
-					AND NVD.VERSION = OC.VERSION
-					GROUP BY NVD.CVE_ID, OC.OSS_NAME, OC.VERSION
-					
-					UNION
-					
-					SELECT NVD.CVE_ID, OC.OSS_NAME, OC.OSS_VERSION AS VERSION
-					FROM NVD_DATA_V3 NVD
-					INNER JOIN
-					(
-						SELECT OC.OSS_NAME, OC.OSS_VERSION, ALIAS.OSS_VERSION_ALIAS AS VERSION
-						FROM
-						(
-							SELECT OSS_ID, OSS_NAME, OSS_VERSION
-							FROM OSS_COMPONENTS
-							WHERE REFERENCE_ID = #{referenceId}
-							AND REFERENCE_DIV = #{referenceDiv}
-							<if test="!@oss.fosslight.util.StringUtil@isEmpty(ossName)">
-								AND (IFNULL(OSS_NAME, '') = #{ossName} OR REPLACE(IFNULL(OSS_NAME, ''), '_', ' ') = REPLACE(#{ossName}, '_', ' '))
-								AND IFNULL(OSS_VERSION, '') = #{ossVersion}
-							</if>
-							<if test="@oss.fosslight.util.StringUtil@isEmpty(ossName)">
-								AND IFNULL(OSS_NAME, '') != '' 
-								AND OSS_NAME != '-'
-								AND IFNULL(OSS_VERSION, '') != ''
-							</if>
-							AND EXCLUDE_YN != 'Y'
-							GROUP BY OSS_ID, OSS_NAME, OSS_VERSION
-						) OC
-						LEFT JOIN OSS_VERSION_ALIAS ALIAS
-						ON OC.OSS_ID = ALIAS.OSS_ID
-						WHERE ALIAS.OSS_VERSION_ALIAS IS NOT NULL
-					) OC
-					ON NVD.PRODUCT = REPLACE(OC.OSS_NAME, ' ', '_')
-					AND NVD.VERSION = OC.VERSION
-					GROUP BY NVD.CVE_ID, OC.OSS_NAME, OC.VERSION
-					
-					UNION
-					
-					SELECT NVD.CVE_ID, OC.OSS_NAME, OC.VERSION
-					FROM NVD_DATA_SCORE_V3 NVD
-					INNER JOIN
-					(
-						SELECT OSS_NAME, IF(IFNULL(OSS_VERSION, '') = '', '-', OSS_VERSION) AS VERSION
-						FROM OSS_COMPONENTS
-						WHERE REFERENCE_ID = #{referenceId}
-						AND REFERENCE_DIV = #{referenceDiv}
-						<if test="!@oss.fosslight.util.StringUtil@isEmpty(ossName)">
-							AND (IFNULL(OSS_NAME, '') = #{ossName} OR REPLACE(IFNULL(OSS_NAME, ''), '_', ' ') = REPLACE(#{ossName}, '_', ' '))
-							AND IFNULL(OSS_VERSION, '') = #{ossVersion}
-						</if>
-						<if test="@oss.fosslight.util.StringUtil@isEmpty(ossName)">
-							AND IFNULL(OSS_NAME, '') != '' 
-							AND OSS_NAME != '-'
-							AND IFNULL(OSS_VERSION, '') = ''
-						</if>
-						AND EXCLUDE_YN != 'Y'
-						GROUP BY OSS_NAME, OSS_VERSION
-					) OC
-					ON NVD.PRODUCT = REPLACE(OC.OSS_NAME, ' ', '_')
-					AND NVD.VERSION = OC.VERSION
-					GROUP BY NVD.CVE_ID, OC.OSS_NAME
-					
-					UNION
-					
-					SELECT NVD.CVE_ID, OC.OSS_NAME, '-' AS VERSION
-					FROM NVD_DATA_SCORE_V3 NVD
-					INNER JOIN
-					(
-						SELECT OC.OSS_NAME, OC.OSS_VERSION, ALIAS.OSS_VERSION_ALIAS AS VERSION
-						FROM
-						(
-							SELECT OSS_ID, OSS_NAME, OSS_VERSION
-							FROM OSS_COMPONENTS
-							WHERE REFERENCE_ID = #{referenceId}
-							AND REFERENCE_DIV = #{referenceDiv}
-							<if test="!@oss.fosslight.util.StringUtil@isEmpty(ossName)">
-								AND (IFNULL(OSS_NAME, '') = #{ossName} OR REPLACE(IFNULL(OSS_NAME, ''), '_', ' ') = REPLACE(#{ossName}, '_', ' '))
-								AND IFNULL(OSS_VERSION, '') = #{ossVersion}
-							</if>
-							<if test="@oss.fosslight.util.StringUtil@isEmpty(ossName)">
-								AND IFNULL(OSS_NAME, '') != '' 
-								AND OSS_NAME != '-'
-								AND IFNULL(OSS_VERSION, '') = ''
-							</if>
-							AND EXCLUDE_YN != 'Y'
-							GROUP BY OSS_ID, OSS_NAME, OSS_VERSION
-						) OC
-						LEFT JOIN OSS_VERSION_ALIAS ALIAS
-						ON OC.OSS_ID = ALIAS.OSS_ID
-						WHERE ALIAS.OSS_VERSION_ALIAS IS NOT NULL
-					) OC
-					ON NVD.PRODUCT = REPLACE(OC.OSS_NAME, ' ', '_')
-					AND NVD.VERSION = OC.VERSION
-					GROUP BY NVD.CVE_ID, OC.OSS_NAME
-					
-					UNION
-					
-					SELECT NVD.CVE_ID, OC.OSS_NAME, OC.VERSION
-					FROM NVD_DATA_V3 NVD
-					INNER JOIN
-					(
-						SELECT NICK.OSS_NICKNAME, NICK.OSS_NAME
-								, IF(IFNULL(OC.OSS_VERSION, '') = '', '-', OC.OSS_VERSION) AS VERSION
-						FROM OSS_COMPONENTS OC
-						INNER JOIN (
-							SELECT OC.OSS_NAME, REPLACE(NICK.OSS_NICKNAME, ' ', '_') AS OSS_NICKNAME
-							FROM OSS_NICKNAME NICK
-							INNER JOIN OSS_COMMON OC
-							ON NICK.OSS_COMMON_ID = OC.OSS_COMMON_ID
-						) NICK
-						ON OC.OSS_NAME = NICK.OSS_NAME
-						WHERE OC.REFERENCE_ID = #{referenceId}
-						AND OC.REFERENCE_DIV = #{referenceDiv}
-						<if test="!@oss.fosslight.util.StringUtil@isEmpty(ossName)">
-							AND (IFNULL(OC.OSS_NAME, '') = #{ossName} OR REPLACE(IFNULL(OC.OSS_NAME, ''), '_', ' ') = REPLACE(#{ossName}, '_', ' '))
-							AND IFNULL(OC.OSS_VERSION, '') = #{ossVersion}
-						</if>
-						<if test="@oss.fosslight.util.StringUtil@isEmpty(ossName)">
-							AND IFNULL(OC.OSS_NAME, '') != '' 
-							AND OC.OSS_NAME != '-'
-							AND IFNULL(OC.OSS_VERSION, '') != ''
-						</if>
-						AND OC.EXCLUDE_YN != 'Y'
-						GROUP BY NICK.OSS_NICKNAME, OC.OSS_VERSION
-					) OC
-					ON NVD.PRODUCT = OC.OSS_NICKNAME
-					AND NVD.VERSION = OC.VERSION
-					GROUP BY NVD.CVE_ID, OC.OSS_NAME, OC.VERSION
-					
-					UNION
-					
-					SELECT NVD.CVE_ID, OC.OSS_NAME, OC.OSS_VERSION AS VERSION
-					FROM NVD_DATA_V3 NVD
-					INNER JOIN
-					(
-						SELECT NICK.OSS_NICKNAME, NICK.OSS_NAME
-								, IF(IFNULL(OC.OSS_VERSION, '') = '', '-', OC.OSS_VERSION) AS OSS_VERSION
-								, ALIAS.OSS_VERSION_ALIAS AS VERSION
-						FROM OSS_COMPONENTS OC
-						INNER JOIN (
-							SELECT OC.OSS_NAME, REPLACE(NICK.OSS_NICKNAME, ' ', '_') AS OSS_NICKNAME
-							FROM OSS_NICKNAME NICK
-							INNER JOIN OSS_COMMON OC
-							ON NICK.OSS_COMMON_ID = OC.OSS_COMMON_ID
-						) NICK
-						ON OC.OSS_NAME = NICK.OSS_NAME
-						LEFT JOIN OSS_VERSION_ALIAS ALIAS
-						ON OC.OSS_ID = ALIAS.OSS_ID
-						WHERE OC.REFERENCE_ID = #{referenceId}
-						AND OC.REFERENCE_DIV = #{referenceDiv}
-						<if test="!@oss.fosslight.util.StringUtil@isEmpty(ossName)">
-							AND (IFNULL(OC.OSS_NAME, '') = #{ossName} OR REPLACE(IFNULL(OC.OSS_NAME, ''), '_', ' ') = REPLACE(#{ossName}, '_', ' '))
-							AND IFNULL(OC.OSS_VERSION, '') = #{ossVersion}
-						</if>
-						<if test="@oss.fosslight.util.StringUtil@isEmpty(ossName)">
-							AND IFNULL(OC.OSS_NAME, '') != '' 
-							AND OC.OSS_NAME != '-'
-							AND IFNULL(OC.OSS_VERSION, '') != ''
-						</if>
-						AND OC.EXCLUDE_YN != 'Y'
-						GROUP BY NICK.OSS_NICKNAME, OC.OSS_VERSION, ALIAS.OSS_VERSION_ALIAS
-					) OC
-					ON NVD.PRODUCT = OC.OSS_NICKNAME
-					AND NVD.VERSION = OC.VERSION
-					GROUP BY NVD.CVE_ID, OC.OSS_NAME, OC.OSS_VERSION
-					
-					UNION
-					
-					SELECT NVD.CVE_ID, OC.OSS_NAME, OC.VERSION
-					FROM NVD_DATA_SCORE_V3 NVD
-					INNER JOIN
-					(
-						SELECT NICK.OSS_NICKNAME, NICK.OSS_NAME, '-' AS VERSION
-						FROM OSS_COMPONENTS OC
-						INNER JOIN (
-							SELECT OC.OSS_NAME, REPLACE(NICK.OSS_NICKNAME, ' ', '_') AS OSS_NICKNAME
-							FROM OSS_NICKNAME NICK
-							INNER JOIN OSS_COMMON OC
-							ON NICK.OSS_COMMON_ID = OC.OSS_COMMON_ID
-						) NICK
-						ON OC.OSS_NAME = NICK.OSS_NAME
-						WHERE OC.REFERENCE_ID = #{referenceId}
-						AND OC.REFERENCE_DIV = #{referenceDiv}
-						<if test="!@oss.fosslight.util.StringUtil@isEmpty(ossName)">
-							AND (IFNULL(OC.OSS_NAME, '') = #{ossName} OR REPLACE(IFNULL(OC.OSS_NAME, ''), '_', ' ') = REPLACE(#{ossName}, '_', ' '))
-							AND IFNULL(OC.OSS_VERSION, '') = #{ossVersion}
-						</if>
-						<if test="@oss.fosslight.util.StringUtil@isEmpty(ossName)">
-							AND IFNULL(OC.OSS_NAME, '') != '' 
-							AND OC.OSS_NAME != '-'
-							AND IFNULL(OC.OSS_VERSION, '') = ''
-						</if>
-						AND IFNULL(OC.OSS_VERSION, '') = ''
-						AND OC.EXCLUDE_YN != 'Y'
-						GROUP BY NICK.OSS_NICKNAME, OC.OSS_VERSION
-					) OC
-					ON NVD.PRODUCT = OC.OSS_NICKNAME
-					AND NVD.VERSION = '-'
-					GROUP BY NVD.CVE_ID, OC.OSS_NAME
-					
-					UNION
-					
-					SELECT NVD.CVE_ID, OC.OSS_NAME, OC.VERSION
-					FROM NVD_DATA_V3 NVD
-					INNER JOIN
-					(
-						SELECT NICK.OSS_NICKNAME, NICK.OSS_NAME, IF(IFNULL(OC.OSS_VERSION, '') = '', '-', OC.OSS_VERSION) AS VERSION
-						FROM OSS_COMPONENTS OC
-						INNER JOIN (
-							SELECT OC.OSS_NAME, REPLACE(NICK.OSS_NICKNAME, ' ', '_') AS OSS_NICKNAME
-							FROM OSS_NICKNAME NICK
-							INNER JOIN OSS_COMMON OC
-							ON NICK.OSS_COMMON_ID = OC.OSS_COMMON_ID
-						) NICK
-						ON OC.OSS_NAME = NICK.OSS_NAME
-						WHERE OC.REFERENCE_ID = #{referenceId}
-						AND OC.REFERENCE_DIV = #{referenceDiv}
-						<if test="!@oss.fosslight.util.StringUtil@isEmpty(ossName)">
-							AND (IFNULL(OC.OSS_NAME, '') = #{ossName} OR REPLACE(IFNULL(OC.OSS_NAME, ''), '_', ' ') = REPLACE(#{ossName}, '_', ' '))
-							AND IFNULL(OC.OSS_VERSION, '') = #{ossVersion}
-						</if>
-						<if test="@oss.fosslight.util.StringUtil@isEmpty(ossName)">
-							AND IFNULL(OC.OSS_NAME, '') != '' 
-							AND OC.OSS_NAME != '-' 
-							AND IFNULL(OC.OSS_VERSION, '') != '' 
-						</if>
-						AND OC.EXCLUDE_YN != 'Y'
-						AND NICK.OSS_NICKNAME REGEXP '[-]'
-						GROUP BY NICK.OSS_NICKNAME, OC.OSS_VERSION
-					) OC
-					ON NVD.VENDORPRODUCT = OC.OSS_NICKNAME
-					AND NVD.VERSION = OC.VERSION
-					GROUP BY NVD.CVE_ID, OC.OSS_NAME, OC.VERSION
-					
-					UNION
-					
-					SELECT NVD.CVE_ID, OC.OSS_NAME, OC.VERSION
-					FROM NVD_DATA_SCORE_V3 NVD
-					INNER JOIN
-					(
-						SELECT NICK.OSS_NICKNAME, NICK.OSS_NAME, '-' AS VERSION
-						FROM OSS_COMPONENTS OC
-						INNER JOIN (
-							SELECT OC.OSS_NAME, REPLACE(NICK.OSS_NICKNAME, ' ', '_') AS OSS_NICKNAME
-							FROM OSS_NICKNAME NICK
-							INNER JOIN OSS_COMMON OC
-							ON NICK.OSS_COMMON_ID = OC.OSS_COMMON_ID
-						) NICK
-						ON OC.OSS_NAME = NICK.OSS_NAME
-						WHERE OC.REFERENCE_ID = #{referenceId}
-						AND OC.REFERENCE_DIV = #{referenceDiv}
-						<if test="!@oss.fosslight.util.StringUtil@isEmpty(ossName)">
-							AND (IFNULL(OC.OSS_NAME, '') = #{ossName} OR REPLACE(IFNULL(OC.OSS_NAME, ''), '_', ' ') = REPLACE(#{ossName}, '_', ' '))
-							AND IFNULL(OC.OSS_VERSION, '') = #{ossVersion}
-						</if>
-						<if test="@oss.fosslight.util.StringUtil@isEmpty(ossName)">
-							AND IFNULL(OC.OSS_NAME, '') != '' 
-							AND OC.OSS_NAME != '-' 
-							AND IFNULL(OC.OSS_VERSION, '') = ''
-						</if>
-						AND OC.EXCLUDE_YN != 'Y'
-						AND IFNULL(OC.OSS_VERSION, '') = ''
-						AND NICK.OSS_NICKNAME REGEXP '[-]'
-						GROUP BY NICK.OSS_NICKNAME, OC.OSS_VERSION
-					) OC
-					ON NVD.VENDORPRODUCT = OC.OSS_NICKNAME
-					AND NVD.VERSION = '-'
-					GROUP BY NVD.CVE_ID, OC.OSS_NAME
-					
-					UNION
-					
-					SELECT NVD.CVE_ID, OC.OSS_NAME, OC.VERSION
-					FROM NVD_DATA_V3 NVD
-					INNER JOIN
-					(
-						SELECT OC.OSS_NAME, IFNULL(OC.OSS_VERSION, '-') AS VERSION, OM.CRITERIA
-						FROM OSS_COMPONENTS OC
-						INNER JOIN (
-							SELECT OC.OSS_NAME,
-									CASE 
-										WHEN (LENGTH(CPE.CPE23URI) - LENGTH(REPLACE(CPE.CPE23URI, ':', ''))) = 12 THEN SUBSTRING_INDEX(SUBSTRING_INDEX(CPE.CPE23URI, ':', 5), ':', -2)
-										WHEN (LENGTH(CPE.CPE23URI) - LENGTH(REPLACE(CPE.CPE23URI, ':', ''))) <![CDATA[<]]> 12 THEN CPE.CPE23URI ELSE CPE.CPE23URI END CRITERIA
-							FROM OSS_COMMON OC
-							LEFT JOIN OSS_INCLUDE_CPE CPE
-							ON OC.OSS_COMMON_ID = CPE.OSS_COMMON_ID
-							WHERE CPE.CPE23URI IS NOT NULL
-						) OM
-						ON OC.OSS_NAME = OM.OSS_NAME
-						WHERE OC.REFERENCE_ID = #{referenceId}
-						AND OC.REFERENCE_DIV = #{referenceDiv}
-						<if test="!@oss.fosslight.util.StringUtil@isEmpty(ossName)">
-							AND (IFNULL(OC.OSS_NAME, '') = #{ossName} OR REPLACE(IFNULL(OC.OSS_NAME, ''), '_', ' ') = REPLACE(#{ossName}, '_', ' '))
-						</if>
-						<if test="@oss.fosslight.util.StringUtil@isEmpty(ossName)">
-							AND IFNULL(OC.OSS_NAME, '') != '' 
-							AND OC.OSS_NAME != '-' 
-						</if>
-						AND OC.EXCLUDE_YN != 'Y'
-						GROUP BY OC.OSS_NAME, OC.OSS_VERSION, OM.CRITERIA
-					) OC
-					ON NVD.VENDORPRODUCT = REPLACE(OC.CRITERIA, ':', '-')
-					AND NVD.VERSION = OC.VERSION 
-					GROUP BY NVD.CVE_ID, OC.OSS_NAME
-					
-					UNION
-					
-					SELECT NVD.CVE_ID, OC.OSS_NAME, OSS_VERSION AS VERSION
-					FROM NVD_DATA_V3 NVD
-					INNER JOIN
-					(
-						SELECT OC.OSS_NAME, OC.OSS_VERSION, ALIAS.OSS_VERSION_ALIAS AS VERSION
-						FROM
-						(
-							SELECT OC.OSS_ID, OC.OSS_NAME, IF(IFNULL(OC.OSS_VERSION, '') = '', '-', OC.OSS_VERSION) AS OSS_VERSION
-							FROM OSS_COMPONENTS OC
-							WHERE OC.REFERENCE_ID = #{referenceId}
-							AND OC.REFERENCE_DIV = #{referenceDiv}
-							<if test="!@oss.fosslight.util.StringUtil@isEmpty(ossName)">
-								AND (IFNULL(OC.OSS_NAME, '') = #{ossName} OR REPLACE(IFNULL(OC.OSS_NAME, ''), '_', ' ') = REPLACE(#{ossName}, '_', ' '))
-							</if>
-							<if test="@oss.fosslight.util.StringUtil@isEmpty(ossName)">
-								AND IFNULL(OC.OSS_NAME, '') != '' 
-								AND OC.OSS_NAME != '-' 
-							</if>
-							AND OC.EXCLUDE_YN != 'Y'
-							GROUP BY OC.OSS_NAME
-						) OC
-						LEFT JOIN OSS_VERSION_ALIAS ALIAS
-						ON OC.OSS_ID = ALIAS.OSS_ID
-						WHERE ALIAS.OSS_VERSION_ALIAS IS NOT NULL
-					) OC
-					ON NVD.PRODUCT = REPLACE(OC.OSS_NAME, ' ', '_')
-					AND NVD.VERSION = OC.VERSION
-					GROUP BY NVD.CVE_ID, OC.OSS_NAME, OC.VERSION
-					
-					UNION
-					
-					SELECT NVD.CVE_ID, OC.OSS_NAME, OC.OSS_VERSION AS VERSION
-					FROM NVD_DATA_V3 NVD
-					INNER JOIN
-					(
-						SELECT OC.OSS_NAME, OC.OSS_VERSION, OC.OSS_NICKNAME, ALIAS.OSS_VERSION_ALIAS AS VERSION
-						FROM
-						(
-							SELECT OC.OSS_ID, OC.OSS_NAME, NICK.OSS_NICKNAME, IF(IFNULL(OC.OSS_VERSION, '') = '', '-', OC.OSS_VERSION) AS OSS_VERSION
-							FROM OSS_COMPONENTS OC
-							INNER JOIN (
-								SELECT OC.OSS_NAME, REPLACE(NICK.OSS_NICKNAME, ' ', '_') AS OSS_NICKNAME
-								FROM OSS_NICKNAME NICK
-								INNER JOIN OSS_COMMON OC
-								ON NICK.OSS_COMMON_ID = OC.OSS_COMMON_ID
-							) NICK
-							ON OC.OSS_NAME = NICK.OSS_NAME
-							WHERE OC.REFERENCE_ID = #{referenceId}
-							AND OC.REFERENCE_DIV = #{referenceDiv}
-							<if test="!@oss.fosslight.util.StringUtil@isEmpty(ossName)">
-								AND (IFNULL(OC.OSS_NAME, '') = #{ossName} OR REPLACE(IFNULL(OC.OSS_NAME, ''), '_', ' ') = REPLACE(#{ossName}, '_', ' '))
-							</if>
-							<if test="@oss.fosslight.util.StringUtil@isEmpty(ossName)">
-								AND IFNULL(OC.OSS_NAME, '') != '' 
-								AND OC.OSS_NAME != '-' 
-							</if>
-							AND OC.EXCLUDE_YN != 'Y'
-							GROUP BY OC.OSS_ID, OC.OSS_NAME, OC.OSS_VERSION
-						) OC
-						LEFT JOIN OSS_VERSION_ALIAS ALIAS
-						ON OC.OSS_ID = ALIAS.OSS_ID
-						WHERE ALIAS.OSS_VERSION_ALIAS IS NOT NULL
-					) OC
-					ON NVD.PRODUCT = OC.OSS_NICKNAME
-					AND NVD.VERSION = OC.VERSION
-					GROUP BY OC.OSS_NAME, OC.OSS_VERSION
-				) TBL
-				ON CVE.CVE_ID = TBL.CVE_ID
-				AND CVE.CVSS_SCORE >= #{standardScore}
-			) SEC
-			WHERE SEC.CVE_ID = CONF.CVE_ID
-			AND REPLACE(SEC.OSS_NAME, ' ', '_') = CONF.PRODUCT
-		)
-		GROUP BY CONF.CVE_ID, CONF.PRODUCT, CONF.VERSION
+		SELECT
+	        CONF.MATCH_CRITERIA_ID, 
+	        CONF.CVE_ID, 
+	        CONF.PRODUCT, 
+	        CONF.VERSION, 
+	        CONF.CRITERIA, 
+	        CONF.VER_START_INC, 
+	        CONF.VER_END_INC, 
+	        CONF.VER_START_EXC, 
+	        CONF.VER_END_EXC,
+	        PL.PATCH_LINK,
+	        (SELECT COUNT(1) 
+	         FROM NVD_CPE_MATCH 
+	         WHERE MATCH_CRITERIA_ID = CONF.MATCH_CRITERIA_ID 
+	           AND CPE23URI = CONF.CRITERIA
+	           AND VER_START_INC <![CDATA[<=>]]> CONF.VER_START_INC
+	           AND VER_END_INC <![CDATA[<=>]]> CONF.VER_END_INC
+	           AND VER_START_EXC <![CDATA[<=>]]> CONF.VER_START_EXC
+	           AND VER_END_EXC <![CDATA[<=>]]> CONF.VER_END_EXC) AS CPE_INFO_CNT
+	    FROM (
+	        SELECT DISTINCT SEARCH_PROD, SEARCH_VER 
+	        FROM (
+	            SELECT REPLACE(OC.OSS_NAME, ' ', '_') AS SEARCH_PROD, IFNULL(NULLIF(OC.OSS_VERSION, ''), '-') AS SEARCH_VER
+	            FROM OSS_COMPONENTS OC
+	            WHERE OC.REFERENCE_ID = #{referenceId} 
+	              AND OC.REFERENCE_DIV = #{referenceDiv} 
+	              AND OC.OSS_NAME != '-' 
+	              AND OC.EXCLUDE_YN != 'Y'
+	            <if test="!@oss.fosslight.util.StringUtil@isEmpty(ossName)">
+	                AND (OC.OSS_NAME = #{ossName} OR REPLACE(OC.OSS_NAME, '_', ' ') = REPLACE(#{ossName}, '_', ' '))
+	                AND OC.OSS_VERSION = #{ossVersion}
+	            </if>
+	            
+	            UNION ALL
+	            
+	            SELECT REPLACE(OC.OSS_NAME, ' ', '_'), A.OSS_VERSION_ALIAS
+	            FROM OSS_COMPONENTS OC
+	            INNER JOIN OSS_VERSION_ALIAS A ON OC.OSS_ID = A.OSS_ID
+	            WHERE OC.REFERENCE_ID = #{referenceId} 
+	              AND OC.REFERENCE_DIV = #{referenceDiv} 
+	              AND OC.EXCLUDE_YN != 'Y'
+	            <if test="!@oss.fosslight.util.StringUtil@isEmpty(ossName)">
+	                AND (OC.OSS_NAME = #{ossName} OR REPLACE(OC.OSS_NAME, '_', ' ') = REPLACE(#{ossName}, '_', ' '))
+	                AND OC.OSS_VERSION = #{ossVersion}
+	            </if>
+	            
+	            UNION ALL
+	            
+	            SELECT REPLACE(NK.OSS_NICKNAME, ' ', '_'), IFNULL(NULLIF(OC.OSS_VERSION, ''), '-')
+	            FROM OSS_COMPONENTS OC
+	            INNER JOIN OSS_COMMON C ON OC.OSS_NAME = C.OSS_NAME
+	            INNER JOIN OSS_NICKNAME NK ON C.OSS_COMMON_ID = NK.OSS_COMMON_ID
+	            WHERE OC.REFERENCE_ID = #{referenceId} 
+	              AND OC.REFERENCE_DIV = #{referenceDiv} 
+	              AND OC.EXCLUDE_YN != 'Y'
+	            <if test="!@oss.fosslight.util.StringUtil@isEmpty(ossName)">
+	                AND (OC.OSS_NAME = #{ossName} OR REPLACE(OC.OSS_NAME, '_', ' ') = REPLACE(#{ossName}, '_', ' '))
+	                AND OC.OSS_VERSION = #{ossVersion}
+	            </if>
+	        ) U
+	    ) K
+	    INNER JOIN NVD_DATA_V3 N ON N.PRODUCT = K.SEARCH_PROD AND N.VERSION = K.SEARCH_VER
+	    INNER JOIN NVD_DATA_CONFIGURATIONS CONF ON CONF.CVE_ID = N.CVE_ID AND CONF.PRODUCT = K.SEARCH_PROD
+	    LEFT JOIN (
+    		SELECT CVE_ID, GROUP_CONCAT(DISTINCT PATCH_LINK) AS PATCH_LINK
+    		FROM NVD_DATA_PATCH_LINK
+    		GROUP BY CVE_ID
+		) PL
+		ON PL.CVE_ID = CONF.CVE_ID
+	    GROUP BY CONF.MATCH_CRITERIA_ID, CONF.CVE_ID, CONF.PRODUCT, CONF.VERSION
 	</select>
 	
 	<select id="getVersionsForCpeNames" parameterType="string" resultType="string">
@@ -7658,8 +7105,8 @@
 		WHERE MATCH_CRITERIA_ID = #{matchCriteriaId}
 	</select>
 	
-	<select id="selectVersionsForCpeNames" parameterType="string" resultType="oss.fosslight.domain.CamelMap">
-		SELECT MATCH_CRITERIA_ID, GROUP_CONCAT(DISTINCT SUBSTRING_INDEX(SUBSTRING_INDEX(CPE23URI, ':', 6), ':', -1)) AS VERSION
+	<select id="selectVersionsForCpeNames" parameterType="java.util.List" resultType="oss.fosslight.domain.CamelMap">
+		SELECT MATCH_CRITERIA_ID, GROUP_CONCAT(SUBSTRING_INDEX(SUBSTRING_INDEX(CPE23URI, ':', 6), ':', -1)) AS VERSION
 		FROM NVD_CPE_MATCH_NAMES
 		WHERE MATCH_CRITERIA_ID IN
 		<foreach collection="matchCriteriaIds" item="id" open="(" separator="," close=")">
@@ -7688,6 +7135,25 @@
 		WHERE COMPONENT.REFERENCE_ID = #{referenceId}
 		<if test="!@oss.fosslight.util.StringUtil@isEmpty(referenceDiv)">
 			AND COMPONENT.REFERENCE_DIV = #{referenceDiv}
+		</if>
+	</delete>
+	
+	<delete id="resetOssComponentsLicense">
+		DELETE L
+		FROM OSS_COMPONENTS_LICENSE L
+		JOIN OSS_COMPONENTS C
+		ON C.COMPONENT_ID=L.COMPONENT_ID
+		WHERE C.REFERENCE_ID = #{referenceId}
+		<if test="!@oss.fosslight.util.StringUtil@isEmpty(referenceDiv)">
+			AND C.REFERENCE_DIV = #{referenceDiv}
+		</if>
+	</delete>
+	
+	<delete id="resetOssComponents">
+		DELETE FROM OSS_COMPONENTS
+		WHERE REFERENCE_ID = #{referenceId}
+		<if test="!@oss.fosslight.util.StringUtil@isEmpty(referenceDiv)">
+			AND REFERENCE_DIV = #{referenceDiv}
 		</if>
 	</delete>
 	
@@ -7823,11 +7289,44 @@
 	/* ProjectMapper selectFileList */
 		SELECT A.REFERENCE_ID AS referenceId
 			 , A.REFERENCE_DIV AS referenceDiv
-		     , CASE WHEN IFNULL(A.FILE_SEQ, '') != '' THEN (SELECT ORIG_NM FROM T2_FILE WHERE DEL_YN = 'N' AND FILE_SEQ = A.FILE_SEQ) ELSE '' END fileNm
-		     , CASE WHEN IFNULL(A.FILE_SEQ, '') != '' THEN (SELECT LOGI_NM FROM T2_FILE WHERE DEL_YN = 'N' AND FILE_SEQ = A.FILE_SEQ) ELSE '' END logiNm
+		     , CASE WHEN IFNULL(A.FILE_SEQ, '') != '' THEN 
+            	(
+            		SELECT IFNULL(T2.ORIG_NM, T1.ORIG_NM)
+            		FROM T2_FILE T1
+               		LEFT JOIN T2_FILE T2
+               		ON T1.REF_FILE_SEQ = T2.FILE_SEQ
+               		AND T2.DEL_YN = 'N'
+              		WHERE T1.FILE_SEQ = A.FILE_SEQ
+                	AND T1.DEL_YN = 'N'
+                )
+        		ELSE '' END AS fileNm
+        	 , CASE WHEN IFNULL(A.FILE_SEQ, '') != '' THEN 
+            	(
+            		SELECT IFNULL(T2.LOGI_NM, T1.LOGI_NM)
+            		FROM T2_FILE T1
+            		LEFT JOIN T2_FILE T2
+            		ON T1.REF_FILE_SEQ = T2.FILE_SEQ
+            		AND T2.DEL_YN = 'N'
+            		WHERE T1.FILE_SEQ = A.FILE_SEQ
+            		AND T1.DEL_YN = 'N'
+            	)
+        		ELSE '' END AS logiNm
+<!-- 	     , CASE WHEN IFNULL(A.FILE_SEQ, '') != '' THEN (SELECT ORIG_NM FROM T2_FILE WHERE DEL_YN = 'N' AND FILE_SEQ = A.FILE_SEQ) ELSE '' END fileNm -->
+<!-- 	     , CASE WHEN IFNULL(A.FILE_SEQ, '') != '' THEN (SELECT LOGI_NM FROM T2_FILE WHERE DEL_YN = 'N' AND FILE_SEQ = A.FILE_SEQ) ELSE '' END logiNm -->
 		     , A.COMPONENT_COUNT AS componentCount
 		     , A.FILE_ID AS fileId
-		     , A.FILE_SEQ AS fileSeq
+		     , CASE WHEN IFNULL(A.FILE_SEQ, '') != '' THEN 
+        		(
+        			SELECT IFNULL(T2.FILE_SEQ, T1.FILE_SEQ)
+            		FROM T2_FILE T1
+            		LEFT JOIN T2_FILE T2
+              		ON T1.REF_FILE_SEQ = T2.FILE_SEQ
+             		AND T2.DEL_YN = 'N'
+            		WHERE T1.FILE_SEQ = A.FILE_SEQ
+              		AND T1.DEL_YN = 'N'
+        		)
+        		ELSE A.FILE_SEQ END AS fileSeq
+<!-- 	     , A.FILE_SEQ AS fileSeq -->
 		     , CASE WHEN IFNULL(A.FILE_SEQ, '') != '' THEN (SELECT REG_ID FROM T2_FILE WHERE DEL_YN = 'N' AND FILE_SEQ = A.FILE_SEQ) ELSE '' END regId
 		     , CASE WHEN IFNULL(A.FILE_SEQ, '') != '' THEN (SELECT REG_DT FROM T2_FILE WHERE DEL_YN = 'N' AND FILE_SEQ = A.FILE_SEQ) ELSE '' END regDt
 		  FROM PROJECT_FILELIST A 
@@ -7841,7 +7340,6 @@
 	</select>
 	
 	<insert id="insertFileAddList" parameterType="oss.fosslight.domain.Project">
-	/* ProjectMapper insertFileAddList */
 		INSERT INTO	PROJECT_FILELIST (
 			REFERENCE_ID,
 			REFERENCE_DIV,
@@ -7864,6 +7362,13 @@
 		FROM PROJECT_FILELIST
 		WHERE REFERENCE_ID = #{prjId}
 		AND FILE_ID = #{fileId}
+	</select>
+	
+	<select id="selectProjectFileListForCopy" parameterType="string" resultType="oss.fosslight.domain.Project">
+		SELECT REFERENCE_ID, REFERENCE_DIV, FILE_SEQ AS IDENTIFICATION_CSV_FILE_SEQ, FILE_ID AS IDENTIFICATION_CSV_FILE_ID, COMPONENT_COUNT
+		FROM PROJECT_FILELIST 
+		WHERE REFERENCE_ID = #{prjId}
+		AND FILE_SEQ IN (SELECT FILE_SEQ FROM T2_FILE WHERE FILE_ID = #{identificationCsvFileId} AND DEL_YN = 'N')
 	</select>
 	
 	<select id="selectProjectAddList" parameterType="string" resultType="oss.fosslight.domain.Project">
@@ -7916,6 +7421,22 @@
 		WHERE REFERENCE_ID = #{prjId}
 		AND REFERENCE_DIV = #{referenceDiv}
 		AND REF_LOADED_VAL = #{refLoadedVal}
+	</delete>
+
+	<delete id="removeLoadedOssComponents" parameterType="string">
+		<if test="!@oss.fosslight.util.StringUtil@isEmpty(referenceDiv)">
+			DELETE FROM OSS_COMPONENTS
+			WHERE REFERENCE_ID = #{prjId}
+			AND REFERENCE_DIV = #{referenceDiv}
+			<choose>
+				<when test="@oss.fosslight.util.StringUtil@equals('10', referenceDiv)">
+					AND REF_PARTNER_ID = #{refLoadedVal}
+				</when>
+				<otherwise>
+					AND REF_PRJ_ID = #{refLoadedVal}
+				</otherwise>
+			</choose>
+		</if>
 	</delete>
 
 	<select id="selectProjectsModifiedBeforeMonths" resultType="oss.fosslight.domain.Project">
@@ -8008,6 +7529,7 @@
 				, ADMIN_CHECK_YN
 				, REF_OSS_NAME
 				, PACKAGE_URL
+				, REF_DIV
 		FROM OSS_COMPONENTS
 		WHERE COMPONENT_ID IN
 	    <foreach collection="list" item="id" open="(" separator="," close=")">
@@ -8056,4 +7578,717 @@
 					, #{excludeYn}
 			)
 	</insert>
+	
+	<delete id="deleteOssComponentsSnapshot" parameterType="oss.fosslight.domain.ProjectIdentification">
+		DELETE FROM OSS_COMPONENTS_SNAPSHOT WHERE REFERENCE_ID = #{referenceId} AND REFERENCE_DIV = #{referenceDiv}
+	</delete>
+	
+	<insert id="insertOssComponentsSnapshot" parameterType="java.util.List">
+	    INSERT INTO OSS_COMPONENTS_SNAPSHOT (
+	        REFERENCE_ID,
+	        REFERENCE_DIV,
+	        OSS_NAME,
+	        OSS_VERSION,
+	        LICENSE_NAME
+	    )
+	    VALUES
+	    <foreach collection="list" item="item" separator=",">
+	        (
+	            #{item.referenceId},
+	            #{item.referenceDiv},
+	            #{item.ossName},
+	            #{item.ossVersion},
+	            #{item.licenseName}
+	        )
+	    </foreach>
+	</insert>
+	
+	<select id="selectOssComponentsSnapshot" parameterType="oss.fosslight.domain.ProjectIdentification">
+		SELECT * FROM OSS_COMPONENTS_SNAPSHOT WHERE REFERENCE_ID = #{referenceId} AND REFERENCE_DIV = #{referenceDiv}
+	</select>
+	
+	<select id="selectRefFileSeq" parameterType="string" resultType="string">
+		SELECT FILE_SEQ FROM T2_FILE WHERE REF_FILE_SEQ = #{fileSeq}
+	</select>
+	
+	<select id="selectMaxProjectVersion" parameterType="string" resultType="java.lang.Double">
+		SELECT MAX(CAST(PRJ_VERSION AS DECIMAL(10,1)))
+    	FROM PROJECT_MASTER
+    	WHERE PRJ_NAME = #{prjName}
+      	AND IFNULL(PRJ_VERSION, '') != ''
+	</select>
+	
+	<select id="selectMaxScoreSecurityListForProject" parameterType="oss.fosslight.domain.ProjectIdentification" resultType="oss.fosslight.domain.Vulnerability">
+		SELECT TBL.*
+		FROM
+		(
+			SELECT TBL.OSS_NAME, TBL.OSS_VERSION AS VERSION, TBL.OSS_VERSION, MAX(CVE.CVSS_SCORE) AS CVSS_SCORE, CVE.CVE_ID, DATE_FORMAT(CVE.PUBL_DATE, '%Y-%m-%d') AS PUBL_DATE, DATE_FORMAT(CVE.MODI_DATE, '%Y-%m-%d') AS MODI_DATE, CVE.VULN_SUMMARY, #{referenceId} AS REFERENCE_ID
+			FROM
+			(
+				SELECT OC.OSS_NAME, OC.OSS_VERSION, REPLACE(OC.OSS_NAME, ' ', '_') AS SEARCH_NAME
+				FROM OSS_COMPONENTS OC
+				LEFT JOIN OSS_COMMON COMMON
+				ON OC.OSS_NAME = COMMON.OSS_NAME
+				WHERE OC.REFERENCE_ID = #{referenceId}
+				AND OC.REFERENCE_DIV = #{referenceDiv}
+				AND OC.OSS_NAME IS NOT NULL
+				AND OC.OSS_NAME != ''
+				AND OC.OSS_NAME != '-'
+				AND OC.OSS_VERSION IS NOT NULL
+				AND OC.OSS_VERSION != ''
+				AND OC.EXCLUDE_YN != 'Y'
+				GROUP BY OC.OSS_NAME, OC.OSS_VERSION
+			) TBL
+			INNER JOIN NVD_DATA_V3 NVD FORCE INDEX (PRODUCTVERSION)
+			ON NVD.PRODUCT = TBL.SEARCH_NAME
+			AND NVD.VERSION = TBL.OSS_VERSION
+			AND NOT EXISTS (
+			    SELECT 1 
+				FROM OSS_COMMON COMMON
+				INNER JOIN OSS_EXCLUDE_CPE OEC ON COMMON.OSS_COMMON_ID = OEC.OSS_COMMON_ID
+				WHERE COMMON.OSS_NAME = TBL.OSS_NAME
+				  AND NVD.VENDORPRODUCT = (
+				    CASE 
+				        WHEN OEC.CPE23URI LIKE 'cpe:2.3:%' THEN 
+				            CONCAT(
+				                SUBSTRING_INDEX(SUBSTRING_INDEX(OEC.CPE23URI, ':', 4), ':', -1),
+				                '-',
+				                SUBSTRING_INDEX(SUBSTRING_INDEX(OEC.CPE23URI, ':', 5), ':', -1)
+				            )
+				        ELSE 
+				            REPLACE(OEC.CPE23URI, ':', '-')
+				    END
+				)
+			)
+			LEFT JOIN NVD_CVE_V3 CVE
+			ON NVD.CVE_ID = CVE.CVE_ID
+			LEFT JOIN NVD_DATA_SECURITY SEC
+			ON TBL.OSS_NAME = SEC.OSS_NAME
+			AND TBL.OSS_VERSION = SEC.OSS_VERSION
+			AND NVD.CVE_ID = SEC.CVE_ID
+			AND SEC.REFERENCE_ID = #{referenceId}
+			WHERE IFNULL(SEC.VULNERABILITY_RESOLUTION, '') != 'Fixed'
+			<if test="standardScore != null">
+				AND CVE.CVSS_SCORE <![CDATA[>=]]> #{standardScore}
+			</if>
+			GROUP BY TBL.OSS_NAME, TBL.OSS_VERSION
+			
+			UNION ALL
+			
+			SELECT TBL.OSS_NAME, TBL.OSS_VERSION AS VERSION, TBL.OSS_VERSION, MAX(CVE.CVSS_SCORE) AS CVSS_SCORE, CVE.CVE_ID, DATE_FORMAT(CVE.PUBL_DATE, '%Y-%m-%d') AS PUBL_DATE, DATE_FORMAT(CVE.MODI_DATE, '%Y-%m-%d') AS MODI_DATE, CVE.VULN_SUMMARY, #{referenceId} AS REFERENCE_ID
+			FROM
+			(
+				SELECT OC.OSS_NAME, OC.OSS_VERSION, REPLACE(OC.OSS_NAME, ' ', '_') AS SEARCH_NAME, OVA.OSS_VERSION_ALIAS AS SEARCH_VERSION
+				FROM OSS_COMPONENTS OC
+				LEFT JOIN OSS_COMMON COMMON
+				ON OC.OSS_NAME = COMMON.OSS_NAME
+				LEFT JOIN OSS_VERSION OV
+				ON COMMON.OSS_COMMON_ID = OV.OSS_COMMON_ID
+				AND IFNULL(OC.OSS_VERSION, '') = IFNULL(OV.OSS_VERSION, '')
+				LEFT JOIN OSS_VERSION_ALIAS OVA
+				ON IFNULL(OC.OSS_ID, OV.OSS_ID) = OVA.OSS_ID
+				WHERE OC.REFERENCE_ID = #{referenceId}
+				AND OC.REFERENCE_DIV = #{referenceDiv}
+				AND OC.OSS_NAME IS NOT NULL
+				AND OC.OSS_NAME != ''
+				AND OC.OSS_NAME != '-'
+				AND OC.OSS_VERSION IS NOT NULL
+				AND OC.OSS_VERSION != ''
+				AND OC.EXCLUDE_YN != 'Y'
+			   	AND IFNULL(OVA.OSS_VERSION_ALIAS, '') != ''
+				GROUP BY OC.OSS_NAME, OC.OSS_VERSION, OVA.OSS_VERSION_ALIAS
+			) TBL
+			INNER JOIN NVD_DATA_V3 NVD
+			ON NVD.PRODUCT = TBL.SEARCH_NAME
+			AND NVD.VERSION = TBL.SEARCH_VERSION
+			AND NOT EXISTS (
+			    SELECT 1 
+				FROM OSS_COMMON COMMON
+				INNER JOIN OSS_EXCLUDE_CPE OEC ON COMMON.OSS_COMMON_ID = OEC.OSS_COMMON_ID
+				WHERE COMMON.OSS_NAME = TBL.OSS_NAME
+				  AND NVD.VENDORPRODUCT = (
+				    CASE 
+				        WHEN OEC.CPE23URI LIKE 'cpe:2.3:%' THEN 
+				            CONCAT(
+				                SUBSTRING_INDEX(SUBSTRING_INDEX(OEC.CPE23URI, ':', 4), ':', -1),
+				                '-',
+				                SUBSTRING_INDEX(SUBSTRING_INDEX(OEC.CPE23URI, ':', 5), ':', -1)
+				            )
+				        ELSE 
+				            REPLACE(OEC.CPE23URI, ':', '-')
+				    END
+				)
+			)
+			LEFT JOIN NVD_CVE_V3 CVE
+			ON NVD.CVE_ID = CVE.CVE_ID
+			LEFT JOIN NVD_DATA_SECURITY SEC
+			ON TBL.OSS_NAME = SEC.OSS_NAME
+			AND TBL.OSS_VERSION = SEC.OSS_VERSION
+			AND NVD.CVE_ID = SEC.CVE_ID
+			AND SEC.REFERENCE_ID = #{referenceId}
+			WHERE IFNULL(SEC.VULNERABILITY_RESOLUTION, '') != 'Fixed'
+			<if test="standardScore != null">
+				AND CVE.CVSS_SCORE <![CDATA[>=]]> #{standardScore}
+			</if>
+			GROUP BY TBL.OSS_NAME, TBL.OSS_VERSION
+					
+			UNION ALL
+					
+			SELECT TBL.OSS_NAME, TBL.OSS_VERSION AS VERSION, TBL.OSS_VERSION, CVE.CVSS_SCORE, CVE.CVE_ID, DATE_FORMAT(CVE.PUBL_DATE, '%Y-%m-%d') AS PUBL_DATE, DATE_FORMAT(CVE.MODI_DATE, '%Y-%m-%d') AS MODI_DATE, CVE.VULN_SUMMARY, #{referenceId} AS REFERENCE_ID
+			FROM
+			(
+				SELECT OC.OSS_NAME, OC.OSS_VERSION, REPLACE(OIC.CPE23URI, ':', '-') AS SEARCH_NAME
+				FROM OSS_COMPONENTS OC
+				LEFT JOIN OSS_COMMON COMMON
+				ON OC.OSS_NAME = COMMON.OSS_NAME
+				LEFT JOIN OSS_INCLUDE_CPE OIC
+				ON COMMON.OSS_COMMON_ID = OIC.OSS_COMMON_ID
+				WHERE OC.REFERENCE_ID = #{referenceId}
+				AND OC.REFERENCE_DIV = #{referenceDiv}
+				AND OC.OSS_NAME IS NOT NULL
+				AND OC.OSS_NAME != ''
+				AND OC.OSS_NAME != '-'
+				AND OC.OSS_VERSION IS NOT NULL
+				AND OC.OSS_VERSION != ''
+				AND OC.EXCLUDE_YN != 'Y'
+				AND IFNULL(OIC.CPE23URI, '') != ''
+			   	GROUP BY OC.OSS_NAME, OC.OSS_VERSION, OIC.CPE23URI
+			) TBL
+			INNER JOIN NVD_DATA_V3 NVD
+			ON NVD.VENDORPRODUCT = TBL.SEARCH_NAME
+			AND NVD.VERSION = TBL.OSS_VERSION
+			AND NOT EXISTS (
+			    SELECT 1 
+				FROM OSS_COMMON COMMON
+				INNER JOIN OSS_EXCLUDE_CPE OEC ON COMMON.OSS_COMMON_ID = OEC.OSS_COMMON_ID
+				WHERE COMMON.OSS_NAME = TBL.OSS_NAME
+				  AND NVD.VENDORPRODUCT = (
+				    CASE 
+				        WHEN OEC.CPE23URI LIKE 'cpe:2.3:%' THEN 
+				            CONCAT(
+				                SUBSTRING_INDEX(SUBSTRING_INDEX(OEC.CPE23URI, ':', 4), ':', -1),
+				                '-',
+				                SUBSTRING_INDEX(SUBSTRING_INDEX(OEC.CPE23URI, ':', 5), ':', -1)
+				            )
+				        ELSE 
+				            REPLACE(OEC.CPE23URI, ':', '-')
+				    END
+				)
+			)
+			LEFT JOIN NVD_CVE_V3 CVE
+			ON NVD.CVE_ID = CVE.CVE_ID
+			LEFT JOIN NVD_DATA_SECURITY SEC
+			ON TBL.OSS_NAME = SEC.OSS_NAME
+			AND TBL.OSS_VERSION = SEC.OSS_VERSION
+			AND NVD.CVE_ID = SEC.CVE_ID
+			AND SEC.REFERENCE_ID = #{referenceId}
+			WHERE IFNULL(SEC.VULNERABILITY_RESOLUTION, '') != 'Fixed'
+			<if test="standardScore != null">
+				AND CVE.CVSS_SCORE <![CDATA[>=]]> #{standardScore}
+			</if>
+			GROUP BY TBL.OSS_NAME, TBL.OSS_VERSION
+					
+			UNION ALL
+			
+			SELECT TBL.OSS_NAME, TBL.OSS_VERSION AS VERSION, TBL.OSS_VERSION, MAX(CVE.CVSS_SCORE) AS CVSS_SCORE, CVE.CVE_ID, DATE_FORMAT(CVE.PUBL_DATE, '%Y-%m-%d') AS PUBL_DATE, DATE_FORMAT(CVE.MODI_DATE, '%Y-%m-%d') AS MODI_DATE, CVE.VULN_SUMMARY, #{referenceId} AS REFERENCE_ID
+			FROM
+			(
+				SELECT OC.OSS_NAME, OC.OSS_VERSION, REPLACE(OIC.CPE23URI, ':', '-') AS SEARCH_NAME, OVA.OSS_VERSION_ALIAS AS SEARCH_VERSION
+				FROM OSS_COMPONENTS OC
+				LEFT JOIN OSS_COMMON COMMON
+				ON OC.OSS_NAME = COMMON.OSS_NAME
+				LEFT JOIN OSS_INCLUDE_CPE OIC
+				ON COMMON.OSS_COMMON_ID = OIC.OSS_COMMON_ID
+				LEFT JOIN OSS_VERSION OV
+				ON COMMON.OSS_COMMON_ID = OV.OSS_COMMON_ID
+				AND IFNULL(OC.OSS_VERSION, '') = IFNULL(OV.OSS_VERSION, '')
+				LEFT JOIN OSS_VERSION_ALIAS OVA
+				ON IFNULL(OC.OSS_ID, OV.OSS_ID) = OVA.OSS_ID
+				WHERE OC.REFERENCE_ID = #{referenceId}
+				AND OC.REFERENCE_DIV = #{referenceDiv}
+				AND OC.OSS_NAME IS NOT NULL
+				AND OC.OSS_NAME != ''
+				AND OC.OSS_NAME != '-'
+				AND OC.OSS_VERSION IS NOT NULL
+				AND OC.OSS_VERSION != ''
+				AND OC.EXCLUDE_YN != 'Y'
+				AND IFNULL(OIC.CPE23URI, '') != ''
+				AND IFNULL(OVA.OSS_VERSION_ALIAS, '') != ''
+			   GROUP BY OC.OSS_NAME, OC.OSS_VERSION, OIC.CPE23URI, OVA.OSS_VERSION_ALIAS
+			) TBL
+			INNER JOIN NVD_DATA_V3 NVD
+			ON NVD.VENDORPRODUCT = TBL.SEARCH_NAME
+			AND NVD.VERSION = TBL.SEARCH_VERSION
+			AND NOT EXISTS (
+			    SELECT 1 
+				FROM OSS_COMMON COMMON
+				INNER JOIN OSS_EXCLUDE_CPE OEC ON COMMON.OSS_COMMON_ID = OEC.OSS_COMMON_ID
+				WHERE COMMON.OSS_NAME = TBL.OSS_NAME
+				  AND NVD.VENDORPRODUCT = (
+				    CASE 
+				        WHEN OEC.CPE23URI LIKE 'cpe:2.3:%' THEN 
+				            CONCAT(
+				                SUBSTRING_INDEX(SUBSTRING_INDEX(OEC.CPE23URI, ':', 4), ':', -1),
+				                '-',
+				                SUBSTRING_INDEX(SUBSTRING_INDEX(OEC.CPE23URI, ':', 5), ':', -1)
+				            )
+				        ELSE 
+				            REPLACE(OEC.CPE23URI, ':', '-')
+				    END
+				)
+			)
+			LEFT JOIN NVD_CVE_V3 CVE
+			ON NVD.CVE_ID = CVE.CVE_ID
+			LEFT JOIN NVD_DATA_SECURITY SEC
+			ON TBL.OSS_NAME = SEC.OSS_NAME
+			AND TBL.OSS_VERSION = SEC.OSS_VERSION
+			AND NVD.CVE_ID = SEC.CVE_ID
+			AND SEC.REFERENCE_ID = #{referenceId}
+			WHERE IFNULL(SEC.VULNERABILITY_RESOLUTION, '') != 'Fixed'
+			<if test="standardScore != null">
+				AND CVE.CVSS_SCORE <![CDATA[>=]]> #{standardScore}
+			</if>
+			GROUP BY TBL.OSS_NAME, TBL.OSS_VERSION
+			
+			UNION ALL
+			
+			SELECT TBL.OSS_NAME, TBL.OSS_VERSION AS VERSION, TBL.OSS_VERSION, MAX(CVE.CVSS_SCORE) AS CVSS_SCORE, CVE.CVE_ID, DATE_FORMAT(CVE.PUBL_DATE, '%Y-%m-%d') AS PUBL_DATE, DATE_FORMAT(CVE.MODI_DATE, '%Y-%m-%d') AS MODI_DATE, CVE.VULN_SUMMARY, #{referenceId} AS REFERENCE_ID
+			FROM
+			(
+				SELECT OC.OSS_NAME, OC.OSS_VERSION, REPLACE(NICK.OSS_NICKNAME, ' ', '_') AS SEARCH_NAME
+				FROM OSS_COMPONENTS OC
+				LEFT JOIN OSS_COMMON COMMON
+				ON OC.OSS_NAME = COMMON.OSS_NAME
+				LEFT JOIN OSS_NICKNAME NICK
+				ON COMMON.OSS_COMMON_ID = NICK.OSS_COMMON_ID
+				WHERE OC.REFERENCE_ID = #{referenceId}
+				AND OC.REFERENCE_DIV = #{referenceDiv}
+				AND OC.OSS_NAME IS NOT NULL
+				AND OC.OSS_NAME != ''
+				AND OC.OSS_NAME != '-'
+				AND OC.OSS_VERSION IS NOT NULL
+				AND OC.OSS_VERSION != ''
+				AND IFNULL(NICK.OSS_NICKNAME, '') != ''
+				AND OC.EXCLUDE_YN != 'Y'
+				GROUP BY OC.OSS_NAME, OC.OSS_VERSION, NICK.OSS_NICKNAME
+			) TBL
+			INNER JOIN NVD_DATA_V3 NVD FORCE INDEX (PRODUCTVERSION)
+			ON NVD.PRODUCT = TBL.SEARCH_NAME
+			AND NVD.VERSION = TBL.OSS_VERSION
+			AND NOT EXISTS (
+			    SELECT 1 
+				FROM OSS_COMMON COMMON
+				INNER JOIN OSS_EXCLUDE_CPE OEC ON COMMON.OSS_COMMON_ID = OEC.OSS_COMMON_ID
+				WHERE COMMON.OSS_NAME = TBL.OSS_NAME
+				  AND NVD.VENDORPRODUCT = (
+				    CASE 
+				        WHEN OEC.CPE23URI LIKE 'cpe:2.3:%' THEN 
+				            CONCAT(
+				                SUBSTRING_INDEX(SUBSTRING_INDEX(OEC.CPE23URI, ':', 4), ':', -1),
+				                '-',
+				                SUBSTRING_INDEX(SUBSTRING_INDEX(OEC.CPE23URI, ':', 5), ':', -1)
+				            )
+				        ELSE 
+				            REPLACE(OEC.CPE23URI, ':', '-')
+				    END
+				)
+			)
+			LEFT JOIN NVD_CVE_V3 CVE
+			ON NVD.CVE_ID = CVE.CVE_ID
+			LEFT JOIN NVD_DATA_SECURITY SEC
+			ON TBL.OSS_NAME = SEC.OSS_NAME
+			AND TBL.OSS_VERSION = SEC.OSS_VERSION
+			AND NVD.CVE_ID = SEC.CVE_ID
+			AND SEC.REFERENCE_ID = #{referenceId}
+			WHERE IFNULL(SEC.VULNERABILITY_RESOLUTION, '') != 'Fixed'
+			<if test="standardScore != null">
+				AND CVE.CVSS_SCORE <![CDATA[>=]]> #{standardScore}
+			</if>
+			GROUP BY TBL.OSS_NAME, TBL.OSS_VERSION
+			
+			UNION ALL
+			
+			SELECT TBL.OSS_NAME, TBL.OSS_VERSION AS VERSION, TBL.OSS_VERSION, MAX(CVE.CVSS_SCORE) AS CVSS_SCORE, CVE.CVE_ID, DATE_FORMAT(CVE.PUBL_DATE, '%Y-%m-%d') AS PUBL_DATE, DATE_FORMAT(CVE.MODI_DATE, '%Y-%m-%d') AS MODI_DATE, CVE.VULN_SUMMARY, #{referenceId} AS REFERENCE_ID
+			FROM
+			(
+				SELECT OC.OSS_NAME
+						, OC.OSS_VERSION
+						, REPLACE(NICK.OSS_NICKNAME, ' ', '_') AS SEARCH_NAME
+						, OVA.OSS_VERSION_ALIAS AS SEARCH_VERSION
+				FROM OSS_COMPONENTS OC
+				LEFT JOIN OSS_COMMON COMMON
+				ON OC.OSS_NAME = COMMON.OSS_NAME
+				LEFT JOIN OSS_NICKNAME NICK
+				ON COMMON.OSS_COMMON_ID = NICK.OSS_COMMON_ID
+				LEFT JOIN OSS_VERSION OV
+				ON COMMON.OSS_COMMON_ID = OV.OSS_COMMON_ID
+				AND IFNULL(OC.OSS_VERSION, '') = IFNULL(OV.OSS_VERSION, '')
+				LEFT JOIN OSS_VERSION_ALIAS OVA
+				ON IFNULL(OC.OSS_ID, OV.OSS_ID) = OVA.OSS_ID
+				WHERE OC.REFERENCE_ID = #{referenceId}
+				AND OC.REFERENCE_DIV = #{referenceDiv}
+				AND OC.OSS_NAME IS NOT NULL
+				AND OC.OSS_NAME != ''
+				AND OC.OSS_NAME != '-'
+				AND OC.OSS_VERSION IS NOT NULL
+				AND OC.OSS_VERSION != ''
+				AND IFNULL(NICK.OSS_NICKNAME, '') != ''
+				AND IFNULL(OVA.OSS_VERSION_ALIAS, '') != ''
+				AND OC.EXCLUDE_YN != 'Y'
+				GROUP BY OC.OSS_NAME, OC.OSS_VERSION, NICK.OSS_NICKNAME, OVA.OSS_VERSION_ALIAS
+			) TBL
+			INNER JOIN NVD_DATA_V3 NVD FORCE INDEX (PRODUCTVERSION)
+			ON NVD.PRODUCT = TBL.SEARCH_NAME
+			AND NVD.VERSION = TBL.SEARCH_VERSION
+			AND NOT EXISTS (
+			    SELECT 1 
+				FROM OSS_COMMON COMMON
+				INNER JOIN OSS_EXCLUDE_CPE OEC ON COMMON.OSS_COMMON_ID = OEC.OSS_COMMON_ID
+				WHERE COMMON.OSS_NAME = TBL.OSS_NAME
+				  AND NVD.VENDORPRODUCT = (
+				    CASE 
+				        WHEN OEC.CPE23URI LIKE 'cpe:2.3:%' THEN 
+				            CONCAT(
+				                SUBSTRING_INDEX(SUBSTRING_INDEX(OEC.CPE23URI, ':', 4), ':', -1),
+				                '-',
+				                SUBSTRING_INDEX(SUBSTRING_INDEX(OEC.CPE23URI, ':', 5), ':', -1)
+				            )
+				        ELSE 
+				            REPLACE(OEC.CPE23URI, ':', '-')
+				    END
+				)
+			)
+			LEFT JOIN NVD_CVE_V3 CVE
+			ON NVD.CVE_ID = CVE.CVE_ID
+			LEFT JOIN NVD_DATA_SECURITY SEC
+			ON TBL.OSS_NAME = SEC.OSS_NAME
+			AND TBL.OSS_VERSION = SEC.OSS_VERSION
+			AND NVD.CVE_ID = SEC.CVE_ID
+			AND SEC.REFERENCE_ID = #{referenceId}
+			WHERE IFNULL(SEC.VULNERABILITY_RESOLUTION, '') != 'Fixed'
+			<if test="standardScore != null">
+				AND CVE.CVSS_SCORE <![CDATA[>=]]> #{standardScore}
+			</if>
+			GROUP BY TBL.OSS_NAME, TBL.OSS_VERSION
+			
+			UNION ALL
+			
+			SELECT TBL.OSS_NAME, TBL.OSS_VERSION AS VERSION, TBL.OSS_VERSION, MAX(CVE.CVSS_SCORE) AS CVSS_SCORE, CVE.CVE_ID, DATE_FORMAT(CVE.PUBL_DATE, '%Y-%m-%d') AS PUBL_DATE, DATE_FORMAT(CVE.MODI_DATE, '%Y-%m-%d') AS MODI_DATE, CVE.VULN_SUMMARY, #{referenceId} AS REFERENCE_ID
+			FROM
+			(
+				SELECT OC.OSS_NAME
+						, OC.OSS_VERSION
+						, REPLACE(OC.OSS_NAME, ' ', '_') AS SEARCH_NAME
+				FROM OSS_COMPONENTS OC
+				LEFT JOIN OSS_COMMON COMMON
+				ON OC.OSS_NAME = COMMON.OSS_NAME
+				WHERE OC.REFERENCE_ID = #{referenceId}
+				AND OC.REFERENCE_DIV = #{referenceDiv}
+				AND OC.OSS_NAME IS NOT NULL
+				AND OC.OSS_NAME != ''
+				AND OC.OSS_NAME != '-'
+				AND IFNULL(OC.OSS_VERSION, '') = ''
+				AND OC.EXCLUDE_YN != 'Y'
+				GROUP BY OC.OSS_NAME, OC.OSS_VERSION
+			) TBL
+			INNER JOIN NVD_DATA_SCORE_V3 NVD
+			ON NVD.PRODUCT = TBL.SEARCH_NAME
+			AND NVD.VERSION = '-'
+			AND NOT EXISTS (
+			    SELECT 1 
+				FROM OSS_COMMON COMMON
+				INNER JOIN OSS_EXCLUDE_CPE OEC ON COMMON.OSS_COMMON_ID = OEC.OSS_COMMON_ID
+				WHERE COMMON.OSS_NAME = TBL.OSS_NAME
+				  AND NVD.VENDORPRODUCT = (
+				    CASE 
+				        WHEN OEC.CPE23URI LIKE 'cpe:2.3:%' THEN 
+				            CONCAT(
+				                SUBSTRING_INDEX(SUBSTRING_INDEX(OEC.CPE23URI, ':', 4), ':', -1),
+				                '-',
+				                SUBSTRING_INDEX(SUBSTRING_INDEX(OEC.CPE23URI, ':', 5), ':', -1)
+				            )
+				        ELSE 
+				            REPLACE(OEC.CPE23URI, ':', '-')
+				    END
+				)
+			)
+			LEFT JOIN NVD_CVE_V3 CVE
+			ON NVD.CVE_ID = CVE.CVE_ID
+			<if test="standardScore != null">
+				WHERE CVE.CVSS_SCORE <![CDATA[>=]]> #{standardScore}
+			</if>
+			GROUP BY TBL.OSS_NAME, TBL.OSS_VERSION
+			
+			UNION ALL
+			
+			SELECT TBL.OSS_NAME, TBL.OSS_VERSION AS VERSION, TBL.OSS_VERSION, MAX(CVE.CVSS_SCORE) AS CVSS_SCORE, CVE.CVE_ID, DATE_FORMAT(CVE.PUBL_DATE, '%Y-%m-%d') AS PUBL_DATE, DATE_FORMAT(CVE.MODI_DATE, '%Y-%m-%d') AS MODI_DATE, CVE.VULN_SUMMARY, #{referenceId} AS REFERENCE_ID
+			FROM
+			(
+				SELECT OC.OSS_NAME
+						, OC.OSS_VERSION
+						, REPLACE(OC.OSS_NAME, ' ', '_') AS SEARCH_NAME
+						, OVA.OSS_VERSION_ALIAS AS SEARCH_VERSION
+				FROM OSS_COMPONENTS OC
+				LEFT JOIN OSS_COMMON COMMON
+				ON OC.OSS_NAME = COMMON.OSS_NAME
+				LEFT JOIN OSS_VERSION OV
+				ON COMMON.OSS_COMMON_ID = OV.OSS_COMMON_ID
+				AND IFNULL(OC.OSS_VERSION, '') = IFNULL(OV.OSS_VERSION, '')
+				LEFT JOIN OSS_VERSION_ALIAS OVA
+				ON IFNULL(OC.OSS_ID, OV.OSS_ID) = OVA.OSS_ID
+				WHERE OC.REFERENCE_ID = #{referenceId}
+				AND OC.REFERENCE_DIV = #{referenceDiv}
+				AND OC.OSS_NAME IS NOT NULL
+				AND OC.OSS_NAME != ''
+				AND OC.OSS_NAME != '-'
+				AND IFNULL(OC.OSS_VERSION, '') = ''
+				AND OC.EXCLUDE_YN != 'Y'
+			   	AND IFNULL(OVA.OSS_VERSION_ALIAS, '') != ''
+				GROUP BY OC.OSS_NAME, OC.OSS_VERSION, OVA.OSS_VERSION_ALIAS
+			) TBL
+			INNER JOIN NVD_DATA_V3 NVD FORCE INDEX (PRODUCTVERSION)
+			ON NVD.PRODUCT = TBL.SEARCH_NAME
+			AND NVD.VERSION = TBL.SEARCH_VERSION
+			AND NOT EXISTS (
+			    SELECT 1 
+				FROM OSS_COMMON COMMON
+				INNER JOIN OSS_EXCLUDE_CPE OEC ON COMMON.OSS_COMMON_ID = OEC.OSS_COMMON_ID
+				WHERE COMMON.OSS_NAME = TBL.OSS_NAME
+				  AND NVD.VENDORPRODUCT = (
+				    CASE 
+				        WHEN OEC.CPE23URI LIKE 'cpe:2.3:%' THEN 
+				            CONCAT(
+				                SUBSTRING_INDEX(SUBSTRING_INDEX(OEC.CPE23URI, ':', 4), ':', -1),
+				                '-',
+				                SUBSTRING_INDEX(SUBSTRING_INDEX(OEC.CPE23URI, ':', 5), ':', -1)
+				            )
+				        ELSE 
+				            REPLACE(OEC.CPE23URI, ':', '-')
+				    END
+				)
+			)
+			LEFT JOIN NVD_CVE_V3 CVE
+			ON NVD.CVE_ID = CVE.CVE_ID
+			<if test="standardScore != null">
+				WHERE CVE.CVSS_SCORE <![CDATA[>=]]> #{standardScore}
+			</if>
+			GROUP BY TBL.OSS_NAME, TBL.OSS_VERSION
+			
+			UNION ALL
+					
+			SELECT TBL.OSS_NAME, TBL.OSS_VERSION AS VERSION, TBL.OSS_VERSION, MAX(CVE.CVSS_SCORE) AS CVSS_SCORE, CVE.CVE_ID, DATE_FORMAT(CVE.PUBL_DATE, '%Y-%m-%d') AS PUBL_DATE, DATE_FORMAT(CVE.MODI_DATE, '%Y-%m-%d') AS MODI_DATE, CVE.VULN_SUMMARY, #{referenceId} AS REFERENCE_ID
+			FROM
+			(
+				SELECT OC.OSS_NAME
+						, OC.OSS_VERSION
+						, REPLACE(OIC.CPE23URI, ':', '-') AS SEARCH_NAME
+				FROM OSS_COMPONENTS OC
+				LEFT JOIN OSS_COMMON COMMON
+				ON OC.OSS_NAME = COMMON.OSS_NAME
+				LEFT JOIN OSS_INCLUDE_CPE OIC
+				ON COMMON.OSS_COMMON_ID = OIC.OSS_COMMON_ID
+				WHERE OC.REFERENCE_ID = #{referenceId}
+				AND OC.REFERENCE_DIV = #{referenceDiv}
+				AND OC.OSS_NAME IS NOT NULL
+				AND OC.OSS_NAME != ''
+				AND OC.OSS_NAME != '-'
+				AND IFNULL(OC.OSS_VERSION, '') = ''
+				AND OC.EXCLUDE_YN != 'Y'
+				AND IFNULL(OIC.CPE23URI, '') != ''
+				GROUP BY OC.OSS_NAME, OC.OSS_VERSION, OIC.CPE23URI
+			) TBL
+			INNER JOIN NVD_DATA_SCORE_V3 NVD
+			ON NVD.VENDORPRODUCT = TBL.SEARCH_NAME
+			AND NOT EXISTS (
+			    SELECT 1 
+				FROM OSS_COMMON COMMON
+				INNER JOIN OSS_EXCLUDE_CPE OEC ON COMMON.OSS_COMMON_ID = OEC.OSS_COMMON_ID
+				WHERE COMMON.OSS_NAME = TBL.OSS_NAME
+				  AND NVD.VENDORPRODUCT = (
+				    CASE 
+				        WHEN OEC.CPE23URI LIKE 'cpe:2.3:%' THEN 
+				            CONCAT(
+				                SUBSTRING_INDEX(SUBSTRING_INDEX(OEC.CPE23URI, ':', 4), ':', -1),
+				                '-',
+				                SUBSTRING_INDEX(SUBSTRING_INDEX(OEC.CPE23URI, ':', 5), ':', -1)
+				            )
+				        ELSE 
+				            REPLACE(OEC.CPE23URI, ':', '-')
+				    END
+				)
+			)
+			LEFT JOIN NVD_CVE_V3 CVE
+			ON NVD.CVE_ID = CVE.CVE_ID
+			<if test="standardScore != null">
+				WHERE CVE.CVSS_SCORE <![CDATA[>=]]> #{standardScore}
+			</if>
+			GROUP BY TBL.OSS_NAME, TBL.OSS_VERSION
+			
+			UNION ALL
+			
+			SELECT TBL.OSS_NAME, TBL.OSS_VERSION AS VERSION, TBL.OSS_VERSION, MAX(CVE.CVSS_SCORE) AS CVSS_SCORE, CVE.CVE_ID, DATE_FORMAT(CVE.PUBL_DATE, '%Y-%m-%d') AS PUBL_DATE, DATE_FORMAT(CVE.MODI_DATE, '%Y-%m-%d') AS MODI_DATE, CVE.VULN_SUMMARY, #{referenceId} AS REFERENCE_ID
+			FROM
+			(
+				SELECT OC.OSS_NAME
+						, OC.OSS_VERSION
+						, REPLACE(OIC.CPE23URI, ':', '-') AS SEARCH_NAME
+						, OVA.OSS_VERSION_ALIAS AS SEARCH_VERSION
+				FROM OSS_COMPONENTS OC
+				LEFT JOIN OSS_COMMON COMMON
+				ON OC.OSS_NAME = COMMON.OSS_NAME
+				LEFT JOIN OSS_INCLUDE_CPE OIC
+				ON COMMON.OSS_COMMON_ID = OIC.OSS_COMMON_ID
+				LEFT JOIN OSS_VERSION OV
+				ON COMMON.OSS_COMMON_ID = OV.OSS_COMMON_ID
+				AND IFNULL(OC.OSS_VERSION, '') = IFNULL(OV.OSS_VERSION, '')
+				LEFT JOIN OSS_VERSION_ALIAS OVA
+				ON IFNULL(OC.OSS_ID, OV.OSS_ID) = OVA.OSS_ID
+				WHERE OC.REFERENCE_ID = #{referenceId}
+				AND OC.REFERENCE_DIV = #{referenceDiv}
+				AND OC.OSS_NAME IS NOT NULL
+				AND OC.OSS_NAME != ''
+				AND OC.OSS_NAME != '-'
+				AND IFNULL(OC.OSS_VERSION, '') = ''
+				AND OC.EXCLUDE_YN != 'Y'
+				AND IFNULL(OIC.CPE23URI, '') != ''
+				AND IFNULL(OVA.OSS_VERSION_ALIAS, '') != ''
+			   	GROUP BY OC.OSS_NAME, OC.OSS_VERSION, OIC.CPE23URI, OVA.OSS_VERSION_ALIAS
+			) TBL
+			INNER JOIN NVD_DATA_V3 NVD
+			ON NVD.VENDORPRODUCT = TBL.SEARCH_NAME
+			AND NVD.VERSION = TBL.SEARCH_VERSION
+			AND NOT EXISTS (
+			    SELECT 1 
+				FROM OSS_COMMON COMMON
+				INNER JOIN OSS_EXCLUDE_CPE OEC ON COMMON.OSS_COMMON_ID = OEC.OSS_COMMON_ID
+				WHERE COMMON.OSS_NAME = TBL.OSS_NAME
+				  AND NVD.VENDORPRODUCT = (
+				    CASE 
+				        WHEN OEC.CPE23URI LIKE 'cpe:2.3:%' THEN 
+				            CONCAT(
+				                SUBSTRING_INDEX(SUBSTRING_INDEX(OEC.CPE23URI, ':', 4), ':', -1),
+				                '-',
+				                SUBSTRING_INDEX(SUBSTRING_INDEX(OEC.CPE23URI, ':', 5), ':', -1)
+				            )
+				        ELSE 
+				            REPLACE(OEC.CPE23URI, ':', '-')
+				    END
+				)
+			)
+			LEFT JOIN NVD_CVE_V3 CVE
+			ON NVD.CVE_ID = CVE.CVE_ID
+			<if test="standardScore != null">
+				WHERE CVE.CVSS_SCORE <![CDATA[>=]]> #{standardScore}
+			</if>
+			GROUP BY TBL.OSS_NAME, TBL.OSS_VERSION
+			
+			UNION ALL
+			
+			SELECT TBL.OSS_NAME, TBL.OSS_VERSION AS VERSION, TBL.OSS_VERSION, MAX(CVE.CVSS_SCORE) AS CVSS_SCORE, CVE.CVE_ID, DATE_FORMAT(CVE.PUBL_DATE, '%Y-%m-%d') AS PUBL_DATE, DATE_FORMAT(CVE.MODI_DATE, '%Y-%m-%d') AS MODI_DATE, CVE.VULN_SUMMARY, #{referenceId} AS REFERENCE_ID
+			FROM
+			(
+				SELECT OC.OSS_NAME
+						, OC.OSS_VERSION
+						, REPLACE(NICK.OSS_NICKNAME, ' ', '_') AS SEARCH_NAME
+				FROM OSS_COMPONENTS OC
+				LEFT JOIN OSS_COMMON COMMON
+				ON OC.OSS_NAME = COMMON.OSS_NAME
+				LEFT JOIN OSS_NICKNAME NICK
+				ON COMMON.OSS_COMMON_ID = NICK.OSS_COMMON_ID
+				WHERE OC.REFERENCE_ID = #{referenceId}
+				AND OC.REFERENCE_DIV = #{referenceDiv}
+				AND OC.OSS_NAME IS NOT NULL
+				AND OC.OSS_NAME != ''
+				AND OC.OSS_NAME != '-'
+				AND IFNULL(OC.OSS_VERSION, '') = ''
+				AND IFNULL(NICK.OSS_NICKNAME, '') != ''
+				AND OC.EXCLUDE_YN != 'Y'
+				GROUP BY OC.OSS_NAME, OC.OSS_VERSION, NICK.OSS_NICKNAME
+			) TBL
+			INNER JOIN NVD_DATA_SCORE_V3 NVD
+			ON NVD.PRODUCT = TBL.SEARCH_NAME
+			AND NOT EXISTS (
+			    SELECT 1 
+				FROM OSS_COMMON COMMON
+				INNER JOIN OSS_EXCLUDE_CPE OEC ON COMMON.OSS_COMMON_ID = OEC.OSS_COMMON_ID
+				WHERE COMMON.OSS_NAME = TBL.OSS_NAME
+				  AND NVD.VENDORPRODUCT = (
+				    CASE 
+				        WHEN OEC.CPE23URI LIKE 'cpe:2.3:%' THEN 
+				            CONCAT(
+				                SUBSTRING_INDEX(SUBSTRING_INDEX(OEC.CPE23URI, ':', 4), ':', -1),
+				                '-',
+				                SUBSTRING_INDEX(SUBSTRING_INDEX(OEC.CPE23URI, ':', 5), ':', -1)
+				            )
+				        ELSE 
+				            REPLACE(OEC.CPE23URI, ':', '-')
+				    END
+				)
+			)
+			LEFT JOIN NVD_CVE_V3 CVE
+			ON NVD.CVE_ID = CVE.CVE_ID
+			<if test="standardScore != null">
+				WHERE CVE.CVSS_SCORE <![CDATA[>=]]> #{standardScore}
+			</if>
+			GROUP BY TBL.OSS_NAME, TBL.OSS_VERSION
+			
+			UNION ALL
+			
+			SELECT TBL.OSS_NAME, TBL.OSS_VERSION AS VERSION, TBL.OSS_VERSION, MAX(CVE.CVSS_SCORE) AS CVSS_SCORE, CVE.CVE_ID, DATE_FORMAT(CVE.PUBL_DATE, '%Y-%m-%d') AS PUBL_DATE, DATE_FORMAT(CVE.MODI_DATE, '%Y-%m-%d') AS MODI_DATE, CVE.VULN_SUMMARY, #{referenceId} AS REFERENCE_ID
+			FROM
+			(
+				SELECT OC.OSS_NAME
+						, OC.OSS_VERSION
+						, REPLACE(NICK.OSS_NICKNAME, ' ', '_') AS SEARCH_NAME
+						, OVA.OSS_VERSION_ALIAS AS SEARCH_VERSION
+				FROM OSS_COMPONENTS OC
+				LEFT JOIN OSS_COMMON COMMON
+				ON OC.OSS_NAME = COMMON.OSS_NAME
+				LEFT JOIN OSS_NICKNAME NICK
+				ON COMMON.OSS_COMMON_ID = NICK.OSS_COMMON_ID
+				LEFT JOIN OSS_VERSION OV
+				ON COMMON.OSS_COMMON_ID = OV.OSS_COMMON_ID
+				AND IFNULL(OC.OSS_VERSION, '') = IFNULL(OV.OSS_VERSION, '')
+				LEFT JOIN OSS_VERSION_ALIAS OVA
+				ON IFNULL(OC.OSS_ID, OV.OSS_ID) = OVA.OSS_ID
+				WHERE OC.REFERENCE_ID = #{referenceId}
+				AND OC.REFERENCE_DIV = #{referenceDiv}
+				AND OC.OSS_NAME IS NOT NULL
+				AND OC.OSS_NAME != ''
+				AND OC.OSS_NAME != '-'
+				AND IFNULL(OC.OSS_VERSION, '') = ''
+				AND IFNULL(NICK.OSS_NICKNAME, '') != ''
+				AND IFNULL(OVA.OSS_VERSION_ALIAS, '') != ''
+				AND OC.EXCLUDE_YN != 'Y'
+				GROUP BY OC.OSS_NAME, OC.OSS_VERSION, NICK.OSS_NICKNAME, OVA.OSS_VERSION_ALIAS
+			) TBL
+			INNER JOIN NVD_DATA_V3 NVD FORCE INDEX (PRODUCTVERSION)
+			ON NVD.PRODUCT = TBL.SEARCH_NAME
+			AND NVD.VERSION = TBL.SEARCH_VERSION
+			AND NOT EXISTS (
+			    SELECT 1 
+				FROM OSS_COMMON COMMON
+				INNER JOIN OSS_EXCLUDE_CPE OEC ON COMMON.OSS_COMMON_ID = OEC.OSS_COMMON_ID
+				WHERE COMMON.OSS_NAME = TBL.OSS_NAME
+				  AND NVD.VENDORPRODUCT = (
+				    CASE 
+				        WHEN OEC.CPE23URI LIKE 'cpe:2.3:%' THEN 
+				            CONCAT(
+				                SUBSTRING_INDEX(SUBSTRING_INDEX(OEC.CPE23URI, ':', 4), ':', -1),
+				                '-',
+				                SUBSTRING_INDEX(SUBSTRING_INDEX(OEC.CPE23URI, ':', 5), ':', -1)
+				            )
+				        ELSE 
+				            REPLACE(OEC.CPE23URI, ':', '-')
+				    END
+				)
+			)
+			LEFT JOIN NVD_CVE_V3 CVE
+			ON NVD.CVE_ID = CVE.CVE_ID
+			<if test="standardScore != null">
+				WHERE CVE.CVSS_SCORE <![CDATA[>=]]> #{standardScore}
+			</if>
+			GROUP BY TBL.OSS_NAME, TBL.OSS_VERSION
+		) TBL
+	</select>
 </mapper>

@@ -113,6 +113,8 @@
 						},
 						hooks: {
 							onshow: function() {
+								bindResponsiveAlertifyDialog(this, 700);
+								
 								const footer = this.elements.footer;
 								
 								const btnArea = document.createElement('span');
@@ -133,13 +135,21 @@
 				                btnArea.appendChild(rejBtn);
 				                
 				                footer.appendChild(btnArea);
+							},
+							onclose: function() {
+								unbindResponsiveAlertifyDialog(this);
 							}
 						}
 					};
 				}, false, 'confirm');
 			}
 			
-			alertify.prjPermissionDialog().setContent([[${@CommonFunction.getCustomMessage('msg.common.check.approve.permission', project.reqPerUserNms)}]]).show();
+			var innerHtml = [[${@CommonFunction.getCustomMessage('msg.common.check.approve.permission', project.reqPerUserNms)}]];
+			innerHtml += "<br><br><textarea id=\"permissionConfirmEditor\"></textarea>";
+			
+			alertify.prjPermissionDialog().set('onshow', function(e){
+				$("#permissionConfirmEditor").summernote({height: 180, minHeight: null, maxHeight: null, lang: "ko-KR"});
+			}).setContent(innerHtml).show();
 		}
 	});
 	
@@ -250,7 +260,7 @@
            		.set('onok', function(e) {
            			if (e) {
 						var editorVal = $("#completeEditor").summernote('code');
-						if ("" != $(editorVal).text().trim() || $(editorVal).find('img').length > 0) {
+						if (hasEditorContent(editorVal)) {
 	       				} else {
 	       					editorVal = "";
 	       				}
@@ -275,7 +285,7 @@
 				.show();
 			});
 			
-			$('#drop').on ('click', function(){
+			$('#drop').on ('click', function() {
 				var innerHtml 	= 'Are you to enter a comment when drop?<br><br>';
                 innerHtml 		+= '<textarea id="dropEditor"></textarea>';
 				
@@ -317,7 +327,7 @@
                 	.set('onok', function(e) {
                 		if (e) {
 							var editorVal = $("#dropEditor").summernote('code');
-							if ("" != $(editorVal).text().trim() || $(editorVal).find('img').length > 0) {
+							if (hasEditorContent(editorVal)) {
 								if (distributionStatus == "PROC") {
 		    						var comment = [[#{msg.project.distribution.loading}]];
 		    						
@@ -385,12 +395,6 @@
 			// 삭제
 			$("#delete").click(function(){
 				fn.getProjectStatus();
-				var isAdmin = [[${@CommonFunction.isAdmin()}]];
-				
-				if (!isAdmin && ("DONE" == displayInfo.distributionStatus || "PROC" == displayInfo.distributionStatus)) {
-					alertify.alert([[#{msg.project.cannot.deleted}]], function(){});
-					return false;
-				}
 				
 				var innerHtml 	= 'Are you sure you want to remove this project?<br>This will permanently delete all datas.<br><br>';
                	innerHtml 		+= '<textarea id="prjDelEditor"></textarea>';
@@ -403,7 +407,7 @@
 				.set('onok', function(event){
 					var editorVal = $("#prjDelEditor").summernote('code');
 
-					if ("" != $(editorVal).text().trim() || $(editorVal).find('img').length > 0) {
+					if (hasEditorContent(editorVal)) {
 						fn.deleteSubmit();
 					} else {
 						alertify.alert([[#{msg.project.required.comments}]], function () { });
@@ -659,10 +663,15 @@
 	
 	var fn = {
 		approvePermission : function () {
+			var editorVal = $("#permissionConfirmEditor").summernote('code');
+			if (hasEditorContent(editorVal)) {
+			} else {
+				editorVal = "";
+			}
 			$.ajax({
 				url : "/project/setProjectPermission",
 				type : 'POST',
-				data : JSON.stringify({"prjId" : [[${project.prjId}]], "status" : "APP"}),
+				data : JSON.stringify({"prjId" : [[${project.prjId}]], "status" : "APP", "comment" : editorVal, "reviewer" : [[${#authentication.name}]]}),
 				dataType : 'json',
 				cache : false,
 				async : false,
@@ -682,10 +691,15 @@
 			});
 		},
 		rejectPermission : function () {
+			var editorVal = $("#permissionConfirmEditor").summernote('code');
+			if (hasEditorContent(editorVal)) {
+			} else {
+				editorVal = "";
+			}
 			$.ajax({
 				url : "/project/setProjectPermission",
 				type : 'POST',
-				data : JSON.stringify({"prjId" : [[${project.prjId}]], "status" : "REJ"}),
+				data : JSON.stringify({"prjId" : [[${project.prjId}]], "status" : "REJ", "comment" : editorVal, "reviewer" : [[${#authentication.name}]]}),
 				dataType : 'json',
 				cache : false,
 				async : false,
@@ -1208,7 +1222,7 @@
 	       		.set('onok', function(e) {
 	       			if (e) {
 	       				var editorVal = $("#prjSaveEditor").summernote('code');
-	       				if ("" != $(editorVal).text().trim() || $(editorVal).find('img').length > 0) {
+	       				if (hasEditorContent(editorVal)) {
 							$("input[name='userComment']").val(editorVal);
 						}
 	       				
@@ -1619,7 +1633,7 @@
 				//코멘트 저장
 				var editorVal = $("#modifiedCommentInPjtEditor").summernote('code');
 				
-				if ("" != $(editorVal).text().trim() || $(editorVal).find('img').length > 0) {
+				if (hasEditorContent(editorVal)) {
 				} else {
 					alertify.alert([[#{msg.project.enter.comment}]], function(){});
 					
@@ -2011,16 +2025,16 @@
 							var userComment = "";
 							var summernoteVal = $("#editor3").summernote('code');
 							
-							if ("" != $(summernoteVal).text().trim() || $(summernoteVal).find('img').length > 0) {
+							if (hasEditorContent(summernoteVal)) {
 								userComment = summernoteVal;
 							}
 							
 							if (referenceDiv == identificationHisCode) {
-								data = {"prjId" : [[${project.prjId}]], "identificationStatus" : "PROG", "userComment" : userComment, "referenceDiv": referenceDiv, "completeYn" : 'N', "commentsMode" : commentsMode, "delOsdd" : deleteOsdd, "commId" : null, "statusRequestYn" : "N"};
+								data = {"prjId" : [[${project.prjId}]], "identificationStatus" : "PROG", "userComment" : userComment, "referenceDiv": referenceDiv, "completeYn" : 'N', "commentsMode" : commentsMode, "delOsdd" : deleteOsdd, "commId" : null, "statusRequestYn" : "N", "actionType" : "REOPEN"};
 							} else if (referenceDiv == packagingHisCode) {
-								data = {"prjId" : [[${project.prjId}]], "verificationStatus" : "PROG", "useCustomNoticeYn" : [[${project.useCustomNoticeYn}]], "userComment" : userComment, "referenceDiv": referenceDiv, "completeYn" : 'N', "commentsMode" : commentsMode, "delOsdd" : deleteOsdd, "commId" : null, "statusRequestYn" : "N"};
+								data = {"prjId" : [[${project.prjId}]], "verificationStatus" : "PROG", "useCustomNoticeYn" : [[${project.useCustomNoticeYn}]], "userComment" : userComment, "referenceDiv": referenceDiv, "completeYn" : 'N', "commentsMode" : commentsMode, "delOsdd" : deleteOsdd, "commId" : null, "statusRequestYn" : "N", "actionType" : "REOPEN"};
 							} else if (referenceDiv == distributionHisCode) {
-								data = {"referenceId" : [[${project.prjId}]], "contents" : userComment, "referenceDiv": referenceDiv, "commentsMode" : commentsMode, "delOsdd" : deleteOsdd};
+								data = {"referenceId" : [[${project.prjId}]], "contents" : userComment, "referenceDiv": referenceDiv, "commentsMode" : commentsMode, "delOsdd" : deleteOsdd, "actionType" : "REOPEN"};
 							}
 							if (data) fn.commentsSave(data);
 						} else {
@@ -2109,7 +2123,7 @@
 			},
 			commentsIgnore : function(){
 				var editorVal = $("#reqToOpenTextareaAdmin").summernote('code');
-				if ("" != $(editorVal).text().trim() || $(editorVal).find('img').length > 0) {
+				if (hasEditorContent(editorVal)) {
     			} else {
 					editorVal = "";
     			}
@@ -2329,7 +2343,7 @@
 						editorVal = $("#reqToOpenTextarea").summernote('code');
 					}
 					
-					if ("" != $(editorVal).text().trim() || $(editorVal).find('img').length > 0) {
+					if (hasEditorContent(editorVal)) {
 					} else {
 						alertify.alert([[#{msg.project.required.comments.reopen}]], function(){});
 						return false;
@@ -2406,7 +2420,7 @@
 							    return obj;
 							}, {});
 							
-							userIdList = temp;console.log(userIdList);
+							userIdList = temp;
 						}
 					}
 				});

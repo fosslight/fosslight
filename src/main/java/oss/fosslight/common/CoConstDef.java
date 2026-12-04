@@ -28,11 +28,8 @@ public class CoConstDef {
 	/** 정적 리소스 종류 */
 	public final static String[] STATIC_RES = {"/js","/css","/images","/template", "/font", "/imageView", "/mobile", "/attach", "/sample"};
 	
-	public final static String[] PERMIT_UTL_PATTERNS = { "/session/**", Url.USER.SAVE_AJAX, Url.USER.RESET_PASSWORD, "/*" + Url.USER.SAVE_AJAX,
-			Url.VULNERABILITY.VULN_POPUP, Url.VULNERABILITY.VULN_POPUP, Url.NOTICE.PUBLISHED_NOTICE,
-			Url.RENDER.COMPONENT, Url.API.PATH + "/**", Url.APIV2.PATH + "/**", Url.API_LITE.PATH + "/**"
-			,CoConstDef.HEALTH_CHECK_URL, "/v2/api-docs", "/swagger-resources/**",
-            "/swagger-ui/**", "/webjars/**", "/swagger/**" };
+	public final static String[] PERMIT_UTL_PATTERNS = {"/session/**", Url.USER.SAVE_AJAX, Url.USER.RESET_PASSWORD, "/*" + Url.USER.SAVE_AJAX, Url.NOTICE.PUBLISHED_NOTICE, Url.RENDER.COMPONENT
+			, Url.API.PATH + "/**", Url.APIV2.PATH + "/**", Url.API_LITE.PATH + "/**", CoConstDef.HEALTH_CHECK_URL, "/v2/api-docs", "/swagger-resources/**", "/swagger-ui/**", "/webjars/**", "/swagger/**" };
 	/**
 	 *  정적 리소스 매핑 URL 패턴 ({@code CLASSPATH_RESOURCE_LOCATIONS}와 순서 맞출 것)
 	 *  @see #CLASSPATH_RESOURCE_LOCATIONS
@@ -269,6 +266,9 @@ public class CoConstDef {
 	public static final String SESSION_KEY_PREFIX_DEFAULT_SEARCHVALUE = "PREFIX_DEFAULT_SEARCHVALUE_";
 	public static final String SESSION_KEY_ANALYSIS_RESULT_DATA = "ANALYSIS_RESULT_DATA";
 
+	public static final String ERR_TOKEN_EXPIRED = "TOKEN_EXPIRED";
+	public static final String ERR_TOKEN_INVALID = "TOKEN_INVALID";
+
 	/**
 	 * Auto Fill OSS 기능에서 사용하는 Dependency 타입과 url 패턴 정의
 	 */
@@ -346,6 +346,7 @@ public class CoConstDef {
 	public static final String CD_DTL_NOTICE_TYPE_INHOUSEONLY = "100";
 	public static final String CD_DTL_NOTICE_TYPE_SELFCHECK = "101";
 	public static final String CD_DTL_NOTICE_TYPE_CONTRIBUTION = "110";
+	public static final String CD_DTL_NOTICE_TYPE_SECURITYONLY = "111";
 
 
 	/** 3RD 파티 delivery form - 209 */
@@ -508,6 +509,8 @@ public class CoConstDef {
 	public static final String CD_MAIL_TYPE_OSS_REGIST_NEWVERSION = "13";
 	/** Mail Type [FOSSLight] OSS has been rename */
 	public static final String CD_MAIL_TYPE_OSS_CHANGE_NAME = "14";
+	/** Mail Type [FOSSLight] OSS vulnerabilities updated */
+	public static final String CD_MAIL_TYPE_OSS_VULNERABILITIES_UPDATED = "15";
 	/** Mail Type [FOSSLight] OSS has been removed */
 	public static final String CD_MAIL_TYPE_OSS_RENAME = "18";
 	/** Mail Type [FOSSLight] OSS has been removed */
@@ -550,7 +553,10 @@ public class CoConstDef {
 	public static final String CD_MAIL_TYPE_PROJECT_REOPENED = "36"; // Project reopen
 	public static final String CD_MAIL_TYPE_PROJECT_REQUESTTOOPEN_COMMENT = "38"; // Project RequestToOpen Comment 추가  2018-07-23 choye 추가
     public static final String CD_MAIL_TYPE_PROJECT_INACTIVE_NOTIFICATION = "101";
-	
+    
+    public static final String CD_MAIL_TYPE_PROJECT_IDENTIFICATION_BOM_COMPARE = "140";
+    public static final String CD_MAIL_TYPE_PARTNER_IDENTIFICATION_BOM_COMPARE = "141";
+    
 	/** Project Request Review(Identification) */
 	public static final String CD_MAIL_TYPE_PROJECT_IDENTIFICATION_REQ_REVIEW = "40";
 	/** Project Identification confirm */
@@ -561,12 +567,14 @@ public class CoConstDef {
 	public static final String CD_MAIL_TYPE_PROJECT_IDENTIFICATION_ADDED_COMMENT = "43";
 	public static final String CD_MAIL_TYPE_PROJECT_IDENTIFICATION_MODIFIED_COMMENT = "430";
 	public static final String CD_MAIL_TYPE_PROJECT_IDENTIFICATION_DELETED_COMMENT = "431";
+	public static final String CD_MAIL_TYPE_PROJECT_SECURITY_ADDED_COMMENT = "432";
 	/** Project Identification reject (by review) */
 	public static final String CD_MAIL_TYPE_PROJECT_IDENTIFICATION_REJECT = "44";
 	/** Project Identification self reject */
 	public static final String CD_MAIL_TYPE_PROJECT_IDENTIFICATION_SELF_REJECT = "45";
 	public static final String CD_MAIL_TYPE_PROJECT_IDENTIFICATION_CONFIRMED_ONLY = "46";
 	public static final String CD_MAIL_TYPE_PROJECT_IDENTIFICATION_CONFIRMED_NETWORK_SERVICE_ONLY = "460";
+	public static final String CD_MAIL_TYPE_PROJECT_IDENTIFICATION_CONFIRMED_VULNERABILITY_SUMMARY = "461";
 	public static final String CD_MAIL_TYPE_BIN_PROJECT_IDENTIFICATION_CONF = "100";
 	/* Project Identification Binary DB Check*/
 	public static final String CD_MAIL_TYPE_PROJECT_IDENTIFICATION_BINARY_DATA_COMMIT = "47";
@@ -703,6 +711,9 @@ public class CoConstDef {
 	public static final String CD_MAIL_PARTNER_CANCEL_REQUEST_PERMISSION = "855";
 	public static final String CD_MAIL_PROJECT_APPROVE_PERMISSION = "856";
 	public static final String CD_MAIL_PARTNER_APPROVE_PERMISSION = "857";
+
+	/** Common */
+	public static final String CD_MAIL_TYPE_COMMON_DIVISION_MERGE = "858";
 	
 	// 이벤트 코드 : TODO MAIL-SERVICE
 	public static final String	EVENT_CODE_LICENSE = "300";
@@ -834,7 +845,7 @@ public class CoConstDef {
 
 	public static final String CD_BAT_ERROR_STRING_LIST							= "907";
 
-	public static final int CD_XLSX_UPLOAD_FILE_SIZE_LIMIT						= 5248000;
+	public static final int CD_XLSX_UPLOAD_FILE_SIZE_LIMIT						= 15*1024*1024;
 	public static final int CD_CSV_UPLOAD_FILE_SIZE_LIMIT						= 5248000;
 
 	public static final String CD_ANDROID_NOTICE_XML							= "20";

@@ -137,7 +137,9 @@ public interface OssMapper {
 	
 	OssMaster checkExistsOssNickname2(OssMaster param);
 	
-	List<OssMaster> getOssInfoAll();
+	int getMaxOssCommonId();
+	
+	List<OssMaster> getOssInfoAll(@Param("startOssCommonId") int startOssCommonId, @Param("endOssCommonId") int endOssCommonId);
 	
 	List<OssMaster> getOssInfoAllWithNick();
 	
@@ -275,11 +277,11 @@ public interface OssMapper {
 
 	void insertOssExcludeCpe(OssMaster ossMaster);
 
-	List<String> selectOssIncludeCpeList(OssMaster ossMaster);
+	OssMaster selectOssIncludeCpeList(OssMaster ossMaster);
 	
-	List<String> notExistsOssIncludeCpeListByOssCommonId(OssMaster ossMaster);
+	OssMaster notExistsOssIncludeCpeListByOssCommonId(OssMaster ossMaster);
 
-	List<String> selectOssExcludeCpeList(OssMaster ossMaster);
+	OssMaster selectOssExcludeCpeList(OssMaster ossMaster);
 
 	int existsOssVersionAlias(OssMaster ossMaster);
 
@@ -302,10 +304,34 @@ public interface OssMapper {
 	OssMaster getOssNickNameListByOssCommonId(@Param("ossCommonId") String ossCommonId);
 
 	List<OssMaster> getOssInfoWithNickByOssId(@Param("ossId") String ossId);
+	
+	List<OssMaster> getOssInfoAllWithNickByOssId(@Param("ossId") String ossId);
 
 	List<ProjectIdentification> selectBulkOssInfoByNames(@Param("ossNames") List<String> ossNames);
 
 	List<ProjectIdentification> selectBulkOssInfoByUrls(@Param("urls") List<String> urls);
 
+	List<ProjectIdentification> selectBulkOssInfoByExactUrls(@Param("urls") List<String> urls);
+
 	void updateSendMailFlagForCoReviewerEmails();
+
+	List<OssMaster> checkExistsOssNicknameBulk(@Param("ossNicknames") List<String> ossNicknames);
+	
+	List<OssMaster> checkExistsOssDownloadLocationBulk(@Param("urls") List<String> urls);
+
+	List<OssMaster> checkExistsHomepageBulk(@Param("urls") List<String> urls);
+
+	List<String> selectAnalysisListWithoutCoReviewer(@Param("prjId") String prjId);
+
+	void updateAnalysisComments(@Param("componentId") String componentId, @Param("prjId") String prjId, @Param("comments") String comments, @Param("commentsFlag") String commentsFlag);
+
+	void insertOrUpdateLicenseScanResult(@Param("ossAnalysis") OssAnalysis bean, @Param("loginUserName") String loginUserName);
+	
+	OssAnalysis selectOssAnalysisOne(@Param("componentId") String componentId);
+	
+	void updateEntAnalysisJobDetails(@Param("ossId") String ossId, @Param("ossName") String ossName, @Param("ossVersion") String ossVersion, @Param("jobSeq") String jobSeq);
+
+	void updateDivisionOssVersion(@Param("ossId") String ossId, @Param("jobSeq") String jobSeq);
+
+	List<Vulnerability> getVulnerabilityInfoWithOutVer(OssMaster ossMaster);
 }

@@ -11,6 +11,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 
 import oss.fosslight.common.CommonFunction;
 import oss.fosslight.util.StringUtil;
@@ -213,6 +214,8 @@ public class OssMaster extends ComBean implements Serializable{
 	/** The vuln summary. */
 	private String vulnSummary;
 	
+	private String patchLink;
+	
 	/** The cve cnt. */
 	private String cveCnt;
 	
@@ -243,6 +246,8 @@ public class OssMaster extends ComBean implements Serializable{
 	
 	/**  vulnerability 조회 조건. */
 	private String vulnType;
+	
+	private String vulnTypeTo;
 	
 	/** The vuln recheck. */
 	private String vulnRecheck;
@@ -342,9 +347,17 @@ public class OssMaster extends ComBean implements Serializable{
 	
 	private String includeCpe;
 	
+	private String searchIncludeCpe;
+	
 	private String[] includeCpes;
 	
+	private String[] searchIncludeCpes;
+	
 	private String excludeCpe;
+	
+	private String searchExcludeCpe;
+	
+	private String[] searchExcludeCpes;
 	
 	private String[] excludeCpes;
 	
@@ -364,6 +377,8 @@ public class OssMaster extends ComBean implements Serializable{
 	
 	private String restriction;
 	
+	private String restrictionStr;
+	
 	private String[] arrRestriction;
 	
 	private String[] existArrRestriction;
@@ -373,7 +388,21 @@ public class OssMaster extends ComBean implements Serializable{
 	private String inCpeMatchFlag;
 	
 	private String range;
-		
+	
+	private String skipMergeYn;
+	
+	private String jobSeq;
+	
+	private String syncFlag;
+	
+	private String division;
+	
+	private Map<String, Object> filtersParam;
+	
+	private String source;
+	
+	private boolean skipIncludeCpe = false;
+	
 	public int[] getCsvComponentIdList() {
 		return csvComponentIdList;
 	}
@@ -1057,12 +1086,18 @@ public class OssMaster extends ComBean implements Serializable{
 				convertCvssScore = convertCvssScore.split("->")[1].trim();
 			}
 			
-			if (Double.parseDouble(convertCvssScore) <= 3.9){
-				cvssScoreIcon = "L";
-			}else if (Double.parseDouble(convertCvssScore) <= 6.9){
-				cvssScoreIcon = "M";
-			}else if (Double.parseDouble(convertCvssScore) <= 10.0){
-				cvssScoreIcon = "H";
+			if (CommonFunction.isBigDecimal(convertCvssScore)) {
+				if (Double.parseDouble(convertCvssScore) <= 3.9){
+					cvssScoreIcon = "L";
+				} else if (Double.parseDouble(convertCvssScore) <= 6.9){
+					cvssScoreIcon = "M";
+				} else if (Double.parseDouble(convertCvssScore) <= 8.9){
+					cvssScoreIcon = "H";
+				} else {
+					cvssScoreIcon = "C";
+				}
+			} else {
+				cvssScoreIcon = convertCvssScore;
 			}
 		}
 	}
@@ -2450,5 +2485,117 @@ public class OssMaster extends ComBean implements Serializable{
 
 	public void setAnalysisDetailYn(String analysisDetailYn) {
 		this.analysisDetailYn = analysisDetailYn;
+	}
+
+	public String getRestrictionStr() {
+		return restrictionStr;
+	}
+
+	public void setRestrictionStr(String restrictionStr) {
+		this.restrictionStr = restrictionStr;
+	}
+
+	public String getSkipMergeYn() {
+		return skipMergeYn;
+	}
+
+	public void setSkipMergeYn(String skipMergeYn) {
+		this.skipMergeYn = skipMergeYn;
+	}
+
+	public String getPatchLink() {
+		return patchLink;
+	}
+
+	public void setPatchLink(String patchLink) {
+		this.patchLink = patchLink;
+	}
+
+	public String getJobSeq() {
+		return jobSeq;
+	}
+
+	public void setJobSeq(String jobSeq) {
+		this.jobSeq = jobSeq;
+	}
+
+	public String getSyncFlag() {
+		return syncFlag;
+	}
+
+	public void setSyncFlag(String syncFlag) {
+		this.syncFlag = syncFlag;
+	}
+
+	public String getDivision() {
+		return division;
+	}
+
+	public void setDivision(String division) {
+		this.division = division;
+	}
+
+	public Map<String, Object> getFiltersParam() {
+		return filtersParam;
+	}
+
+	public void setFiltersParam(Map<String, Object> filtersParam) {
+		this.filtersParam = filtersParam;
+	}
+
+	public String getSearchIncludeCpe() {
+		return searchIncludeCpe;
+	}
+
+	public void setSearchIncludeCpe(String searchIncludeCpe) {
+		this.searchIncludeCpe = searchIncludeCpe;
+	}
+
+	public String getSearchExcludeCpe() {
+		return searchExcludeCpe;
+	}
+
+	public void setSearchExcludeCpe(String searchExcludeCpe) {
+		this.searchExcludeCpe = searchExcludeCpe;
+	}
+
+	public boolean isSkipIncludeCpe() {
+		return skipIncludeCpe;
+	}
+
+	public void setSkipIncludeCpe(boolean skipIncludeCpe) {
+		this.skipIncludeCpe = skipIncludeCpe;
+	}
+
+	public String getSource() {
+		return source;
+	}
+
+	public void setSource(String source) {
+		this.source = source;
+	}
+
+	public String[] getSearchIncludeCpes() {
+		return searchIncludeCpes;
+	}
+
+	public void setSearchIncludeCpes(String[] searchIncludeCpes) {
+		this.searchIncludeCpes = searchIncludeCpes;
+	}
+
+	public String[] getSearchExcludeCpes() {
+		return searchExcludeCpes;
+	}
+
+	public void setSearchExcludeCpes(String[] searchExcludeCpes) {
+		this.searchExcludeCpes = searchExcludeCpes;
+	}
+
+	public String getVulnTypeTo() {
+		return vulnTypeTo;
+	}
+
+	public void setVulnTypeTo(String vulnTypeTo) {
+		this.vulnTypeTo = vulnTypeTo;
 	}
 }

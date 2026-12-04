@@ -7,6 +7,7 @@ package oss.fosslight.repository;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
@@ -75,4 +76,12 @@ public interface CodeMapper {
 	public int updateCodeDtlNm(@Param("cdNo") String cdNo, @Param("cdDtlNo") String cdDtlNo, @Param("cdDtlNm") String cdDtlNm);
 
 	public void updateStatisticsMostUsed(T2CodeDtl codeDtl);
+
+	T2CodeDtl selectActiveCodeDetailByName(@Param("cdNo") String cdNo, @Param("cdDtlNm") String cdDtlNm);
+
+	Integer selectMaxCdOrderByCdNo(@Param("cdNo") String cdNo);
+
+	Integer selectMaxCdDtlNoNumericByCdNo(@Param("cdNo") String cdNo);
+
+	List<Map<String, Object>> selectDivisionList(@Param("cdNo") String cdNo);
 }

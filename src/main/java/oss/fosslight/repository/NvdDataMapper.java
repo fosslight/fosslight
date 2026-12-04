@@ -3,9 +3,11 @@ package oss.fosslight.repository;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
+import org.apache.ibatis.session.ResultHandler;
 import org.springframework.context.annotation.Configuration;
 @Configuration("NvdDataMapper")
 @Mapper
@@ -91,4 +93,23 @@ public interface NvdDataMapper {
 	void truncateNvdDataRunningOnWithTemp();
 	void truncateNvdDataRunningOnWith();
 	void copyNvdDataRunningOnWithFromTemp();
+	
+	void streamDistinctProductList(ResultHandler<String> resultHandler);
+	void insertNvdDataScoreV3TempList(@Param("productList") List<String> productList);
+	
+	void setGroupConcatMaxLen();
+	void dropTmpNvdGrouped();
+	void createTmpNvdGrouped();
+	void createIdxTmpNvdGrouped();
+	void dropNvdSearchMasterTemp();
+	void createNvdSearchMasterTemp();
+	void insertNvdSearchMasterTemp();
+	void createIdxNvdSearchMasterTemp();
+	void createIdxNvdSearchMasterTemp2();
+	void createIdxNvdSearchMasterTemp3();
+	void dropNvdSearchMaster();
+	void renameNvdSearchMaster();
+	
+	Set<String> selectNvdMatchList(@Param("matchCriteriaId") String matchCriteriaId);
+	void insertNvdDataV3TempBatch(@Param("cveId") String cveId, @Param("list") List<String> batchList);
 }

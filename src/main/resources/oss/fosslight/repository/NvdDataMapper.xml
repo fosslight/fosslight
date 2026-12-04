@@ -268,6 +268,41 @@
 		, VENDOR = values(VENDOR)
     </insert>
     
+    <select id="streamDistinctProductList" fetchSize="1000" resultType="String">
+	    SELECT PRODUCT FROM NVD_DATA_V3 WHERE PRODUCT != '-' GROUP BY PRODUCT
+	</select>
+    
+    <insert id="insertNvdDataScoreV3TempList">
+	    INSERT INTO NVD_DATA_SCORE_V3_TEMP (
+	        PRODUCT, VERSION, CVE_ID, CVSS_SCORE, VULN_SUMMARY, MODI_DATE, VENDOR
+	    )
+	    SELECT 
+	        X.PRODUCT, X.VERSION, X.CVE_ID, X.CVSS_SCORE, X.VULN_SUMMARY, X.MODI_DATE, X.VENDOR
+	    FROM (
+	        SELECT 
+	            T2.PRODUCT, T2.VERSION, T1.CVE_ID, T1.CVSS_SCORE, T1.VULN_SUMMARY, T1.MODI_DATE, T2.VENDOR,
+	            ROW_NUMBER() OVER (
+	                PARTITION BY T2.VERSION, T2.VENDOR 
+	                ORDER BY T1.CVSS_SCORE DESC, T1.CVE_ID DESC
+	            ) AS RN
+	        FROM NVD_DATA_V3 T2
+	        STRAIGHT_JOIN NVD_CVE_V3 T1 ON T2.CVE_ID = T1.CVE_ID
+	        WHERE T2.PRODUCT IN 
+	        <foreach collection="productList" item="product" open="(" separator="," close=")">
+	            #{product}
+	        </foreach>
+	    ) X
+	    WHERE X.RN = 1
+	    ON DUPLICATE KEY UPDATE 
+	        PRODUCT      = VALUES(PRODUCT),
+	        VERSION      = VALUES(VERSION),
+	        CVE_ID       = VALUES(CVE_ID),
+	        CVSS_SCORE   = VALUES(CVSS_SCORE),
+	        VULN_SUMMARY = VALUES(VULN_SUMMARY),
+	        MODI_DATE    = VALUES(MODI_DATE),
+	        VENDOR       = VALUES(VENDOR)
+	</insert>
+    
 	<delete id="deleteNvdDataScoreV3Temp">TRUNCATE TABLE NVD_DATA_SCORE_V3_TEMP</delete>
 	<delete id="deleteNvdDataScoreV3">DELETE FROM NVD_DATA_SCORE_V3</delete>
 	<insert id="insertNvdDataScoreV3">INSERT INTO NVD_DATA_SCORE_V3 SELECT * FROM NVD_DATA_SCORE_V3_TEMP</insert>
@@ -768,7 +803,7 @@
     <update id="truncateNvdDataRunningOnWith">TRUNCATE TABLE NVD_DATA_RUNNING_ON_WITH</update>
     
 	<insert id="copyNvdCveV3FromTemp">INSERT INTO NVD_CVE_V3 SELECT * FROM NVD_CVE_V3_TEMP</insert>
-	<insert id="copyNvdDataV3FromTemp">INSERT INTO NVD_DATA_V3 SELECT * FROM NVD_DATA_V3_TEMP</insert>
+	<insert id="copyNvdDataV3FromTemp">INSERT INTO NVD_DATA_V3 (CVE_ID, PRODUCT, VERSION, VENDOR, VENDORPRODUCT) SELECT CVE_ID, PRODUCT, VERSION, VENDOR, VENDORPRODUCT FROM NVD_DATA_V3_TEMP ON DUPLICATE KEY UPDATE VENDORPRODUCT = VALUES(VENDORPRODUCT)</insert>
 	<insert id="copyNvdDataConfigurationsFromTemp">INSERT INTO NVD_DATA_CONFIGURATIONS SELECT * FROM NVD_DATA_CONFIGURATIONS_TEMP</insert>
 	<insert id="copyNvdDataPatchLinkFromTemp">INSERT INTO NVD_DATA_PATCH_LINK SELECT * FROM NVD_DATA_PATCH_LINK_TEMP</insert>
 	<insert id="copyNvdDataRunningOnWithFromTemp">INSERT INTO NVD_DATA_RUNNING_ON_WITH SELECT * FROM NVD_DATA_RUNNING_ON_WITH_TEMP</insert>
@@ -857,4 +892,161 @@
     	FROM NVD_DATA_RUNNING_ON_WITH T1
     	WHERE EXISTS (SELECT 1 FROM NVD_DATA_RUNNING_ON_WITH_TEMP TMP WHERE TMP.CVE_ID = T1.CVE_ID) 
     </delete>
+ 
+ 	<update id="setGroupConcatMaxLen">
+		SET SESSION group_concat_max_len = 104857600
+	</update>
+	
+	<update id="dropTmpNvdGrouped">
+		DROP TEMPORARY TABLE IF EXISTS TMP_NVD_GROUPED
+	</update>
+	
+	<update id="createTmpNvdGrouped">
+		CREATE TEMPORARY TABLE TMP_NVD_GROUPED AS
+		SELECT
+		    T.CVE_ID,
+		    T.VENDOR,
+		    T.PRODUCT,
+		    GROUP_CONCAT(
+		        DISTINCT T.VERSION_TEXT
+		        ORDER BY
+		            CASE WHEN T.SORT_VERSION REGEXP '^[0-9]' THEN 1 ELSE 2 END ASC,
+		            LPAD(SUBSTRING_INDEX(SUBSTRING_INDEX(T.SORT_VERSION, '.', 1), '.', -1), 10, '0') ASC,
+		            LPAD(CASE WHEN T.SORT_VERSION LIKE '%.%' THEN SUBSTRING_INDEX(SUBSTRING_INDEX(T.SORT_VERSION, '.', 2), '.', -1) ELSE '0' END, 10, '0') ASC,
+		            LPAD(CASE WHEN T.SORT_VERSION LIKE '%.%.%' THEN SUBSTRING_INDEX(SUBSTRING_INDEX(T.SORT_VERSION, '.', 3), '.', -1) ELSE '0' END, 10, '0') ASC,
+		            LPAD(CASE WHEN T.SORT_VERSION LIKE '%.%.%.%' THEN SUBSTRING_INDEX(SUBSTRING_INDEX(T.SORT_VERSION, '.', 4), '.', -1) ELSE '0' END, 10, '0') ASC,
+		            T.SORT_VERSION ASC
+		        SEPARATOR ','
+		    ) AS AFFECTED_VERSION
+		FROM
+		(
+		    SELECT
+		        C.CVE_ID,
+		        C.VENDOR,
+		        C.PRODUCT,
+		        CASE
+		            WHEN C.VER_START_INC IS NOT NULL
+		              OR C.VER_START_EXC IS NOT NULL
+		              OR C.VER_END_INC IS NOT NULL
+		              OR C.VER_END_EXC IS NOT NULL
+		            THEN CONCAT(
+		                    CASE 
+		                        WHEN C.VER_START_INC IS NOT NULL THEN CONCAT('[', REPLACE(C.VER_START_INC, '\\', '')) 
+		                        WHEN C.VER_START_EXC IS NOT NULL THEN CONCAT('(', REPLACE(C.VER_START_EXC, '\\', ''))
+		                        ELSE '' 
+		                    END,
+		                    
+		                    CASE 
+		                        WHEN (C.VER_START_INC IS NOT NULL OR C.VER_START_EXC IS NOT NULL)
+		                         AND (C.VER_END_INC IS NOT NULL OR C.VER_END_EXC IS NOT NULL) 
+		                        THEN ', '
+		                        ELSE '' 
+		                    END,
+		                    
+		                    CASE 
+		                        WHEN C.VER_END_EXC IS NOT NULL THEN CONCAT(REPLACE(C.VER_END_EXC, '\\', ''), ')')
+		                        WHEN C.VER_END_INC IS NOT NULL THEN CONCAT(REPLACE(C.VER_END_INC, '\\', ''), ']')
+		                        ELSE '' 
+		                    END
+		                 )
+		            ELSE REPLACE(C.VERSION, '\\', '')
+		        END AS VERSION_TEXT,
+		        CASE
+		            WHEN C.VER_START_INC IS NOT NULL THEN REPLACE(C.VER_START_INC, '\\', '')
+		            WHEN C.VER_START_EXC IS NOT NULL THEN REPLACE(C.VER_START_EXC, '\\', '')
+		            WHEN C.VERSION IS NOT NULL AND C.VERSION <![CDATA[<>]]> '*' THEN REPLACE(C.VERSION, '\\', '')
+		            WHEN C.VER_END_INC IS NOT NULL THEN REPLACE(C.VER_END_INC, '\\', '')
+		            ELSE REPLACE(C.VER_END_EXC, '\\', '')
+		        END AS SORT_VERSION
+		    FROM NVD_DATA_CONFIGURATIONS C
+		    WHERE C.VENDOR IS NOT NULL AND C.PRODUCT IS NOT NULL
+		) T
+		GROUP BY T.CVE_ID, T.VENDOR, T.PRODUCT
+	</update>
+	
+	<update id="createIdxTmpNvdGrouped">
+		CREATE INDEX IDX_TMP_NVD_G ON TMP_NVD_GROUPED(CVE_ID)
+	</update>
+	
+	<update id="dropNvdSearchMasterTemp">
+		DROP TABLE IF EXISTS NVD_SEARCH_MASTER_TEMP
+	</update>
+	
+	<update id="createNvdSearchMasterTemp">
+		CREATE TABLE NVD_SEARCH_MASTER_TEMP (
+		    ID VARCHAR(50), 
+		    SOURCE VARCHAR(10) DEFAULT 'NVD',
+		    COMPONENT TEXT,
+		    AFFECTED_VERSION LONGTEXT,
+		    SEVERITY VARCHAR(100),
+			 MODI_DATE DATETIME COMMENT 'Vulnerability last modification date'
+		)
+	</update>
+	
+	<update id="insertNvdSearchMasterTemp">
+		INSERT INTO NVD_SEARCH_MASTER_TEMP (ID, SOURCE, COMPONENT, AFFECTED_VERSION, SEVERITY, MODI_DATE)
+		SELECT 
+		    V.CVE_ID AS ID,
+		    'NVD' AS SOURCE,
+		    CASE 
+		        WHEN G.VENDOR IS NOT NULL AND G.PRODUCT IS NOT NULL THEN CONCAT(G.VENDOR, ':', G.PRODUCT)
+		        ELSE ''
+		    END AS COMPONENT,
+		    G.AFFECTED_VERSION,
+		    CASE 
+		        WHEN V.CVSS_SCORE IS NULL THEN '-' 
+		        ELSE CONCAT(V.CVSS_SCORE, ' (CVSS_', V.BASE_METRIC, ')') 
+		    END AS SEVERITY,
+		    V.MODI_DATE
+		FROM NVD_CVE_V3 V
+		LEFT JOIN TMP_NVD_GROUPED G ON V.CVE_ID = G.CVE_ID
+	</update>
+	
+	<update id="createIdxNvdSearchMasterTemp">
+		CREATE INDEX IDX_NVD_MASTER_ID ON NVD_SEARCH_MASTER_TEMP(ID)
+	</update>
+	
+	<update id="createIdxNvdSearchMasterTemp2">
+		CREATE INDEX IDX_NVD_MASTER_COMP ON NVD_SEARCH_MASTER_TEMP(COMPONENT(255))
+	</update>
+	
+	<update id="createIdxNvdSearchMasterTemp3">
+		CREATE INDEX IDX_NVD_MASTER_SEV ON NVD_SEARCH_MASTER_TEMP(SEVERITY)
+	</update>
+	
+	<update id="dropNvdSearchMaster">
+		DROP TABLE IF EXISTS NVD_SEARCH_MASTER
+	</update>
+	
+	<update id="renameNvdSearchMaster">
+		RENAME TABLE NVD_SEARCH_MASTER_TEMP TO NVD_SEARCH_MASTER
+	</update>
+	
+	<select id="selectNvdMatchList" resultType="String">
+	    SELECT IFNULL(T2.CPE23URI, T1.CPE23URI) AS CPE23URI
+	    FROM NVD_CPE_MATCH T1
+	    LEFT JOIN NVD_CPE_MATCH_NAMES T2
+	    ON T1.MATCH_CRITERIA_ID = T2.MATCH_CRITERIA_ID
+	    WHERE T1.MATCH_CRITERIA_ID = #{matchCriteriaId}
+	    ORDER BY T2.IDX
+	</select>
+	
+	<insert id="insertNvdDataV3TempBatch">
+	    INSERT INTO NVD_DATA_V3_TEMP (CVE_ID, VENDOR, PRODUCT, VERSION, VENDORPRODUCT)
+	    VALUES
+	    <foreach collection="list" item="item" separator=",">
+	        (
+	            #{cveId},
+	            SUBSTRING_INDEX(SUBSTRING_INDEX(#{item}, ':', 4), ':', -1),
+	            SUBSTRING_INDEX(SUBSTRING_INDEX(#{item}, ':', 5), ':', -1),
+	            SUBSTRING_INDEX(SUBSTRING_INDEX(#{item}, ':', 6), ':', -1),
+	            CONCAT(
+	                SUBSTRING_INDEX(SUBSTRING_INDEX(#{item}, ':', 4), ':', -1),
+	                '-',
+	                SUBSTRING_INDEX(SUBSTRING_INDEX(#{item}, ':', 5), ':', -1)
+	            )
+	        )
+	    </foreach>
+	    ON DUPLICATE KEY UPDATE VENDORPRODUCT = VALUES(VENDORPRODUCT)
+	</insert>
 </mapper>

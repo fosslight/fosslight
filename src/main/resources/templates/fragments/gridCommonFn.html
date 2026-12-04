@@ -47,10 +47,6 @@
                                 });
                                 $(e).autocomplete({
                                     source: ossVersions
-                                    , select: function (event, ui) {
-                                        var rowid = (e.id).split('_')[0];
-                                        fn_grid_com.griOssIds(target, rowid, $('#' + rowid + '_ossName').val(), $('#' + rowid + '_ossVersion').val());
-                                    }
                                     , minLength: 0
                                     , open: function () {
                                         $(this).attr('state', 'open');
@@ -59,18 +55,36 @@
                                         $(this).attr('state', 'closed');
                                     }
                                 }).focus(function () {
-                                    if ($(this).attr('state') != 'open') {
-                                        $(this).autocomplete("search");
-                                    }
-                                }).on('autocompletechange', function () {
-                                    var rowid = (e.id).split('_')[0];
-                                    fn_grid_com.griOssIds(target, rowid, $('#' + rowid + '_ossName').val(), $('#' + rowid + '_ossVersion').val());
-                                }).on("keypress", function(evt){
-                                	if (evt.keyCode == 13) {
-                                		var rowid = (e.id).split('_')[0];
-                                        fn_grid_com.griOssIds(target, rowid, $('#' + rowid + '_ossName').val(), $('#' + rowid + '_ossVersion').val());
-                                	}
-                                });
+                             		if ($(this).attr('state') != 'open') {
+                             			$(this).autocomplete("search");
+                            		}
+                       			});
+//                             	$(e).autocomplete({
+//                              	source: ossVersions
+//                                 	, select: function (event, ui) {
+//                                     	var rowid = (e.id).split('_')[0];
+//                                     	fn_grid_com.griOssIds(target, rowid, $('#' + rowid + '_ossName').val(), $('#' + rowid + '_ossVersion').val());
+//                                 	}
+//                                  , minLength: 0
+//                                  , open: function () {
+//                                  	$(this).attr('state', 'open');
+//                                 	}
+//                                  , close: function () {
+//                                  	$(this).attr('state', 'closed');
+//                                 	}
+//                             	}).focus(function () {
+//                              	if ($(this).attr('state') != 'open') {
+//                                  	$(this).autocomplete("search");
+//                                 	}
+//                            	}).on('autocompletechange', function () {
+//                                 	var rowid = (e.id).split('_')[0];
+//                                 	fn_grid_com.griOssIds(target, rowid, $('#' + rowid + '_ossName').val(), $('#' + rowid + '_ossVersion').val());
+//	                          	}).on("keypress", function(evt){
+//                                 	if (evt.keyCode == 13) {
+//                                 		var rowid = (e.id).split('_')[0];
+//                                     	fn_grid_com.griOssIds(target, rowid, $('#' + rowid + '_ossName').val(), $('#' + rowid + '_ossVersion').val());
+//                                 	}
+//                        		});
                                 ossVersions = [];
                                 $(e).focus();
                             }
@@ -370,9 +384,16 @@
                 var ossName = rowObject.ossName;
                 var ossVersion = rowObject.ossVersion;
                 var project = [[${project}]];
+                var referenceDiv = "";
+                if (typeof rowObject.referenceDiv !== "undefined") {
+                	referenceDiv = rowObject.referenceDiv;
+                }
                 
                 if (project != null) {
                 	_url = '/vulnerability/vulnpopup?vulnerabilityCheckFlag=Y&prjId=' + project.prjId + '&ossName=' + rowObject.ossName + '&ossVersion=' + rowObject.ossVersion + '&vulnType=';
+                	if ("" != referenceDiv) {
+                		_url += '&referenceDiv=' + referenceDiv;
+                	}
                 } else {
                 	_url = '/vulnerability/vulnpopup?ossName=' + rowObject.ossName + '&ossVersion=' + rowObject.ossVersion + '&vulnType=';
                 }
@@ -385,6 +406,8 @@
                     display = "<span class=\"badge badge-orange pointer\" title=\"" + cellvalue + "\" onclick=\"openNVD2('" + rowObject.ossName + "','" + _url + "')\">MEDIUM</span>";
                 } else if (parseInt(cellvalue) > 0) {
                     display = "<span class=\"badge badge-warning pointer\" title=\"" + cellvalue + "\" onclick=\"openNVD2('" + rowObject.ossName + "','" + _url + "')\">LOW</span>";
+                } else if (typeof rowObject.cvssScore !== "undefined" && !$.isNumeric(rowObject.cvssScore)) {
+                	display = "<span class=\"badge badge-gray pointer\" style=\"width: 30px;\" title=\"?\" onclick=\"openNVD2('" + rowObject.ossName + "','" + _url + "')\">?</span>";
                 } else if (parseInt(cellvalue) == 0 || cellvalue == undefined) {
                     display = "<span style=\"font-size:0;\"></span>";
                 } else {
@@ -1141,6 +1164,9 @@
                                         copyright: row['copyrightText']
                                     };
 
+                                    var jobSeq = row['jobSeq'];
+                                    var jobSeqNum = Number(jobSeq);
+                                    
                                     $.ajax({
                                         url: '/oss/saveSessionOssInfo',
                                         type: 'POST',
@@ -1149,20 +1175,23 @@
                                         data: ossData,
                                         success: function (data) {
                                             if (data.isValid == 'true') {
+                                            	var url = "";
                                                 if (data.validMsg && data.validMsg != "") {
-                                                    _popupOss = window.open('/oss/copy/' + data.validMsg + '?ossVersion=' + fn_grid_com.replaceGetParamChar(row['ossVersion']), '', 'width=1100, height=700, toolbar=no, location=no, left=100, top=100, resizable=yes, scrollbars=yes');
-
-                                                    if (!_popupOss || _popupOss.closed || typeof _popupOss.closed == 'undefined') {
-                                                        alertify.alert([[#{msg.common.window.allowpopup}]], function () {
-                                                        });
+                                                	url = '/oss/copy/' + data.validMsg + '?ossVersion=' + encodeURIComponent(row['ossVersion']);
+                                                	if (!isNaN(jobSeqNum) && jobSeqNum >= 1) {
+                                                		url += "&jobSeq=" + jobSeqNum;
                                                     }
                                                 } else {
-                                                    _popupOss = window.open("/oss/edit", "", "width=1100, height=700, toolbar=no, location=no, left=100, top=100, resizable=yes, scrollbars=yes");
-
-                                                    if (!_popupOss || _popupOss.closed || typeof _popupOss.closed == 'undefined') {
-                                                        alertify.alert([[#{msg.common.window.allowpopup}]], function () {
-                                                        });
+                                                	url = "/oss/edit";
+                                                	if (!isNaN(jobSeqNum) && jobSeqNum >= 1) {
+                                                		url += "?jobSeq=" + jobSeqNum;
                                                     }
+                                                }
+                                                
+                                                _popupOss = window.open(url, "", "width=1100, height=700, toolbar=no, location=no, left=100, top=100, resizable=yes, scrollbars=yes");
+
+                                                if (!_popupOss || _popupOss.closed || typeof _popupOss.closed == 'undefined') {
+                                                    alertify.alert([[#{msg.common.window.allowpopup}]], function () {});
                                                 }
                                             } else {
                                                 alertify.error([[#{msg.common.valid2}]], 0);
@@ -1199,6 +1228,8 @@
 
                 var ossName = target.jqGrid('getCell', rowid, 'ossName');
                 var ossVersion = target.jqGrid('getCell', rowid, 'ossVersion');
+                var jobSeq = target.jqGrid('getCell', rowid, 'jobSeq');
+                
                 if (!restoreYn || restoreYn == undefined) target.jqGrid('editRow', rowid);
                 if (ossVersion == "N/A") ossVersion = "";
 
@@ -1226,7 +1257,7 @@
                         contentType: 'application/json',
                         success: function (data) {
                             if (data.isValid == 'true') {
-                                var _encUrl = "ossName=" + fn_grid_com.replaceGetParamChar(ossName) + "&ossVersion=" + fn_grid_com.replaceGetParamChar(ossVersion);
+                                var _encUrl = "ossName=" + encodeURIComponent(ossName) + "&ossVersion=" + encodeURIComponent(ossVersion);
 
                                 if (_popup == null || _popup.closed) {
                                     _popup = window.open("/oss/osspopup?" + _encUrl, "ossViewPopup_" + ossName, "width=900, height=700, toolbar=no, location=no, left=100, top=100");
@@ -1644,7 +1675,7 @@
             	    	}
             	  	});
           		},
-          		initAutoReview : function(prjId) {
+          		initAutoReview : function(prjId, jobSeq) {
           			$.ajax({
           				url : '/project/initAutoReview',
             	      	type : 'POST',
@@ -1655,7 +1686,7 @@
             	      	contentType : 'application/json',
             	       	success : function(data){
             	       		if (data.isValid) {
-            	       			src_fn_com.autoReviewStart(prjId, true);
+            	       			src_fn_com.autoReviewStart(prjId, jobSeq, true);
             	       		} else {
             	       			loadingIden.hide();
             	       			alertify.error('<spring:message code="msg.common.valid2" />', 0);
@@ -1666,7 +1697,7 @@
             	     	}
           			});
           		},
-            	checkAutoReview : function(prjId) {
+            	checkAutoReview : function(prjId, jobSeq) {
             		var returnFlag = false;
 					
             		$.ajax({
@@ -1686,7 +1717,7 @@
             	               	alertify.alert("Auto review is running now.<br>It has not been completed yet.", function (e) {});
             	           	} else if (isValid) {
             	              	alertify.success([[#{msg.common.start.autoreview}]]);
-            	              	src_fn_com.initAutoReview(prjId);
+            	              	src_fn_com.initAutoReview(prjId, jobSeq);
             	           	}
             	       	},
             	      	error : function(){
@@ -1695,11 +1726,15 @@
             	   	});
             	  	return returnFlag;
             	},
-            	autoReviewStart : function(prjId, startNow){
+            	autoReviewStart : function(prjId, jobSeq, startNow){
             	  	var url;
             		if (startNow == true) {
 //            	    	url = [[${@environment.getProperty('fosslight.suffix')}]] + '/project/autoReview/true';
-						url = '/autoReview/autoReviewStart/' + prjId + '/true/true';
+						if (jobSeq != null) {
+							url = '/autoReview/autoReviewStart/' + prjId + '/true/true/true';
+						} else {
+							url = '/autoReview/autoReviewStart/' + prjId + '/true/true';
+						}
             	 	} else {
 //            	      	url = [[${@environment.getProperty('fosslight.suffix')}]] + '/project/autoReview/false';
             	 		url = '/autoReview/autoReviewStart/' + prjId + '/false/true';
@@ -1735,7 +1770,17 @@
                 var target = $("#" + gridNm);
                 target.jqGrid('saveRow', rowid);
 
+                var ossName = target.jqGrid('getCell', rowid, 'ossName');
+                var ossVersion = target.jqGrid('getCell', rowid, 'ossVersion');
                 var licenseName = target.jqGrid('getCell', rowid, 'licenseName');
+                
+                if (ossName.indexOf("<div class=") > -1) {
+                	ossName = ossName.substring(0, ossName.indexOf("<div class="));
+                }
+                if (ossVersion.indexOf("<div class=") > -1) {
+                	ossVersion = ossVersion.substring(0, ossVersion.indexOf("<div class="));
+                }
+                
                 let ossLicenseText = target.jqGrid('getCell', rowid, 'ossLicenseText');
                 if (ossLicenseText) {
                 	licenseName = ossLicenseText;
@@ -1756,7 +1801,7 @@
                 target.jqGrid('editRow', rowid);
 
                 if (_popup == null || _popup.closed) {
-                    _popup = window.open('/selfCheck/licensepopup?licenseName=' + licenseName, "licenseViewPopup_" + licenseName, "width=900, height=700, toolbar=no, location=no, left=100, top=100");
+                    _popup = window.open('/selfCheck/licensepopup?ossName=' + ossName + '&ossVersion=' + ossVersion + '&licenseName=' + licenseName, "licenseViewPopup_" + licenseName, "width=900, height=700, toolbar=no, location=no, left=100, top=100");
 
                     if (!_popup || _popup.closed || typeof _popup.closed == 'undefined') {
                         alertify.alert([[#{msg.common.window.allowpopup}]], function () {
@@ -1764,7 +1809,7 @@
                     }
                 } else {
                     _popup.close();
-                    _popup = window.open('/selfCheck/licensepopup?licenseName=' + licenseName, "licenseViewPopup_" + licenseName, "width=900, height=700, toolbar=no, location=no, left=100, top=100");
+                    _popup = window.open('/selfCheck/licensepopup?ossName=' + ossName + '&ossVersion=' + ossVersion + '&licenseName=' + licenseName, "licenseViewPopup_" + licenseName, "width=900, height=700, toolbar=no, location=no, left=100, top=100");
                 }
 
             }

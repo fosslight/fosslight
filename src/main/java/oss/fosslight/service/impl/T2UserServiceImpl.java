@@ -43,6 +43,7 @@ import org.springframework.transaction.annotation.Transactional;
 import com.google.gson.JsonObject;
 
 import lombok.extern.slf4j.Slf4j;
+import oss.fosslight.CoTopComponent;
 import oss.fosslight.api.advice.CSigninFailedException;
 import oss.fosslight.api.advice.CUserAuthFailedException;
 import oss.fosslight.api.advice.CUserNotFoundException;
@@ -76,7 +77,7 @@ import static org.springframework.ldap.query.LdapQueryBuilder.query;
  */
 @Service("userService")
 @Slf4j
-public class T2UserServiceImpl implements T2UserService {
+public class T2UserServiceImpl extends CoTopComponent implements T2UserService {
 	
 	@Autowired Environment env;
 	
@@ -355,10 +356,12 @@ public class T2UserServiceImpl implements T2UserService {
 			if (user.getDivision() != null && user.getDivision().trim().equals("")){
 				user.setDivision(CoConstDef.CD_USER_DIVISION_EMPTY);
 			}
-			if (CoConstDef.FLAG_NO.equals(user.getUseYn())) {
-				user.setExpireFlag(CoConstDef.FLAG_YES);
-			} else if (CoConstDef.FLAG_YES.equals(user.getUseYn())) {
-				user.setExpireDate(CoConstDef.CD_TOKEN_END_DATE);
+			if (isEmpty(user.getExpireDate())) {
+				if (CoConstDef.FLAG_NO.equals(user.getUseYn())) {
+					user.setExpireFlag(CoConstDef.FLAG_YES);
+				} else if (CoConstDef.FLAG_YES.equals(user.getUseYn())) {
+					user.setExpireDate(CoConstDef.CD_TOKEN_END_DATE);
+				}
 			}
 			
 			userMapper.updateUsers(user);
@@ -445,6 +448,11 @@ public class T2UserServiceImpl implements T2UserService {
 	@Override
 	public List<T2Users> selectAllUsers() {
 		return userMapper.selectUserList();
+	}
+
+	@Override
+	public List<T2Users> getAllUsersBasic() {
+		return userMapper.selectAllUsersBasic();
 	}
 	
 	@Override
@@ -554,22 +562,30 @@ public class T2UserServiceImpl implements T2UserService {
 		
 		if (params == null) {
 			// 미등록 token
-			throw new CUserAuthFailedException("Token not found");
+			throw new CUserAuthFailedException(CoConstDef.ERR_TOKEN_INVALID, "Token not found");
 		}
 		
-		DateTimeFormatter formatter = DateTimeFormatter.ofPattern("yyyy-MM-dd");
-        LocalDate dbDate = LocalDate.parse(params.getExpireDate(), formatter);
-        LocalDate today = LocalDate.now();
-        long diff = ChronoUnit.DAYS.between(dbDate, today);
-        if (diff > 0) {
-        	throw new CUserAuthFailedException("Token expired");
-        }
-        
+		if (!StringUtil.isEmpty(params.getExpireDate())) {
+			DateTimeFormatter formatter = DateTimeFormatter.ofPattern("yyyy-MM-dd");
+			LocalDate dbDate;
+			try {
+				dbDate = LocalDate.parse(params.getExpireDate(), formatter);
+			} catch (Exception e) {
+				throw new CUserAuthFailedException(CoConstDef.ERR_TOKEN_INVALID, "Token expire date is invalid");
+			}
+			LocalDate today = LocalDate.now();
+			long diff = ChronoUnit.DAYS.between(dbDate, today);
+			if (diff > 0) {
+				throw new CUserAuthFailedException(CoConstDef.ERR_TOKEN_EXPIRED, "Token expired");
+			}
+		}
+
 		// Token 인증
 		if (checkToken(params, _token)) { // 추출된 USER 정보로 동일한 token이 생성이 되는지 확인.
             return getUserAndAuthorities(params);
         } else {
-            throw new CUserAuthFailedException(CoCodeManager.getCodeString(CoConstDef.CD_OPEN_API_MESSAGE, CoConstDef.CD_OPEN_API_SIGNIN_FAILED_MESSAGE));
+            throw new CUserAuthFailedException(CoConstDef.ERR_TOKEN_INVALID,
+					CoCodeManager.getCodeString(CoConstDef.CD_OPEN_API_MESSAGE, CoConstDef.CD_OPEN_API_SIGNIN_FAILED_MESSAGE));
         }
 	}
 
@@ -662,6 +678,11 @@ public class T2UserServiceImpl implements T2UserService {
 	}
 
 	@Override
+	public boolean existUserId(String userId) {
+		return userMapper.selectDuplicateId(userId) > 0;
+	}
+
+	@Override
 	public int updateUserNameDivision(T2Users userInfo) {
 		HashMap<String, Object> info = new HashMap<String, Object>();
 		info.put("sessUserInfo", userInfo);
@@ -669,6 +690,11 @@ public class T2UserServiceImpl implements T2UserService {
 		AbstractAuthenticationToken auth = (AbstractAuthenticationToken)sec.getAuthentication();
 		auth.setDetails(info);
 		return userMapper.updateUserNameDivision(userInfo);
+	}
+
+	@Override
+	public int updateUserDivisionByUserId(String userId, String division, String modifier) {
+		return userMapper.updateUserDivisionByUserId(userId, division, modifier);
 	}
 
 	private Hashtable<String, String> makeLdapProperty() {
@@ -807,6 +833,12 @@ public class T2UserServiceImpl implements T2UserService {
 		return false;
 	}
 
+	@Override
+	public boolean isApiAdmin(String _token) {
+		int adminCount = userMapper.selectApiAdminCount(_token);
+        return adminCount > 0;
+    }
+
 	@SuppressWarnings({ "unchecked", "rawtypes" })
 	@Override
 	public Map<String, Object> checkByADUser(String user_id, String user_pw, Map<String, Object> rtnMap) {
@@ -933,7 +965,26 @@ public class T2UserServiceImpl implements T2UserService {
 			isAuthenticated = true;
 			bean.setUserId(userId);
 			
-			if (!existUserIdOrEmail(userId)){
+			T2Users user = userMapper.getUser(bean);
+			if (user != null) {
+				if (CoConstDef.FLAG_NO.equals(avoidNull(user.getUseYn()))) {
+					T2Users userVO = new T2Users();
+					userVO.setUserId(userId);
+					userVO.setUseYn(CoConstDef.FLAG_YES);
+					userMapper.updateUsers(userVO);
+					
+					List<Map<String, Object>> changedUserList = new ArrayList<>();
+					Map<String, Object> changedUserInfo = new HashMap<>();
+					changedUserInfo.put("afterUserName", user.getUserName());
+					changedUserInfo.put("beforeUseYn", user.getUseYn());
+					changedUserInfo.put("afterUseYn", CoConstDef.FLAG_YES);
+					changedUserList.add(changedUserInfo);
+					
+					CoMail mailBean = new CoMail(CoConstDef.CD_MAIL_TYPE_CHANGED_USER_INFO);
+					mailBean.setParamList(changedUserList);
+					CoMailManager.getInstance().sendMail(mailBean);
+				}
+			} else {
 				T2Users vo = new T2Users();
 				vo.setUserId(userId);
 				vo.setCreatedDateCurrentTime();

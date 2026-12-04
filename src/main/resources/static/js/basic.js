@@ -2261,8 +2261,36 @@ function openNVD(cveId) {
     }
 }
 
-function openNVD2(_ossName, _url) {
-    if (_popupVuln == null || _popupVuln.closed) {
+function checkOssInfo(ossName, ossVersion, callback) {
+    $.ajax({
+        url: '/oss/checkOssInfo',
+        type: 'GET',
+        data: {
+            ossName: ossName,
+            ossVersion: ossVersion
+        },
+        success: function (isExists) {
+            callback(isExists);
+        },
+        error: function () {
+            alertify.alert('Failed to check open source registration.');
+        }
+    });
+}
+
+function openNVD2(_ossName, _url, _ossVersion, _msg) {
+    checkOssInfo(_ossName, _ossVersion, function(isExists) {
+        if (!isExists) {
+            alertify.alert(_msg, function(){});
+            return;
+        }
+        
+		openVulnerabilityPopup(_ossName, _url);
+    });
+}
+
+function openVulnerabilityPopup(_ossName, _url) {
+	if (_popupVuln == null || _popupVuln.closed) {
         _popupVuln = window.open(_url, "vulnViewPopup_" + _ossName, "width=900, height=600, toolbar=no, location=no, left=100, top=100, scrollbars=yes, resizeable=yes");
 
         if (!_popupVuln || _popupVuln.closed || typeof _popupVuln.closed == 'undefined') {
@@ -2273,6 +2301,16 @@ function openNVD2(_ossName, _url) {
         _popupVuln.close();
 
         _popupVuln = window.open(_url, "vulnViewPopup_" + _ossName, "width=900, height=600, toolbar=no, location=no, left=100, top=100, scrollbars=yes, resizeable=yes");
+    }
+}
+
+function openOSV(id) {
+	if (typeof id == "undefined" || id == undefined || id.trim() == "undefined") {
+        return false;
+    }
+
+    if (id != "") {
+        window.open("https://osv.dev/vulnerability/" + id.trim(), "_blank");
     }
 }
 
@@ -2737,7 +2775,8 @@ const CHART_COLORS = {
   green: 'rgb(75, 192, 192)',
   blue: 'rgb(54, 162, 235)',
   purple: 'rgb(153, 102, 255)',
-  grey: 'rgb(201, 203, 207)'
+  grey: 'rgb(201, 203, 207)',
+  darkGrey: 'rgb(108, 117, 125)'
 };
 
 function getBarChart(target, obj) {
@@ -2952,6 +2991,18 @@ $(document).ready(function () {
     };
 });
 
+function parseEditorContent(html) {
+    // Keep validation separate from the editor DOM and the original HTML.
+    var content = document.createElement('div');
+    content.innerHTML = html;
+    return content;
+}
+
+function hasEditorContent(html) {
+    var content = parseEditorContent(html);
+    return content.textContent.trim() !== "" || content.querySelector('img') !== null;
+}
+
 /**
  * 문자열이 빈 문자열인지 체크하여 결과값을 리턴한다.
  * @param str       : 체크할 문자열
@@ -3028,8 +3079,16 @@ function openHelpGuideLink(id) {
 		data: {"id":id},
 		async:false,
 		success : function(data){
-			if(data.processGuide) {
+			if (data.processGuide) {
+				var urlParams = new URLSearchParams(window.parent.location.search);
+				var currentLang = urlParams.get('lang');
+				
 				var url = data.processGuide.url;
+				if (currentLang && currentLang.toLowerCase().indexOf('kr') !== -1) {
+                    if (data.processGuide.koUrl) {
+                        url = data.processGuide.koUrl;
+                    }
+                }
 				window.open(url, '_blank');
 			}
 		}
@@ -3730,7 +3789,7 @@ function resetForm(el) {
 
 function updateSearchCondition(el){
     // multiple checkbox values to comma separate
-    var chkElArr = ["restrictions", "statuses", "status"];
+    var chkElArr = ["restrictions", "statuses", "status", "distributionType"];
     $.each(chkElArr, function(index, item){
         var selectedValues  = "";
         $('#' + el + ' select[name="'+item+'"]').find(':selected').each(function() {
@@ -4139,69 +4198,69 @@ function optimizeGridSizeAdjustmentPage() {
         } 
     }
     
-    // 2. Adjust the width of inner gird if it exists -> size of the inner grid is x 0.6 that of the tab-pane (verification.html)
-     let innerJqgirdSetElement = $(".tab-pane.active .card-body");
-     if (innerJqgirdSetElement.length > 0) {
-        let innerJqgirdSetWidth = innerJqgirdSetElement.width()*0.6;
+    // 2. Adjust the width of inner grid if it exists -> size of the inner grid is x 0.6 that of the tab-pane (verification.html)
+     let innerJqgridSetElement = $(".tab-pane.active .card-body");
+     if (innerJqgridSetElement.length > 0) {
+        let innerJqgridSetWidth = innerJqgridSetElement.width()*0.6;
 		
         let innerJqGridsIds = [];
-        innerJqgirdSetElement.find('table').each(function() {
+        innerJqgridSetElement.find('table').each(function() {
             innerJqGridsIds.push($(this).attr("id"));
         });
 
         if (innerJqGridsIds.length == 0) {
-            innerJqgirdSetElement.find('table').each(function() {
+            innerJqgridSetElement.find('table').each(function() {
                 innerJqGridsIds.push($(this).find('.ui-jqgrid').attr("id").match(/gbox_(.*)/)[1]);
             });
         }
 
         if (innerJqGridsIds.length > 0) {
             innerJqGridsIds.forEach(function(ids) {
-                $("#" + ids).jqGrid('setGridWidth', innerJqgirdSetWidth);
+                $("#" + ids).jqGrid('setGridWidth', innerJqgridSetWidth);
             });
         }
     }
     
-    innerJqgirdSetElement = $(".tab-pane.active .exception-grid-view");
-    if (innerJqgirdSetElement.length > 0) {
-        let innerJqgirdSetWidth = innerJqgirdSetElement.width()*0.7;
+    innerJqgridSetElement = $(".tab-pane.active .exception-grid-view");
+    if (innerJqgridSetElement.length > 0) {
+        let innerJqgridSetWidth = innerJqgridSetElement.width()*0.7;
 		
         let innerJqGridsIds = [];
-        innerJqgirdSetElement.find('table').each(function() {
+        innerJqgridSetElement.find('table').each(function() {
             innerJqGridsIds.push($(this).attr("id"));
         });
 
         if (innerJqGridsIds.length == 0) {
-            innerJqgirdSetElement.find('table').each(function() {
+            innerJqgridSetElement.find('table').each(function() {
                 innerJqGridsIds.push($(this).find('.ui-jqgrid').attr("id").match(/gbox_(.*)/)[1]);
             });
         }
 
         if (innerJqGridsIds.length > 0) {
             innerJqGridsIds.forEach(function(ids) {
-				if (typeof ids !== "undefined") $("#" + ids).jqGrid('setGridWidth', innerJqgirdSetWidth);
+				if (typeof ids !== "undefined") $("#" + ids).jqGrid('setGridWidth', innerJqgridSetWidth);
             });
         }
     }
     
-    innerJqgirdSetElement = $(".tab-pane.active .exception-grid-edit");
-    if (innerJqgirdSetElement.length > 0) {
-        let innerJqgirdSetWidth = innerJqgirdSetElement.width();
+    innerJqgridSetElement = $(".tab-pane.active .exception-grid-edit");
+    if (innerJqgridSetElement.length > 0) {
+        let innerJqgridSetWidth = innerJqgridSetElement.width();
 		
         let innerJqGridsIds = [];
-        innerJqgirdSetElement.find('table').each(function() {
+        innerJqgridSetElement.find('table').each(function() {
             innerJqGridsIds.push($(this).attr("id"));
         });
 
         if (innerJqGridsIds.length == 0) {
-            innerJqgirdSetElement.find('table').each(function() {
+            innerJqgridSetElement.find('table').each(function() {
                 innerJqGridsIds.push($(this).find('.ui-jqgrid').attr("id").match(/gbox_(.*)/)[1]);
             });
         }
 
         if (innerJqGridsIds.length > 0) {
             innerJqGridsIds.forEach(function(ids) {
-				if (typeof ids !== "undefined") $("#" + ids).jqGrid('setGridWidth', innerJqgirdSetWidth);
+				if (typeof ids !== "undefined") $("#" + ids).jqGrid('setGridWidth', innerJqgridSetWidth);
             });
         }
     }
@@ -4300,8 +4359,8 @@ function optimizeGridSizeAdjustmentMultiPage() {
    
     // 3. Adjust the width of small-sized grids like Search / Detail / loaded list when .topper-content exists.
     if (topperContent.length > 0) {
-        let innerJqgirdSetElement = $(".tab-pane.active .card-body");
-        let innerJqgirdSetWidth = innerJqgirdSetElement.width() - 22;
+        let innerJqgridSetElement = $(".tab-pane.active .card-body");
+        let innerJqgridSetWidth = innerJqgridSetElement.width() - 22;
         let activeNaviItemId = $(".nav-link.active").attr('aria-controls');
         let activeTabPaneElement = $("#" + activeNaviItemId);
 
@@ -4319,7 +4378,7 @@ function optimizeGridSizeAdjustmentMultiPage() {
 
         if (innerJqGridsIds.length > 0) {
             innerJqGridsIds.forEach(function(ids) {
-                $("#" + ids).jqGrid('setGridWidth', innerJqgirdSetWidth);
+                $("#" + ids).jqGrid('setGridWidth', innerJqgridSetWidth);
             });
         }
     }
@@ -4360,8 +4419,10 @@ function commonAlertifyDialog(target) {
 			},
 			hooks: {
 				onshow: function() {
-					this.elements.dialog.style.maxWidth = 'none';
-					this.elements.dialog.style.width = '700px';
+					bindResponsiveAlertifyDialog(this, 700);
+				},
+				onclose: function() {
+					unbindResponsiveAlertifyDialog(this);
 				}
 			}
 		};
@@ -4386,8 +4447,10 @@ function alertifyWithoutButtons(target) {
 			},
 			hooks: {
 				onshow: function() {
-					this.elements.dialog.style.maxWidth = 'none';
-					this.elements.dialog.style.width = '700px';
+					bindResponsiveAlertifyDialog(this, 700);
+				},
+				onclose: function() {
+					unbindResponsiveAlertifyDialog(this);
 				}
 			}
 		};
@@ -4396,30 +4459,6 @@ function alertifyWithoutButtons(target) {
 
 function basicAlertifyDialog(target) {
 	alertify.dialog(target, function() {
-		var settings;
-
-		return {
-			setup: function() {
-				var settings = alertify.confirm().settings;
-
-				for (var prop in settings) {
-					this.settings[prop] = settings[prop];
-				}
-				
-				var setup = alertify.confirm().setup();
-				
-				setup.focus.element = 0;
-				
-				return setup;
-			}
-		};
-	}, false, 'confirm');
-}
-
-function basicAlertifyDialog(target) {
-	alertify.dialog(target, function() {
-		var settings;
-
 		return {
 			setup: function() {
 				var settings = alertify.confirm().settings;
@@ -4440,8 +4479,6 @@ function basicAlertifyDialog(target) {
 
 function alertifyUploadDialog(target, width, id) {
 	alertify.dialog(target, function() {
-		var settings;
-
 		return {
 			setup: function() {
 				var settings = alertify.confirm().settings;
@@ -4463,8 +4500,10 @@ function alertifyUploadDialog(target, width, id) {
 			},
 			hooks: {
 				onshow: function() {
-					this.elements.dialog.style.maxWidth = 'none';
-					this.elements.dialog.style.width = width + 'px';
+					bindResponsiveAlertifyDialog(this, width);
+				},
+				onclose: function() {
+					unbindResponsiveAlertifyDialog(this);
 				}
 			}
 		};
@@ -4496,12 +4535,95 @@ function alertifyDeleteDialog(target, width, id) {
 			},
 			hooks: {
 				onshow: function() {
-					this.elements.dialog.style.maxWidth = 'none';
-					this.elements.dialog.style.width = width + 'px';
+					bindResponsiveAlertifyDialog(this, width);
+				},
+				onclose: function() {
+					unbindResponsiveAlertifyDialog(this);
 				}
 			}
 		};
 	}, false, 'confirm');
+}
+
+function getResponsiveAlertifyDialogWidth(width) {
+	var viewportWidth = window.innerWidth || document.documentElement.clientWidth || 0;
+	var requestedWidth = parseInt(width, 10);
+	var safeViewportWidth = Math.max(viewportWidth - 40, 320);
+
+	if (isNaN(requestedWidth)) {
+		return safeViewportWidth;
+	}
+
+	return Math.min(requestedWidth, safeViewportWidth);
+}
+
+function resizeResponsiveAlertifyDialog(dialogElement) {
+	var baseWidth = dialogElement.getAttribute('data-base-width');
+	if (baseWidth) {
+		var appliedWidth = getResponsiveAlertifyDialogWidth(baseWidth) + 'px';
+		dialogElement.style.maxWidth = 'none';
+		dialogElement.style.width = appliedWidth;
+		dialogElement.style.minWidth = appliedWidth;
+		dialogElement.style.setProperty('width', appliedWidth, 'important');
+	}
+}
+
+function resizeJqGridsInContainer(container) {
+	var $container = $(container);
+
+	$container.find(".ui-jqgrid-btable").each(function() {
+		var gridId = $(this).attr("id");
+		if (!gridId) {
+			return;
+		}
+
+		var $grid = $("#" + gridId);
+		var $gridSet = $grid.closest(".jqGridSet");
+		var targetWidth = 0;
+
+		if ($gridSet.length > 0 && $gridSet.is(":visible")) {
+			targetWidth = $gridSet.width();
+		}
+
+		if (!targetWidth) {
+			var $gridParent = $grid.closest(".ui-jqgrid");
+			if ($gridParent.length > 0) {
+				targetWidth = $gridParent.parent().width();
+			}
+		}
+
+		if (targetWidth && targetWidth > 0) {
+			$grid.jqGrid("setGridWidth", 0, true);
+			$grid.jqGrid("setGridWidth", targetWidth, true);
+		}
+	});
+}
+
+function initResponsiveAlertifyResizeHandler() {
+	if (window.__alertifyResponsiveResizeBound) {
+		return;
+	}
+
+	window.__alertifyResponsiveResizeBound = true;
+	$(window).on('resize.alertifyResponsive', function() {
+		window.requestAnimationFrame(function() {
+			$('.ajs-dialog[data-base-width]').each(function() {
+				resizeResponsiveAlertifyDialog(this);
+				resizeJqGridsInContainer(this);
+			});
+		});
+	});
+}
+
+function bindResponsiveAlertifyDialog(dialogInstance, width) {
+	initResponsiveAlertifyResizeHandler();
+	dialogInstance.elements.dialog.setAttribute('data-base-width', width);
+	resizeResponsiveAlertifyDialog(dialogInstance.elements.dialog);
+	resizeJqGridsInContainer(dialogInstance.elements.dialog);
+}
+
+function unbindResponsiveAlertifyDialog(dialogInstance) {
+	dialogInstance.elements.dialog.removeAttribute('data-base-width');
 }
 
 function displayProjectStage(displayInfo, pId, pNm, distributeTarget) {
@@ -4687,7 +4809,7 @@ function displayProjectStage(displayInfo, pId, pNm, distributeTarget) {
 	var cvssScoreMax = displayInfo.cvssScoreMax;
 	if (typeof displayInfo.vulnerabilityResolution !== "undefined") {
 		var vulnerabilityResolution = displayInfo.vulnerabilityResolution;
-		if ("Need to resolve" == vulnerabilityResolution) {
+		if ("DROP" != projectStatus && "Need to resolve" == vulnerabilityResolution) {
 			vulnerability += '<span type="button" class="badge badge-dark-gray size-sm width-9rem px-1 ml-2" onclick=\"fn.mvSecurity()\">' + vulnerabilityResolution + '('+cvssScoreMax+')</span>';
 		} else {
 			vulnerability += '<span type="button" class="badge badge-cerebral-gray size-sm width-9rem px-1 ml-2" onclick=\"fn.mvSecurity()\">' + vulnerabilityResolution + '('+cvssScoreMax+')</span>';

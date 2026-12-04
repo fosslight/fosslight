@@ -4,7 +4,270 @@
     "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 
 <mapper namespace="oss.fosslight.repository.OssMapper">
-
+	<sql id="ossColumns">
+        OC.OSS_COMMON_ID, 
+        OV.OSS_ID, 
+        OC.OSS_NAME, 
+        OV.OSS_VERSION, 
+        OV.LICENSE_DIV, 
+        OC.HOMEPAGE,
+        <choose>
+            <when test="@oss.fosslight.util.StringUtil@notEquals(searchFlag,'N')">
+            SUBSTRING_INDEX(OC.DOWNLOAD_LOCATION, ',', 1) AS DOWNLOAD_LOCATION,
+            </when>
+            <otherwise>
+            IFNULL((SELECT GROUP_CONCAT(D.DOWNLOAD_LOCATION ORDER BY D.OSS_DL_IDX ASC) 
+                    FROM OSS_DOWNLOADLOCATION D 
+                    WHERE D.OSS_COMMON_ID = OC.OSS_COMMON_ID), OC.DOWNLOAD_LOCATION) AS DOWNLOAD_LOCATION,
+            </otherwise>
+        </choose>
+        OC.SUMMARY_DESCRIPTION, 
+        OC.IMPORTANT_NOTES,
+        IFNULL((SELECT USER_NAME FROM T2_USERS WHERE OV.CREATOR = USER_ID), OV.CREATOR) AS CREATOR,
+        IFNULL((SELECT USER_NAME FROM T2_USERS WHERE OV.MODIFIER = USER_ID), OV.MODIFIER) AS MODIFIER,
+        OV.CVSS_SCORE, 
+        OV.CVE_ID, 
+        OV.CREATED_DATE, 
+        OV.MODIFIED_DATE, 
+        T3.LICENSE_NAME,
+        IFNULL(
+            (SELECT CD_DTL_EXP FROM T2_CODE_DTL WHERE CD_NO = '217' AND CD_DTL_NO = OV.OBLIGATION_TYPE), 
+            CASE WHEN OV.OBLIGATION_TYPE='10' THEN '<![CDATA[<i class=\"far fa-file-alt fa-lg mr-2\" title=\"Notice\"></i>]]>' 
+                 WHEN OV.OBLIGATION_TYPE='11' THEN '<![CDATA[<i class=\"far fa-file-alt fa-lg mr-2\" title=\"Notice\"></i><i class=\"far fa-file-code fa-lg mr-2\" title=\"Source Code\"></i>]]>' 
+                 ELSE '' END
+        ) AS OBLIGATION,
+        OV.OBLIGATION_TYPE,
+        CONCAT(
+            IF(T3.OBLIGATION_NOTIFICATION_YN='Y','Y','N'), 
+            IF(T3.OBLIGATION_DISCLOSING_SRC_YN='Y','Y','N'), 
+            IF(T3.OBLIGATION_NEEDS_CHECK_YN='Y','Y','N')
+        ) AS OBLIGATION_CHECKS,
+        SUB1.OSS_TYPE AS OSS_TYPE,
+        IFNULL((SELECT CD_DTL_NM FROM T2_CODE_DTL WHERE CD_NO= '201' AND CD_DTL_NO = OV.LICENSE_TYPE), T5.CD_DTL_NM ) AS LICENSE_TYPE,
+        (SELECT GROUP_CONCAT(OSS_NICKNAME SEPARATOR '|') FROM OSS_NICKNAME WHERE OSS_COMMON_ID = OC.OSS_COMMON_ID) AS OSS_NICKNAME,
+        OV.COPYRIGHT, 
+        OV.ATTRIBUTION, 
+        OC.DEACTIVATE_FLAG,
+        CASE WHEN IFNULL(OV.RESTRICTION, '') != '' AND IFNULL(T3.RESTRICTION, '') != '' THEN CONCAT(OV.RESTRICTION, T3.RESTRICTION)
+             WHEN IFNULL(OV.RESTRICTION, '') != '' AND IFNULL(T3.RESTRICTION, '') = '' THEN OV.RESTRICTION 
+             ELSE T3.RESTRICTION END AS RESTRICTION
+    </sql>
+    <sql id="ossCoreJoins">
+        <choose>
+            <when test="@oss.fosslight.util.StringUtil@isEmpty(cveId)">
+                LEFT JOIN OSS_VERSION OV ON OC.OSS_COMMON_ID = OV.OSS_COMMON_ID
+            </when>
+            <otherwise>
+                INNER JOIN OSS_VERSION OV ON OC.OSS_COMMON_ID = OV.OSS_COMMON_ID
+            </otherwise>
+        </choose>
+        INNER JOIN OSS_LICENSE_DECLARED T2 ON OV.OSS_ID = T2.OSS_ID
+        INNER JOIN LICENSE_MASTER T3 ON T2.LICENSE_ID = T3.LICENSE_ID AND T3.USE_YN = 'Y'
+        INNER JOIN (
+            SELECT OSS_ID, CONCAT(IF(MULTI_LICENSE_FLAG = 'N', '0', '1'), IF(DUAL_LICENSE_FLAG = 'N', '0', '1'), IF(VERSION_DIFF_FLAG = 'N', '0', '1') ) AS OSS_TYPE 
+            FROM OSS_MASTER_LICENSE_FLAG 
+        ) SUB1 ON OV.OSS_ID = SUB1.OSS_ID
+        LEFT OUTER JOIN T2_CODE_DTL     T5 ON T3.LICENSE_TYPE = T5.CD_DTL_NO AND T5.CD_NO = '201'
+        <if test="!@oss.fosslight.util.StringUtil@isEmpty(homepage)">
+        LEFT OUTER JOIN OSS_DOWNLOADLOCATION DOWN ON OC.OSS_COMMON_ID = DOWN.OSS_COMMON_ID
+        </if>
+    </sql>
+    <sql id="ossSearchFilters">
+        <if test="!@oss.fosslight.util.StringUtil@isEmpty(ossName)">
+            AND (
+                <choose>
+                    <when test="@oss.fosslight.util.StringUtil@equalsIgnoreCase(ossNameAllSearchFlag,'Y')">
+                        OC.OSS_NAME = #{ossName}
+                    </when>
+                    <otherwise>
+                        OC.OSS_NAME LIKE CONCAT('%',REGEXP_REPLACE(#{ossName}, '_', '\\\\_'),'%')
+                    </otherwise>
+                 </choose>
+               OR EXISTS (SELECT 1 
+                            FROM OSS_NICKNAME A1 
+                           WHERE A1.OSS_COMMON_ID = OC.OSS_COMMON_ID
+                            <choose>
+                                <when test="@oss.fosslight.util.StringUtil@equalsIgnoreCase(ossNameAllSearchFlag,'Y')">
+                                    AND A1.OSS_NICKNAME = #{ossName}
+                                </when>
+                                <otherwise>
+                                    AND A1.OSS_NICKNAME LIKE CONCAT('%',REGEXP_REPLACE(#{ossName}, '_', '\\\\_'),'%')
+                                </otherwise>
+                            </choose>
+                         )
+            )
+        </if>
+        <if test="!@oss.fosslight.util.StringUtil@isEmpty(licenseName)">
+            AND (
+                <choose>
+                    <when test="@oss.fosslight.util.StringUtil@equalsIgnoreCase(licenseNameAllSearchFlag,'Y')">
+                        UPPER(T3.LICENSE_NAME) = UPPER(#{licenseName})
+                    </when>
+                    <otherwise>
+                        UPPER(T3.LICENSE_NAME) LIKE UPPER(CONCAT('%',REGEXP_REPLACE(#{licenseName}, '_', '\\\\_'),'%'))
+                    </otherwise>
+                 </choose>
+                OR 
+                    T3.LICENSE_ID IN (
+                        SELECT LICENSE_ID
+                        FROM LICENSE_NICKNAME
+                        WHERE
+                        <choose>
+                            <when test="@oss.fosslight.util.StringUtil@equalsIgnoreCase(licenseNameAllSearchFlag,'Y')">
+                                UPPER(LICENSE_NICKNAME) = UPPER(#{licenseName})
+                            </when>
+                            <otherwise>
+                                UPPER(LICENSE_NICKNAME) LIKE UPPER(CONCAT('%',REGEXP_REPLACE(#{licenseName}, '_', '\\\\_'),'%'))
+                            </otherwise>
+                         </choose>
+                    )
+                OR
+                <choose>
+                    <when test="@oss.fosslight.util.StringUtil@equalsIgnoreCase(licenseNameAllSearchFlag,'Y')">
+                        UPPER(T3.SHORT_IDENTIFIER) = UPPER(#{licenseName})
+                    </when>
+                    <otherwise>
+                        UPPER(T3.SHORT_IDENTIFIER) LIKE UPPER(CONCAT('%',REGEXP_REPLACE(#{licenseName}, '_', '\\\\_'),'%'))
+                    </otherwise>
+                 </choose>
+                )
+        </if>
+        <if test="!@oss.fosslight.util.StringUtil@isEmpty(detectedLicenseName)">
+            AND T8.LICENSE_ID IN (
+                SELECT LICENSE_ID
+                FROM LICENSE_MASTER
+                WHERE USE_YN = 'Y'
+                AND (
+                <choose>
+                    <when test="@oss.fosslight.util.StringUtil@equalsIgnoreCase(detectedLicenseNameAllSearchFlag,'Y')">
+                        UPPER(LICENSE_NAME) = UPPER(#{detectedLicenseName}) OR UPPER(SHORT_IDENTIFIER) = UPPER(#{detectedLicenseName})
+                    </when>
+                    <otherwise>
+                        UPPER(LICENSE_NAME) LIKE UPPER(CONCAT('%',REGEXP_REPLACE(#{detectedLicenseName}, '_', '\\\\_'),'%'))
+                        OR UPPER(SHORT_IDENTIFIER) LIKE UPPER(CONCAT('%',REGEXP_REPLACE(#{detectedLicenseName}, '_', '\\\\_'),'%'))
+                    </otherwise>
+                </choose>
+                )
+            )
+        </if>
+        <if test="!@oss.fosslight.util.StringUtil@isEmpty(summaryDescription)">
+            AND REPLACE(REPLACE(REPLACE(IFNULL(OC.SUMMARY_DESCRIPTION, ''),'\r\n', ' '),'\n', ' '), ' ', '') LIKE CONCAT('%',REPLACE(REPLACE(REPLACE(#{summaryDescription},'\r\n', ' '),'\n', ' '), ' ', ''),'%')
+        </if>
+        <if test="!@oss.fosslight.util.StringUtil@isEmpty(importantNotes)">
+            AND REPLACE(REPLACE(REPLACE(IFNULL(OC.IMPORTANT_NOTES, ''),'\r\n', ' '),'\n', ' '), ' ', '') LIKE CONCAT('%',REPLACE(REPLACE(REPLACE(#{importantNotes},'\r\n', ' '),'\n', ' '), ' ', ''),'%')
+        </if>
+        <if test="!@oss.fosslight.util.StringUtil@isEmpty(homepage)">
+            AND
+            <choose>
+                <when test="@oss.fosslight.util.StringUtil@equalsIgnoreCase(homepageAllSearchFlag,'Y')">
+                    (
+                    SUBSTRING_INDEX(SUBSTRING_INDEX(OC.HOMEPAGE, '//', -1), 'www.', -1) = #{homepage} OR SUBSTRING_INDEX(SUBSTRING_INDEX(OC.HOMEPAGE, '//', -1), 'www.', -1) = CONCAT(#{homepage},"/")
+                    OR SUBSTRING_INDEX(SUBSTRING_INDEX(OC.DOWNLOAD_LOCATION, '//', -1), 'www.', -1) = #{homepage} OR SUBSTRING_INDEX(SUBSTRING_INDEX(OC.DOWNLOAD_LOCATION, '//', -1), 'www.', -1) = CONCAT(#{homepage},"/")
+                    OR SUBSTRING_INDEX(SUBSTRING_INDEX(DOWN.DOWNLOAD_LOCATION, '//', -1), 'www.', -1) = #{homepage} OR SUBSTRING_INDEX(SUBSTRING_INDEX(DOWN.DOWNLOAD_LOCATION, '//', -1), 'www.', -1) = CONCAT(#{homepage},"/")
+                    )
+                </when>
+                <otherwise>
+                    (
+                    OC.HOMEPAGE LIKE CONCAT('%',REGEXP_REPLACE(#{homepage}, '_', '\\\\_'),'%')
+                    OR OC.DOWNLOAD_LOCATION LIKE CONCAT('%',REGEXP_REPLACE(#{homepage}, '_', '\\\\_'),'%')
+                    OR DOWN.DOWNLOAD_LOCATION LIKE CONCAT('%',REGEXP_REPLACE(#{homepage}, '_', '\\\\_'),'%')
+                    )
+                </otherwise>
+            </choose>
+        </if>
+        <if test="!@oss.fosslight.util.StringUtil@isEmpty(copyrights)">
+            AND (
+            <foreach item="copyright" index="index" collection="copyrights" open=" (" separator="OR" close=")">
+                <if test="!@oss.fosslight.util.StringUtil@isEmpty(copyright)">
+                    REPLACE(REPLACE(REPLACE(IFNULL(T2.OSS_COPYRIGHT, ''),'\r\n', ' '),'\n', ' '), ' ', '') LIKE CONCAT('%',REPLACE(REPLACE(REPLACE(#{copyright},'\r\n', ' '),'\n', ' '), ' ', ''),'%')
+                </if>
+            </foreach>
+            OR
+            <foreach item="copyright" index="index" collection="copyrights" open=" (" separator="OR" close=")">
+                <if test="!@oss.fosslight.util.StringUtil@isEmpty(copyright)">
+                    REPLACE(REPLACE(REPLACE(IFNULL(OV.COPYRIGHT, ''),'\r\n', ' '),'\n', ' '), ' ', '') LIKE CONCAT('%',REPLACE(REPLACE(REPLACE(#{copyright},'\r\n', ' '),'\n', ' '), ' ', ''),'%')
+                </if>
+            </foreach>
+            )
+        </if>
+        <if test="!@oss.fosslight.util.StringUtil@isEmpty(includeCpe)">
+            AND
+            <choose>
+                <when test="@oss.fosslight.util.StringUtil@equalsIgnoreCase(includeCpeAllSearchFlag,'Y')">
+                    UPPER(T6.CPE23URI) = UPPER(#{includeCpe})
+                </when>
+                <otherwise>
+                    UPPER(T6.CPE23URI) LIKE CONCAT('%', UPPER(#{includeCpe}), '%')
+                </otherwise>
+            </choose>
+        </if>
+        <if test="!@oss.fosslight.util.StringUtil@isEmpty(excludeCpe)">
+            AND
+            <choose>
+                <when test="@oss.fosslight.util.StringUtil@equalsIgnoreCase(excludeCpeAllSearchFlag,'Y')">
+                    UPPER(T7.CPE23URI) = UPPER(#{excludeCpe})    
+                </when>
+                <otherwise>
+                    UPPER(T7.CPE23URI) LIKE CONCAT('%', UPPER(#{excludeCpe}), '%')
+                </otherwise>
+            </choose>
+        </if>
+        <if test="!@oss.fosslight.util.StringUtil@isEmpty(creator)">
+            AND OV.CREATOR LIKE CONCAT('%',#{creator},'%')
+        </if>
+        <if test="!@oss.fosslight.util.StringUtil@isEmpty(modifier)">
+            AND OV.MODIFIER LIKE CONCAT('%',#{modifier},'%')
+        </if>
+        <if test="!@oss.fosslight.util.StringUtil@isEmpty(cStartDate)">
+            AND DATE_FORMAT(OV.CREATED_DATE,'%Y%m%d') <![CDATA[>=]]> #{cStartDate} 
+        </if>
+        <if test="!@oss.fosslight.util.StringUtil@isEmpty(cEndDate)">
+            AND DATE_FORMAT(OV.CREATED_DATE,'%Y%m%d') <![CDATA[<=]]> #{cEndDate}
+        </if>
+        <if test="!@oss.fosslight.util.StringUtil@isEmpty(mStartDate)">
+            AND DATE_FORMAT(OV.MODIFIED_DATE,'%Y%m%d') <![CDATA[>=]]> #{mStartDate} 
+        </if>
+        <if test="!@oss.fosslight.util.StringUtil@isEmpty(mEndDate)">
+            AND DATE_FORMAT(OV.MODIFIED_DATE,'%Y%m%d') <![CDATA[<=]]> #{mEndDate}
+        </if>
+        <if test="@oss.fosslight.util.StringUtil@equalsIgnoreCase(deactivateFlag,'Y')">
+            AND OC.DEACTIVATE_FLAG = #{deactivateFlag}
+        </if>
+        <if test="!@oss.fosslight.util.StringUtil@isEmpty(licenseType)">
+            AND OV.LICENSE_TYPE = #{licenseType}
+        </if>
+        <if test="!@oss.fosslight.util.StringUtil@isEmpty(ossTypeSearch)">
+            AND
+            (
+                FALSE
+            <if test="@oss.fosslight.util.StringUtil@contains(ossTypeSearch, 'N')">
+                OR SUB1.OSS_TYPE LIKE '000'
+            </if>
+            <if test="@oss.fosslight.util.StringUtil@contains(ossTypeSearch, 'M')">
+                OR SUB1.OSS_TYPE LIKE '1__'
+            </if>
+            <if test="@oss.fosslight.util.StringUtil@contains(ossTypeSearch, 'D')">
+                OR SUB1.OSS_TYPE LIKE '_1_'
+            </if>
+            <if test="@oss.fosslight.util.StringUtil@contains(ossTypeSearch, 'V')">
+                OR SUB1.OSS_TYPE LIKE '__1'
+            </if>
+            )
+        </if>
+        <if test="!@oss.fosslight.util.StringUtil@isEmpty(comment)">
+            AND OV.OSS_ID IN (
+                SELECT REFERENCE_ID
+                FROM COMMENTS_HISTORY
+                WHERE (REFERENCE_DIV = '40' OR REFERENCE_DIV = '42')
+                AND CONTENTS LIKE CONCAT('%', #{comment}, '%')
+            )
+        </if>
+        <if test="!@oss.fosslight.util.StringUtil@isEmpty(cvssScore)">
+            <![CDATA[
+            AND CAST(OV.CVSS_SCORE AS FLOAT ) >= CAST(#{cvssScore} AS FLOAT )
+            ]]>
+        </if>
+    </sql>
 	<sql id="limitPage">
 		LIMIT #{startIndex}, #{pageListSize}
 	</sql>
@@ -295,293 +558,6 @@
 			OSS_COMMON_ID <![CDATA[<>]]> #{ossCommonId}
 	</select>
 	
-	<select id="selectOssMasterTotalCount" parameterType="oss.fosslight.domain.OssMaster" resultType="int">
-	SELECT COUNT(1) FROM (
-		SELECT 
-			T1.OSS_ID
-			, T1.OSS_NAME
-			, T1.OSS_VERSION
-			, T1.LICENSE_DIV
-			, T1.HOMEPAGE
-			, T1.DOWNLOAD_LOCATION
-			, T1.SUMMARY_DESCRIPTION
-			, T1.ATTRIBUTION
-			, T1.CREATOR
-			, T1.MODIFIER
-            , T1.CVSS_SCORE      
-            , T1.CVE_ID      
-			, T1.CREATED_DATE
-			, T1.MODIFIED_DATE
-			, T3.LICENSE_NAME
-            , IFNULL(
-            	(SELECT CD_DTL_EXP FROM T2_CODE_DTL WHERE CD_NO = '217' AND CD_DTL_NO = T1.OBLIGATION_TYPE) 
-            	, CONCAT(
-            		IF(		T3.OBLIGATION_NOTIFICATION_YN='Y'	,'<![CDATA[<i class=\"far fa-file-alt fa-1-3x mr-1\" title=\"Notice\"></i>]]>',	'')
-            		, IF(	T3.OBLIGATION_DISCLOSING_SRC_YN='Y'	,'<![CDATA[<i class=\"far fa-file-code fa-1-3x mr-1\" title=\"Source Code\"></i>]]>',	'')
-         	   ) 
-            ) AS OBLIGATION
-			, T1.OBLIGATION_TYPE
-            , CONCAT(
-            	IF(		T3.OBLIGATION_NOTIFICATION_YN='Y'	,'Y',	'N')
-            	, IF(	T3.OBLIGATION_DISCLOSING_SRC_YN='Y'	,'Y',	'N')
-            	, IF(	T3.OBLIGATION_NEEDS_CHECK_YN='Y'	,'Y',	'N')
-            ) AS OBLIGATION_CHECKS
-            , SUB1.OSS_TYPE AS OSS_TYPE
-			, IFNULL((SELECT CD_DTL_NM FROM T2_CODE_DTL WHERE CD_NO= '201' AND CD_DTL_NO = T1.LICENSE_TYPE), T5.CD_DTL_NM ) AS LICENSE_TYPE
-			, T1.DEACTIVATE_FLAG
-			, CASE WHEN IFNULL(T1.RESTRICTION, '') != '' AND IFNULL(T3.RESTRICTION, '') != ''
-				THEN CONCAT(T1.RESTRICTION, T3.RESTRICTION)
-				WHEN IFNULL(T1.RESTRICTION, '') != '' AND IFNULL(T3.RESTRICTION, '') = ''
-				THEN T1.RESTRICTION
-				ELSE T3.RESTRICTION
-				END RESTRICTION
-		FROM (
-			SELECT
-    			OV.OSS_ID,
-    			OC.OSS_COMMON_ID,
-    			OC.OSS_NAME,
-    			OV.OSS_VERSION,
-    			OC.HOMEPAGE,
-				OC.DOWNLOAD_LOCATION,
-    			OC.SUMMARY_DESCRIPTION,
-    			OV.LICENSE_DIV,
-    			OV.USE_YN,
-    			OV.VULN_CPE_NM,
-    			OV.CVSS_SCORE,
-    			OV.CVE_ID,
-    			OV.VULN_YN,
-    			OV.VULN_RECHECK,
-    			OV.VULN_DATE,
-    			OV.LICENSE_TYPE,
-    			OV.OBLIGATION_TYPE,
-    			OV.COPYRIGHT,
-    			OV.ATTRIBUTION,
-				OC.DEACTIVATE_FLAG,
-				OV.CREATOR,
-				OV.CREATED_DATE,
-				OV.MODIFIER,
-				OV.MODIFIED_DATE,
-				OV.RESTRICTION,
-				OV.IN_CPE_MATCH_FLAG
-  			FROM OSS_COMMON OC
-  			LEFT JOIN OSS_VERSION OV
-  			ON OC.OSS_COMMON_ID = OV.OSS_COMMON_ID
-		) T1
-		INNER JOIN OSS_LICENSE_DECLARED T2 ON T1.OSS_ID = T2.OSS_ID
-		INNER JOIN LICENSE_MASTER 		T3 ON T2.LICENSE_ID = T3.LICENSE_ID AND T3.USE_YN = 'Y'
-		INNER JOIN (SELECT OSS_ID, CONCAT(IF(MULTI_LICENSE_FLAG = 'N', '0', '1'), IF(DUAL_LICENSE_FLAG = 'N', '0', '1'), IF(VERSION_DIFF_FLAG = 'N', '0', '1') ) AS OSS_TYPE FROM OSS_MASTER_LICENSE_FLAG ) SUB1 ON T1.OSS_ID = SUB1.OSS_ID
-		LEFT OUTER JOIN T2_CODE_DTL 	T5 ON T3.LICENSE_TYPE	= T5.CD_DTL_NO AND T5.CD_NO = '201'			/*Code Table*/
-		LEFT OUTER JOIN OSS_INCLUDE_CPE T6 ON T1.OSS_COMMON_ID = T6.OSS_COMMON_ID
-		LEFT OUTER JOIN OSS_EXCLUDE_CPE T7 ON T1.OSS_COMMON_ID = T7.OSS_COMMON_ID
-		LEFT OUTER JOIN OSS_LICENSE_DETECTED T8 ON T1.OSS_ID = T8.OSS_ID
-		<if test="!@oss.fosslight.util.StringUtil@isEmpty(homepage)">
-		LEFT OUTER JOIN OSS_DOWNLOADLOCATION DOWN ON T1.OSS_COMMON_ID = DOWN.OSS_COMMON_ID
-		</if>
-		WHERE T1.USE_YN = 'Y'
-		/*검색 쿼리 시작*/
-		<if test="!@oss.fosslight.util.StringUtil@isEmpty(ossName)">
-		AND (
-			<choose>
-				<when test="@oss.fosslight.util.StringUtil@equalsIgnoreCase(ossNameAllSearchFlag,'Y')">
-					T1.OSS_NAME = #{ossName}
-				</when>
-				<otherwise>
-					T1.OSS_NAME LIKE CONCAT('%',REGEXP_REPLACE(#{ossName}, '_', '\\\\_'),'%')
-				</otherwise>
-			 </choose>
-		   OR EXISTS (SELECT * 
-		   				FROM OSS_NICKNAME A1 
-		   			   WHERE A1.OSS_COMMON_ID = T1.OSS_COMMON_ID 
-		   			   <choose>
-			   			   <when test="@oss.fosslight.util.StringUtil@equalsIgnoreCase(ossNameAllSearchFlag,'Y')">
-			   			   	AND A1.OSS_NICKNAME = #{ossName}
-			   			   </when>
-			   			   <otherwise>
-			   			   	AND A1.OSS_NICKNAME LIKE CONCAT('%',REGEXP_REPLACE(#{ossName}, '_', '\\\\_'),'%')
-			   			   </otherwise>
-		   			   </choose>
-		   			 )
-		)
-		</if>
-		<if test="!@oss.fosslight.util.StringUtil@isEmpty(licenseName)">
-			AND (
-				<choose>
-					<when test="@oss.fosslight.util.StringUtil@equalsIgnoreCase(licenseNameAllSearchFlag,'Y')">
-						UPPER(T3.LICENSE_NAME) = UPPER(#{licenseName})
-					</when>
-					<otherwise>
-						UPPER(T3.LICENSE_NAME) LIKE UPPER(CONCAT('%',REGEXP_REPLACE(#{licenseName}, '_', '\\\\_'),'%'))
-					</otherwise>
-				 </choose>
-				OR 
-					T3.LICENSE_ID IN (
-						SELECT LICENSE_ID
-						FROM LICENSE_NICKNAME
-                        WHERE
-                        <choose>
-							<when test="@oss.fosslight.util.StringUtil@equalsIgnoreCase(licenseNameAllSearchFlag,'Y')">
-								UPPER(LICENSE_NICKNAME) = UPPER(#{licenseName})
-							</when>
-							<otherwise>
-								UPPER(LICENSE_NICKNAME) LIKE UPPER(CONCAT('%',REGEXP_REPLACE(#{licenseName}, '_', '\\\\_'),'%'))
-							</otherwise>
-						 </choose>
-					)
-				OR 
-					<choose>
-						<when test="@oss.fosslight.util.StringUtil@equalsIgnoreCase(licenseNameAllSearchFlag,'Y')">
-							UPPER(T3.SHORT_IDENTIFIER) = UPPER(#{licenseName})
-						</when>
-						<otherwise>
-							UPPER(T3.SHORT_IDENTIFIER) LIKE UPPER(CONCAT('%',REGEXP_REPLACE(#{licenseName}, '_', '\\\\_'),'%'))
-						</otherwise>
-					 </choose>
-				)
-		</if>
-		<if test="!@oss.fosslight.util.StringUtil@isEmpty(detectedLicenseName)">
-			AND T8.LICENSE_ID IN (
-				SELECT LICENSE_ID
-				FROM LICENSE_MASTER
-				WHERE USE_YN = 'Y'
-                AND (
-                <choose>
-					<when test="@oss.fosslight.util.StringUtil@equalsIgnoreCase(detectedLicenseNameAllSearchFlag,'Y')">
-						UPPER(LICENSE_NAME) = UPPER(#{detectedLicenseName}) OR UPPER(SHORT_IDENTIFIER) = UPPER(#{detectedLicenseName})
-					</when>
-					<otherwise>
-						UPPER(LICENSE_NAME) LIKE UPPER(CONCAT('%',REGEXP_REPLACE(#{detectedLicenseName}, '_', '\\\\_'),'%'))
-						OR UPPER(SHORT_IDENTIFIER) LIKE UPPER(CONCAT('%',REGEXP_REPLACE(#{detectedLicenseName}, '_', '\\\\_'),'%'))
-					</otherwise>
-				</choose>
-				)
-			)
-		</if>
-		<if test="!@oss.fosslight.util.StringUtil@isEmpty(summaryDescription)">
-			AND REPLACE(REPLACE(REPLACE(IFNULL(T1.SUMMARY_DESCRIPTION, ''),'\r\n', ' '),'\n', ' '), ' ', '') LIKE CONCAT('%',REPLACE(REPLACE(REPLACE(#{summaryDescription},'\r\n', ' '),'\n', ' '), ' ', ''),'%')
-		</if>
-		<if test="!@oss.fosslight.util.StringUtil@isEmpty(homepage)">
-		AND
-			<choose>
-				<when test="@oss.fosslight.util.StringUtil@equalsIgnoreCase(homepageAllSearchFlag,'Y')">
-					(
-					SUBSTRING_INDEX(SUBSTRING_INDEX(T1.HOMEPAGE, '//', -1), 'www.', -1) = #{homepage} OR SUBSTRING_INDEX(SUBSTRING_INDEX(T1.HOMEPAGE, '//', -1), 'www.', -1) = CONCAT(#{homepage},"/")
-					OR SUBSTRING_INDEX(SUBSTRING_INDEX(T1.DOWNLOAD_LOCATION, '//', -1), 'www.', -1) = #{homepage} OR SUBSTRING_INDEX(SUBSTRING_INDEX(T1.DOWNLOAD_LOCATION, '//', -1), 'www.', -1) = CONCAT(#{homepage},"/")
-					OR SUBSTRING_INDEX(SUBSTRING_INDEX(DOWN.DOWNLOAD_LOCATION, '//', -1), 'www.', -1) = #{homepage} OR SUBSTRING_INDEX(SUBSTRING_INDEX(DOWN.DOWNLOAD_LOCATION, '//', -1), 'www.', -1) = CONCAT(#{homepage},"/")
-					)
-				</when>
-				<otherwise>
-					(
-					T1.HOMEPAGE LIKE CONCAT('%',REGEXP_REPLACE(#{homepage}, '_', '\\\\_'),'%')
-					OR T1.DOWNLOAD_LOCATION LIKE CONCAT('%',REGEXP_REPLACE(#{homepage}, '_', '\\\\_'),'%')
-					OR DOWN.DOWNLOAD_LOCATION LIKE CONCAT('%',REGEXP_REPLACE(#{homepage}, '_', '\\\\_'),'%')
-					)
-				</otherwise>
-			</choose>
-		</if>
-		<if test="!@oss.fosslight.util.StringUtil@isEmpty(includeCpe)">
-			AND
-			<choose>
-				<when test="@oss.fosslight.util.StringUtil@equalsIgnoreCase(includeCpeAllSearchFlag,'Y')">
-					UPPER(T6.CPE23URI) = UPPER(#{includeCpe})
-				</when>
-				<otherwise>
-					UPPER(T6.CPE23URI) LIKE CONCAT('%', UPPER(#{includeCpe}), '%')
-				</otherwise>
-			</choose>
-		</if>
-		<if test="!@oss.fosslight.util.StringUtil@isEmpty(excludeCpe)">
-			AND
-			<choose>
-				<when test="@oss.fosslight.util.StringUtil@equalsIgnoreCase(excludeCpeAllSearchFlag,'Y')">
-					UPPER(T7.CPE23URI) = UPPER(#{excludeCpe})
-				</when>
-				<otherwise>
-					UPPER(T7.CPE23URI) LIKE CONCAT('%', UPPER(#{excludeCpe}), '%')
-				</otherwise>
-			</choose>
-		</if>
-		<if test="!@oss.fosslight.util.StringUtil@isEmpty(copyrights)">
-			AND (
-			<foreach item="copyright" index="index" collection="copyrights" open=" (" separator="OR" close=")">
-				<if test="!@oss.fosslight.util.StringUtil@isEmpty(copyright)">
-					REPLACE(REPLACE(REPLACE(IFNULL(T2.OSS_COPYRIGHT, ''),'\r\n', ' '),'\n', ' '), ' ', '') LIKE CONCAT('%',REPLACE(REPLACE(REPLACE(#{copyright},'\r\n', ' '),'\n', ' '), ' ', ''),'%')
-				</if>
-			</foreach>
-			OR
-			<foreach item="copyright" index="index" collection="copyrights" open=" (" separator="OR" close=")">
-				<if test="!@oss.fosslight.util.StringUtil@isEmpty(copyright)">
-					REPLACE(REPLACE(REPLACE(IFNULL(T1.COPYRIGHT, ''),'\r\n', ' '),'\n', ' '), ' ','') LIKE CONCAT('%',REPLACE(REPLACE(REPLACE(#{copyright},'\r\n', ' '),'\n', ' '), ' ', ''),'%')
-				</if>
-			</foreach>
-			)
-		</if>
-		<if test="!@oss.fosslight.util.StringUtil@isEmpty(creator)">
-			AND T1.CREATOR LIKE CONCAT('%',#{creator},'%')
-		</if>
-		<if test="!@oss.fosslight.util.StringUtil@isEmpty(modifier)">
-			AND T1.MODIFIER LIKE CONCAT('%',#{modifier},'%')
-		</if>
-		<if test="!@oss.fosslight.util.StringUtil@isEmpty(cStartDate)">
-			AND DATE_FORMAT(T1.CREATED_DATE,'%Y%m%d') <![CDATA[>=]]> #{cStartDate} 
-		</if>
-		<if test="!@oss.fosslight.util.StringUtil@isEmpty(cEndDate)">
-			AND DATE_FORMAT(T1.CREATED_DATE,'%Y%m%d') <![CDATA[<=]]> #{cEndDate}
-		</if>
-		<if test="!@oss.fosslight.util.StringUtil@isEmpty(mStartDate)">
-			AND DATE_FORMAT(T1.MODIFIED_DATE,'%Y%m%d') <![CDATA[>=]]> #{mStartDate} 
-		</if>
-		<if test="!@oss.fosslight.util.StringUtil@isEmpty(mEndDate)">
-			AND DATE_FORMAT(T1.MODIFIED_DATE,'%Y%m%d') <![CDATA[<=]]> #{mEndDate}
-		</if>
-		<if test="@oss.fosslight.util.StringUtil@equalsIgnoreCase(deactivateFlag,'Y')">
-			AND T1.DEACTIVATE_FLAG = #{deactivateFlag}
-		</if>
-		<if test="!@oss.fosslight.util.StringUtil@isEmpty(licenseType)">
-			AND T1.LICENSE_TYPE = #{licenseType}
-		</if>
-		<if test="!@oss.fosslight.util.StringUtil@isEmpty(ossTypeSearch)">
-			AND
-			(
-				FALSE
-			<if test="@oss.fosslight.util.StringUtil@contains(ossTypeSearch, 'N')">
-				OR OSS_TYPE LIKE '000'
-			</if>
-			<if test="@oss.fosslight.util.StringUtil@contains(ossTypeSearch, 'M')">
-				OR OSS_TYPE LIKE '1__'
-			</if>
-			<if test="@oss.fosslight.util.StringUtil@contains(ossTypeSearch, 'D')">
-				OR OSS_TYPE LIKE '_1_'
-			</if>
-			<if test="@oss.fosslight.util.StringUtil@contains(ossTypeSearch, 'V')">
-				OR OSS_TYPE LIKE '__1'
-			</if>
-			)
-		</if>
-		<if test="!@oss.fosslight.util.StringUtil@isEmpty(cveId)">
-			AND T1.CVE_ID LIKE CONCAT('%',#{cveId},'%')
-		</if>
-		<if test="!@oss.fosslight.util.StringUtil@isEmpty(comment)">
-			AND T1.OSS_ID IN (
-				SELECT REFERENCE_ID
-				FROM COMMENTS_HISTORY
-				WHERE (REFERENCE_DIV = '40' OR REFERENCE_DIV = '42')
-				AND CONTENTS LIKE CONCAT('%', #{comment}, '%')
-			)
-		</if>
-		<if test="!@oss.fosslight.util.StringUtil@isEmpty(cvssScore)">
-			<![CDATA[
-			AND	CAST(T1.CVSS_SCORE AS FLOAT ) >= CAST(#{cvssScore} AS FLOAT )
-			]]>
-		</if>
-		GROUP BY T1.OSS_NAME
-		) RESULT
-		<if test="!@oss.fosslight.util.StringUtil@isEmpty(arrRestriction)">
-			WHERE
-			<foreach collection="arrRestriction" item="item" open="(" close=")" separator="OR">
-				FIND_IN_SET(#{item}, RESULT.RESTRICTION)
-			</foreach>
-		</if>
-   	</select>
 	<select id="selectOssPopupTotalCount" parameterType="oss.fosslight.domain.OssMaster" resultType="int">
 		SELECT 
 			COUNT(*)
@@ -689,6 +665,190 @@
 		<include refid="limitPage"/>
 	</select>
 	
+	<select id="selectOssMasterTotalCount" parameterType="oss.fosslight.domain.OssMaster" resultType="int">
+		SELECT COUNT(1)
+		FROM (
+			SELECT TBL.OSS_COMMON_ID 
+				, TBL.OSS_ID
+				, TBL.OSS_NAME
+				, TBL.OSS_VERSION
+				, TBL.LICENSE_DIV
+				, TBL.HOMEPAGE
+				, TBL.DOWNLOAD_LOCATION
+				, TBL.SUMMARY_DESCRIPTION
+				, TBL.CREATOR
+				, TBL.MODIFIER
+	            , TBL.CVSS_SCORE      
+	            , TBL.CVE_ID      
+				, TBL.CREATED_DATE
+				, TBL.MODIFIED_DATE
+				, TBL.LICENSE_NAME
+				, TBL.OBLIGATION
+				, TBL.OBLIGATION_TYPE
+				, TBL.OBLIGATION_CHECKS
+				, TBL.OSS_TYPE
+				, TBL.LICENSE_TYPE
+				, TBL.OSS_NICKNAME
+				, TBL.COPYRIGHT
+				, TBL.ATTRIBUTION
+				, TBL.DEACTIVATE_FLAG
+				<if test="@oss.fosslight.util.StringUtil@equals(versionCheck,'N')">
+				, TBL.RESTRICTION
+				</if>
+				<if test="@oss.fosslight.util.StringUtil@notEquals(versionCheck,'N')">
+				, GROUP_CONCAT(TBL.RESTRICTION) AS RESTRICTION
+				</if>
+			FROM (
+	            <choose>
+	                <when test="!@oss.fosslight.util.StringUtil@isEmpty(cveId)">
+	                    SELECT <include refid="ossColumns"/>
+	                    FROM (
+	                        SELECT DISTINCT PRODUCT FROM NVD_DATA_V3 WHERE CVE_ID = #{cveId}
+	                        UNION
+	                        SELECT DISTINCT REPLACE(PRODUCT, '_', ' ') FROM NVD_DATA_V3 WHERE CVE_ID = #{cveId}
+	                    ) NVD
+	                    INNER JOIN OSS_COMMON OC ON OC.OSS_NAME = NVD.PRODUCT
+	                    <include refid="ossCoreJoins"/>
+	                    LEFT OUTER JOIN OSS_INCLUDE_CPE T6 ON OC.OSS_COMMON_ID = T6.OSS_COMMON_ID
+	                    LEFT OUTER JOIN OSS_EXCLUDE_CPE T7 ON OC.OSS_COMMON_ID = T7.OSS_COMMON_ID
+	                    LEFT OUTER JOIN OSS_LICENSE_DETECTED T8 ON OV.OSS_ID = T8.OSS_ID
+	                    WHERE OV.USE_YN = 'Y'
+	                    <include refid="ossSearchFilters"/>
+	                    
+	                    UNION
+	                    
+	                    SELECT <include refid="ossColumns"/>
+	                    FROM (
+	                        SELECT DISTINCT REPLACE(PRODUCT, '_', ' ') AS CLEAN_PRODUCT FROM NVD_DATA_V3 WHERE CVE_ID = #{cveId}
+	                    ) NVD
+	                    INNER JOIN OSS_NICKNAME ON OSS_NICKNAME.OSS_NICKNAME = NVD.CLEAN_PRODUCT
+	                    INNER JOIN OSS_COMMON OC ON OC.OSS_COMMON_ID = OSS_NICKNAME.OSS_COMMON_ID
+	                    <include refid="ossCoreJoins"/>
+	                    LEFT OUTER JOIN OSS_INCLUDE_CPE T6 ON OC.OSS_COMMON_ID = T6.OSS_COMMON_ID
+	                    LEFT OUTER JOIN OSS_EXCLUDE_CPE T7 ON OC.OSS_COMMON_ID = T7.OSS_COMMON_ID
+	                    LEFT OUTER JOIN OSS_LICENSE_DETECTED T8 ON OV.OSS_ID = T8.OSS_ID
+	                    WHERE OV.USE_YN = 'Y'
+	                    <include refid="ossSearchFilters"/>
+	                    
+	                    UNION
+	                    
+	                    SELECT <include refid="ossColumns"/>
+	                    FROM (
+	                        SELECT DISTINCT VENDORPRODUCT FROM NVD_DATA_V3 WHERE CVE_ID = #{cveId}
+	                    ) NVD
+	                    INNER JOIN (
+	                        SELECT OSS_COMMON_ID,
+	                               CASE WHEN CPE23URI LIKE 'cpe:2.3:%' THEN 
+	                                         CONCAT(SUBSTRING_INDEX(SUBSTRING_INDEX(CPE23URI, ':', 4), ':', -1), '-', SUBSTRING_INDEX(SUBSTRING_INDEX(CPE23URI, ':', 5), ':', -1))
+	                                    ELSE REPLACE(CPE23URI, ':', '-') END AS PARSED_VENDORPRODUCT
+	                        FROM OSS_INCLUDE_CPE WHERE CPE23URI IS NOT NULL
+	                    ) T6 ON T6.PARSED_VENDORPRODUCT = NVD.VENDORPRODUCT
+	                    INNER JOIN OSS_COMMON OC ON OC.OSS_COMMON_ID = T6.OSS_COMMON_ID
+	                    <include refid="ossCoreJoins"/>
+	                    LEFT OUTER JOIN OSS_EXCLUDE_CPE T7 ON OC.OSS_COMMON_ID = T7.OSS_COMMON_ID
+	                    LEFT OUTER JOIN OSS_LICENSE_DETECTED T8 ON OV.OSS_ID = T8.OSS_ID
+	                    WHERE OV.USE_YN = 'Y'
+	                    <include refid="ossSearchFilters"/>
+	                    
+	                    UNION
+	                    	                    
+	                    SELECT <include refid="ossColumns"/>
+	                    FROM OSS_COMMON OC
+	                    <include refid="ossCoreJoins"/>
+	                    LEFT JOIN OSS_NICKNAME NICK ON OC.OSS_COMMON_ID = NICK.OSS_COMMON_ID
+		              	LEFT OUTER JOIN OSS_INCLUDE_CPE T6 ON OC.OSS_COMMON_ID = T6.OSS_COMMON_ID
+	                    LEFT OUTER JOIN OSS_EXCLUDE_CPE T7 ON OC.OSS_COMMON_ID = T7.OSS_COMMON_ID
+	                    LEFT OUTER JOIN OSS_LICENSE_DETECTED T8 ON OV.OSS_ID = T8.OSS_ID
+	                    WHERE OV.USE_YN = 'Y'
+	                    AND EXISTS (
+	                    	SELECT 1
+							FROM OSV_SEARCH_MASTER M
+							WHERE M.ID = #{cveId}
+							AND
+							(
+								(
+							        M.SEARCH_NAME_P1 IN (OC.OSS_NAME, NICK.OSS_NICKNAME)
+							        OR M.SEARCH_NAME_P3 IN (OC.OSS_NAME, NICK.OSS_NICKNAME)
+							    )
+								OR EXISTS (
+							     	SELECT 1
+							        FROM OSS_DOWNLOADLOCATION DL
+							        WHERE DL.OSS_COMMON_ID = OC.OSS_COMMON_ID
+							        AND DL.PURL IS NOT NULL
+							        AND DL.PURL <![CDATA[<>]]> ''
+							        AND M.SEARCH_NAME_P2 = DL.PURL
+							  	)
+							)
+							AND CASE WHEN IFNULL(OV.OSS_VERSION, '') <![CDATA[<>]]> ''
+								THEN
+									(
+										M.SEARCH_VERSION_P1 IS NOT NULL AND M.SEARCH_VERSION_P1 <![CDATA[<>]]> '' AND FIND_IN_SET(OV.OSS_VERSION, M.SEARCH_VERSION_P1) > 0
+									)
+									OR
+									(
+										M.SEARCH_VERSION_P2 IS NOT NULL AND M.SEARCH_VERSION_P2 <![CDATA[<>]]> '' AND CHECK_VERSION_RANGE(OV.OSS_VERSION, M.SEARCH_VERSION_P2) > 0
+									)
+								ELSE M.SEARCH_VERSION_P3_YN = 'Y'
+							END
+						)
+						OR EXISTS (
+							SELECT 1
+							FROM OSV_SEARCH_MASTER M
+							INNER JOIN OSV_VULNERABILITIES V ON V.OSV_ID = M.ID
+							INNER JOIN OSV_ALIASES A ON A.ID = V.ID
+							INNER JOIN OSV_SEARCH_MASTER M_ALIAS ON M_ALIAS.ID = A.ALIAS_ID
+							WHERE M_ALIAS.ID = #{cveId}
+							AND M.ID <![CDATA[<>]]> M_ALIAS.ID
+							AND (
+								(
+		        					M.SEARCH_NAME_P1 IN (OC.OSS_NAME, NICK.OSS_NICKNAME)
+		        					OR M.SEARCH_NAME_P3 IN (OC.OSS_NAME, NICK.OSS_NICKNAME)
+		    					)
+								OR EXISTS (
+						            SELECT 1
+						            FROM OSS_DOWNLOADLOCATION DL
+						            WHERE DL.OSS_COMMON_ID = OC.OSS_COMMON_ID
+						            AND DL.PURL IS NOT NULL
+						            AND DL.PURL <![CDATA[<>]]> ''
+						            AND M.SEARCH_NAME_P2 = DL.PURL
+						        )
+							)
+							AND CASE WHEN IFNULL(OV.OSS_VERSION, '') <![CDATA[<>]]> ''
+								THEN
+									(
+										M.SEARCH_VERSION_P1 IS NOT NULL AND M.SEARCH_VERSION_P1 <![CDATA[<>]]> '' AND FIND_IN_SET(OV.OSS_VERSION, M.SEARCH_VERSION_P1) > 0
+									)
+									OR
+									(
+										M.SEARCH_VERSION_P2 IS NOT NULL AND M.SEARCH_VERSION_P2 <![CDATA[<>]]> '' AND CHECK_VERSION_RANGE(OV.OSS_VERSION, M.SEARCH_VERSION_P2) > 0
+									)
+								ELSE M_ALIAS.SEARCH_VERSION_P3_YN = 'Y'
+							END
+						)
+						<include refid="ossSearchFilters"/>
+	                </when>
+	                <otherwise>
+	                    SELECT <include refid="ossColumns"/>
+	                    FROM OSS_COMMON OC
+	                    <include refid="ossCoreJoins"/>
+	                    LEFT OUTER JOIN OSS_INCLUDE_CPE T6 ON OC.OSS_COMMON_ID = T6.OSS_COMMON_ID
+	                    LEFT OUTER JOIN OSS_EXCLUDE_CPE T7 ON OC.OSS_COMMON_ID = T7.OSS_COMMON_ID
+	                    LEFT OUTER JOIN OSS_LICENSE_DETECTED T8 ON OV.OSS_ID = T8.OSS_ID
+	                    WHERE OV.USE_YN = 'Y'
+	                    <include refid="ossSearchFilters"/>
+	                </otherwise>
+	            </choose>
+        	) TBL
+			GROUP BY TBL.OSS_NAME
+		) RESULT
+		<if test="!@oss.fosslight.util.StringUtil@isEmpty(arrRestriction)">
+			WHERE
+			<foreach collection="arrRestriction" item="item" open="(" close=")" separator="OR">
+				FIND_IN_SET(#{item}, RESULT.RESTRICTION)
+			</foreach>
+		</if>
+   	</select>
+	
 	<select id="selectOssList" parameterType="oss.fosslight.domain.OssMaster" resultType="oss.fosslight.domain.OssMaster">
 		SELECT TBL.OSS_COMMON_ID 
 			, TBL.OSS_ID
@@ -720,409 +880,394 @@
 			<if test="@oss.fosslight.util.StringUtil@notEquals(versionCheck,'N')">
 			, GROUP_CONCAT(TBL.RESTRICTION) AS RESTRICTION
 			</if>
-		FROM
-		(SELECT
-			T1.OSS_COMMON_ID 
-			, T1.OSS_ID
-			, T1.OSS_NAME
-			, T1.OSS_VERSION
-			, T1.LICENSE_DIV
-			, T1.HOMEPAGE
+		FROM (
+            <choose>
+                <when test="!@oss.fosslight.util.StringUtil@isEmpty(cveId)">
+                    SELECT <include refid="ossColumns"/>
+                    FROM (
+                        SELECT DISTINCT PRODUCT FROM NVD_DATA_V3 WHERE CVE_ID = #{cveId}
+                        UNION
+                        SELECT DISTINCT REPLACE(PRODUCT, '_', ' ') FROM NVD_DATA_V3 WHERE CVE_ID = #{cveId}
+                    ) NVD
+                    INNER JOIN OSS_COMMON OC ON OC.OSS_NAME = NVD.PRODUCT
+                    <include refid="ossCoreJoins"/>
+                    LEFT OUTER JOIN OSS_INCLUDE_CPE T6 ON OC.OSS_COMMON_ID = T6.OSS_COMMON_ID
+                    LEFT OUTER JOIN OSS_EXCLUDE_CPE T7 ON OC.OSS_COMMON_ID = T7.OSS_COMMON_ID
+                    LEFT OUTER JOIN OSS_LICENSE_DETECTED T8 ON OV.OSS_ID = T8.OSS_ID
+                    WHERE OV.USE_YN = 'Y'
+                    <include refid="ossSearchFilters"/>
+                    
+                    UNION
+                    
+                    SELECT <include refid="ossColumns"/>
+                    FROM (
+                        SELECT DISTINCT REPLACE(PRODUCT, '_', ' ') AS CLEAN_PRODUCT FROM NVD_DATA_V3 WHERE CVE_ID = #{cveId}
+                    ) NVD
+                    INNER JOIN OSS_NICKNAME ON OSS_NICKNAME.OSS_NICKNAME = NVD.CLEAN_PRODUCT
+                    INNER JOIN OSS_COMMON OC ON OC.OSS_COMMON_ID = OSS_NICKNAME.OSS_COMMON_ID
+                    <include refid="ossCoreJoins"/>
+                    LEFT OUTER JOIN OSS_INCLUDE_CPE T6 ON OC.OSS_COMMON_ID = T6.OSS_COMMON_ID
+                    LEFT OUTER JOIN OSS_EXCLUDE_CPE T7 ON OC.OSS_COMMON_ID = T7.OSS_COMMON_ID
+                    LEFT OUTER JOIN OSS_LICENSE_DETECTED T8 ON OV.OSS_ID = T8.OSS_ID
+                    WHERE OV.USE_YN = 'Y'
+                    <include refid="ossSearchFilters"/>
+                    
+                    UNION
+                    
+                    SELECT <include refid="ossColumns"/>
+                    FROM (
+                        SELECT DISTINCT VENDORPRODUCT FROM NVD_DATA_V3 WHERE CVE_ID = #{cveId}
+                    ) NVD
+                    INNER JOIN (
+                        SELECT OSS_COMMON_ID,
+                               CASE WHEN CPE23URI LIKE 'cpe:2.3:%' THEN 
+                                         CONCAT(SUBSTRING_INDEX(SUBSTRING_INDEX(CPE23URI, ':', 4), ':', -1), '-', SUBSTRING_INDEX(SUBSTRING_INDEX(CPE23URI, ':', 5), ':', -1))
+                                    ELSE REPLACE(CPE23URI, ':', '-') END AS PARSED_VENDORPRODUCT
+                        FROM OSS_INCLUDE_CPE WHERE CPE23URI IS NOT NULL
+                    ) T6 ON T6.PARSED_VENDORPRODUCT = NVD.VENDORPRODUCT
+                    INNER JOIN OSS_COMMON OC ON OC.OSS_COMMON_ID = T6.OSS_COMMON_ID
+                    <include refid="ossCoreJoins"/>
+                    LEFT OUTER JOIN OSS_EXCLUDE_CPE T7 ON OC.OSS_COMMON_ID = T7.OSS_COMMON_ID
+                    LEFT OUTER JOIN OSS_LICENSE_DETECTED T8 ON OV.OSS_ID = T8.OSS_ID
+                    WHERE OV.USE_YN = 'Y'
+                    <include refid="ossSearchFilters"/>
+                    
+                    UNION
+	                    	                    
+	              	SELECT <include refid="ossColumns"/>
+	               	FROM OSS_COMMON OC
+	              	<include refid="ossCoreJoins"/>
+	              	LEFT OUTER JOIN OSS_NICKNAME NICK ON OC.OSS_COMMON_ID = NICK.OSS_COMMON_ID
+	              	LEFT OUTER JOIN OSS_INCLUDE_CPE T6 ON OC.OSS_COMMON_ID = T6.OSS_COMMON_ID
+                    LEFT OUTER JOIN OSS_EXCLUDE_CPE T7 ON OC.OSS_COMMON_ID = T7.OSS_COMMON_ID
+                    LEFT OUTER JOIN OSS_LICENSE_DETECTED T8 ON OV.OSS_ID = T8.OSS_ID
+                    WHERE OV.USE_YN = 'Y'
+	          		AND EXISTS (
+	                   	SELECT 1
+						FROM OSV_SEARCH_MASTER M
+						WHERE M.ID = #{cveId}
+						AND 
+						(
+							(
+								M.SEARCH_NAME_P1 IN (OC.OSS_NAME, NICK.OSS_NICKNAME)
+								OR M.SEARCH_NAME_P3 IN (OC.OSS_NAME, NICK.OSS_NICKNAME)
+							)
+							OR EXISTS (
+						     	SELECT 1
+						        FROM OSS_DOWNLOADLOCATION DL
+						        WHERE DL.OSS_COMMON_ID IN (SELECT OSS_COMMON_ID FROM OSS_COMMON WHERE OSS_NAME = OC.OSS_NAME)
+						        AND DL.PURL IS NOT NULL
+						        AND DL.PURL <![CDATA[<>]]> ''
+						        AND M.SEARCH_NAME_P2 = DL.PURL
+						  	)
+						)
+						AND CASE WHEN IFNULL(OV.OSS_VERSION, '') <![CDATA[<>]]> ''
+							THEN
+								(
+									M.SEARCH_VERSION_P1 IS NOT NULL AND M.SEARCH_VERSION_P1 <![CDATA[<>]]> '' AND FIND_IN_SET(OV.OSS_VERSION, M.SEARCH_VERSION_P1) > 0
+								)
+								OR
+								(
+									M.SEARCH_VERSION_P2 IS NOT NULL AND M.SEARCH_VERSION_P2 <![CDATA[<>]]> '' AND CHECK_VERSION_RANGE(OV.OSS_VERSION, M.SEARCH_VERSION_P2) > 0
+								)
+							ELSE M.SEARCH_VERSION_P3_YN = 'Y'
+						END
+					)
+					OR EXISTS (
+						SELECT 1
+						FROM OSV_SEARCH_MASTER M
+						INNER JOIN OSV_VULNERABILITIES V ON V.OSV_ID = M.ID
+						INNER JOIN OSV_ALIASES A ON A.ID = V.ID
+						INNER JOIN OSV_SEARCH_MASTER M_ALIAS ON M_ALIAS.ID = A.ALIAS_ID
+						WHERE M_ALIAS.ID = #{cveId}
+						AND M.ID <![CDATA[<>]]> M_ALIAS.ID
+						AND (
+							(
+	        					M.SEARCH_NAME_P1 IN (OC.OSS_NAME, NICK.OSS_NICKNAME)
+	        					OR M.SEARCH_NAME_P3 IN (OC.OSS_NAME, NICK.OSS_NICKNAME)
+	    					)
+							OR EXISTS (
+					            SELECT 1
+					            FROM OSS_DOWNLOADLOCATION DL
+					            WHERE DL.OSS_COMMON_ID = OC.OSS_COMMON_ID
+					            AND DL.PURL IS NOT NULL
+					            AND DL.PURL <![CDATA[<>]]> ''
+					            AND M.SEARCH_NAME_P2 = DL.PURL
+					        )
+						)
+						AND CASE WHEN IFNULL(OV.OSS_VERSION, '') <![CDATA[<>]]> ''
+							THEN
+								(
+									M.SEARCH_VERSION_P1 IS NOT NULL AND M.SEARCH_VERSION_P1 <![CDATA[<>]]> '' AND FIND_IN_SET(OV.OSS_VERSION, M.SEARCH_VERSION_P1) > 0
+								)
+								OR
+								(
+									M.SEARCH_VERSION_P2 IS NOT NULL AND M.SEARCH_VERSION_P2 <![CDATA[<>]]> '' AND CHECK_VERSION_RANGE(OV.OSS_VERSION, M.SEARCH_VERSION_P2) > 0
+								)
+							ELSE M_ALIAS.SEARCH_VERSION_P3_YN = 'Y'
+						END
+					)
+					<include refid="ossSearchFilters"/>
+                </when>
+                
+                <otherwise>
+                    SELECT <include refid="ossColumns"/>
+                    FROM OSS_COMMON OC
+                    <include refid="ossCoreJoins"/>
+                    LEFT OUTER JOIN OSS_INCLUDE_CPE T6 ON OC.OSS_COMMON_ID = T6.OSS_COMMON_ID
+                    LEFT OUTER JOIN OSS_EXCLUDE_CPE T7 ON OC.OSS_COMMON_ID = T7.OSS_COMMON_ID
+                    LEFT OUTER JOIN OSS_LICENSE_DETECTED T8 ON OV.OSS_ID = T8.OSS_ID
+                    WHERE OV.USE_YN = 'Y'
+                    <include refid="ossSearchFilters"/>
+                </otherwise>
+            </choose>
+        ) TBL
+        <if test="!@oss.fosslight.util.StringUtil@isEmpty(arrRestriction)">
+        WHERE
+            <foreach collection="arrRestriction" item="item" open="(" close=")" separator="OR">
+                FIND_IN_SET(#{item}, TBL.RESTRICTION)
+            </foreach>
+        </if>
+        <if test="@oss.fosslight.util.StringUtil@notEquals(versionCheck,'N')">
+        GROUP BY TBL.OSS_NAME
+        </if>
+        
+        <include refid="orderby"/>
+        <include refid="limitPage"/>
+	</select>
+	
+	<select id="selectMultiOssList" parameterType="oss.fosslight.domain.OssMaster" resultType="string">
 		<choose>
-			<when test="@oss.fosslight.util.StringUtil@notEquals(searchFlag,'N')">
-			, SUBSTRING_INDEX(T1.DOWNLOAD_LOCATION, ',', 1) AS DOWNLOAD_LOCATION
+			<when test="@oss.fosslight.util.StringUtil@isEmpty(cveId)">
+				SELECT T1.OSS_NAME
+		        FROM (
+					SELECT OC.OSS_NAME
+					FROM OSS_COMMON OC
+		  			LEFT JOIN OSS_VERSION OV
+		  			ON OC.OSS_COMMON_ID = OV.OSS_COMMON_ID
+		  			WHERE OV.USE_YN = 'Y'
+				) T1
+				GROUP BY T1.OSS_NAME
+				HAVING COUNT(T1.OSS_NAME) <![CDATA[>]]> 1
 			</when>
 			<otherwise>
-			, IFNULL((SELECT GROUP_CONCAT(D.DOWNLOAD_LOCATION ORDER BY D.OSS_DL_IDX ASC) 
-					    FROM OSS_DOWNLOADLOCATION D
-					   WHERE D.OSS_COMMON_ID = T1.OSS_COMMON_ID), T1.DOWNLOAD_LOCATION) AS DOWNLOAD_LOCATION
+				SELECT TBL.OSS_NAME
+				FROM
+				(	
+					SELECT T2.OSS_NAME
+			    	FROM
+			    	(
+			    		SELECT DISTINCT PRODUCT
+						FROM NVD_DATA_V3
+			      		WHERE CVE_ID = #{cveId}
+			    	) T1
+			    	INNER JOIN
+			    	(
+			    		SELECT OC.OSS_NAME
+			  			FROM OSS_COMMON OC
+			  			LEFT JOIN OSS_VERSION OV
+			  			ON OC.OSS_COMMON_ID = OV.OSS_COMMON_ID
+			  			WHERE OV.USE_YN = 'Y'
+			    	) T2
+			    	ON T1.PRODUCT = T2.OSS_NAME
+			    	
+			    	UNION ALL
+			    	
+			    	SELECT T2.OSS_NAME
+			    	FROM
+			    	(
+			    		SELECT DISTINCT REPLACE(PRODUCT, '_', ' ') AS SEARCH_NAME
+						FROM NVD_DATA_V3
+			      		WHERE CVE_ID = #{cveId}
+			    	) T1
+			    	INNER JOIN
+			    	(
+			    		SELECT OC.OSS_NAME
+			  			FROM OSS_COMMON OC
+			  			LEFT JOIN OSS_VERSION OV
+			  			ON OC.OSS_COMMON_ID = OV.OSS_COMMON_ID
+			  			WHERE OV.USE_YN = 'Y'
+			    	) T2
+			    	ON T1.SEARCH_NAME = T2.OSS_NAME
+			    	
+			    	UNION ALL
+			    	
+			    	SELECT T2.OSS_NAME
+			    	FROM
+			    	(
+			    		SELECT DISTINCT REPLACE(PRODUCT, '_', ' ') AS SEARCH_NAME
+						FROM NVD_DATA_V3
+			      		WHERE CVE_ID = #{cveId}
+			    	) T1
+			    	INNER JOIN
+			    	(
+			    		SELECT OC.OSS_NAME, NICK.OSS_NICKNAME
+			  			FROM OSS_COMMON OC
+			  			LEFT JOIN OSS_NICKNAME NICK
+			  			ON OC.OSS_COMMON_ID = NICK.OSS_COMMON_ID
+			  			WHERE IFNULL(NICK.OSS_NICKNAME, '') <![CDATA[<>]]> ''
+			    	) T2
+			    	ON T1.SEARCH_NAME = T2.OSS_NICKNAME
+			    	
+			    	UNION ALL
+			    	
+			    	SELECT T2.OSS_NAME
+			    	FROM
+			    	(
+			    		SELECT DISTINCT VENDORPRODUCT
+						FROM NVD_DATA_V3
+			      		WHERE CVE_ID = #{cveId}
+			    	) T1
+			    	INNER JOIN
+			    	(
+			    		SELECT OC.OSS_NAME,
+			    				CASE WHEN OIC.CPE23URI LIKE 'cpe:2.3:%'
+								THEN 
+									CONCAT(
+										SUBSTRING_INDEX(SUBSTRING_INDEX(OIC.CPE23URI, ':', 4), ':', -1),
+											'-',
+										SUBSTRING_INDEX(SUBSTRING_INDEX(OIC.CPE23URI, ':', 5), ':', -1)
+									)
+								ELSE 
+									REPLACE(OIC.CPE23URI, ':', '-')
+								END CPE23URI
+			  			FROM OSS_COMMON OC
+			  			LEFT JOIN OSS_INCLUDE_CPE OIC
+			  			ON OC.OSS_COMMON_ID = OIC.OSS_COMMON_ID
+			  			WHERE IFNULL(OIC.CPE23URI, '') <![CDATA[<>]]> ''
+			    	) T2
+			    	ON T1.VENDORPRODUCT = T2.CPE23URI
+			    	
+			    	UNION ALL
+			    	
+			    	SELECT OC.OSS_NAME
+			    	FROM OSS_COMMON OC
+			    	INNER JOIN OSS_VERSION OV
+			    	ON OC.OSS_COMMON_ID = OV.OSS_COMMON_ID
+			    	WHERE EXISTS (
+	                   	SELECT 1
+						FROM OSV_SEARCH_MASTER M
+						WHERE M.ID = #{cveId}
+						AND OC.OSS_NAME = M.SEARCH_NAME_P1
+						AND CASE WHEN IFNULL(OV.OSS_VERSION, '') = ''
+							THEN
+								(
+									M.SEARCH_VERSION_P1 IS NOT NULL AND M.SEARCH_VERSION_P1 <![CDATA[<>]]> '' AND FIND_IN_SET(OV.OSS_VERSION, M.SEARCH_VERSION_P1) > 0
+								)
+								OR
+								(
+									M.SEARCH_VERSION_P2 IS NOT NULL AND M.SEARCH_VERSION_P2 <![CDATA[<>]]> '' AND CHECK_VERSION_RANGE(OV.OSS_VERSION, M.SEARCH_VERSION_P2) > 0
+								)
+							ELSE M.SEARCH_VERSION_P3_YN = 'Y'
+						END
+					)
+					
+					UNION ALL
+			    	
+			    	SELECT OC.OSS_NAME
+			    	FROM OSS_COMMON OC
+			    	INNER JOIN OSS_VERSION OV ON OC.OSS_COMMON_ID = OV.OSS_COMMON_ID
+			    	LEFT OUTER JOIN OSS_NICKNAME NICK ON OC.OSS_COMMON_ID = NICK.OSS_COMMON_ID
+			    	WHERE EXISTS (
+	                   	SELECT 1
+						FROM OSV_SEARCH_MASTER M
+						WHERE M.ID = #{cveId}
+						AND 
+						(
+							(
+								M.SEARCH_NAME_P1 IN (OC.OSS_NAME, NICK.OSS_NICKNAME)
+								OR M.SEARCH_NAME_P3 IN (OC.OSS_NAME, NICK.OSS_NICKNAME)
+							)
+							OR EXISTS (
+						     	SELECT 1
+						        FROM OSS_DOWNLOADLOCATION DL
+						        WHERE DL.OSS_COMMON_ID = OC.OSS_COMMON_ID
+						        AND DL.PURL IS NOT NULL
+						        AND DL.PURL <![CDATA[<>]]> ''
+						        AND M.SEARCH_NAME_P2 = DL.PURL
+						  	)
+						)
+						AND CASE WHEN IFNULL(OV.OSS_VERSION, '') <![CDATA[<>]]> ''
+							THEN
+								(
+									M.SEARCH_VERSION_P1 IS NOT NULL AND M.SEARCH_VERSION_P1 <![CDATA[<>]]> '' AND FIND_IN_SET(OV.OSS_VERSION, M.SEARCH_VERSION_P1) > 0
+								)
+								OR
+								(
+									M.SEARCH_VERSION_P2 IS NOT NULL AND M.SEARCH_VERSION_P2 <![CDATA[<>]]> '' AND CHECK_VERSION_RANGE(OV.OSS_VERSION, M.SEARCH_VERSION_P2) > 0
+								)
+							ELSE M.SEARCH_VERSION_P3_YN = 'Y'
+						END
+					)
+					OR EXISTS (
+						SELECT 1
+						FROM OSV_SEARCH_MASTER M
+						INNER JOIN OSV_VULNERABILITIES V ON V.OSV_ID = M.ID
+						INNER JOIN OSV_ALIASES A ON A.ID = V.ID
+						INNER JOIN OSV_SEARCH_MASTER M_ALIAS ON M_ALIAS.ID = A.ALIAS_ID
+						WHERE M_ALIAS.ID = #{cveId}
+						AND M.ID <![CDATA[<>]]> M_ALIAS.ID
+						AND (
+							(
+	        					M.SEARCH_NAME_P1 IN (OC.OSS_NAME, NICK.OSS_NICKNAME)
+	        					OR M.SEARCH_NAME_P3 IN (OC.OSS_NAME, NICK.OSS_NICKNAME)
+	    					)
+							OR EXISTS (
+					            SELECT 1
+					            FROM OSS_DOWNLOADLOCATION DL
+					            WHERE DL.OSS_COMMON_ID = OC.OSS_COMMON_ID
+					            AND DL.PURL IS NOT NULL
+					            AND DL.PURL <![CDATA[<>]]> ''
+					            AND M.SEARCH_NAME_P2 = DL.PURL
+					        )
+						)
+						AND CASE WHEN IFNULL(OV.OSS_VERSION, '') <![CDATA[<>]]> ''
+							THEN
+								(
+									M.SEARCH_VERSION_P1 IS NOT NULL AND M.SEARCH_VERSION_P1 <![CDATA[<>]]> '' AND FIND_IN_SET(OV.OSS_VERSION, M.SEARCH_VERSION_P1) > 0
+								)
+								OR
+								(
+									M.SEARCH_VERSION_P2 IS NOT NULL AND M.SEARCH_VERSION_P2 <![CDATA[<>]]> '' AND CHECK_VERSION_RANGE(OV.OSS_VERSION, M.SEARCH_VERSION_P2) > 0
+								)
+							ELSE M_ALIAS.SEARCH_VERSION_P3_YN = 'Y'
+						END
+					)
+			   	) TBL
+			   	GROUP BY TBL.OSS_NAME
+			   	HAVING COUNT(TBL.OSS_NAME) <![CDATA[>]]> 1
 			</otherwise>
 		</choose>
-			, T1.SUMMARY_DESCRIPTION
-			, IFNULL((SELECT USER_NAME FROM T2_USERS WHERE T1.CREATOR = USER_ID), T1.CREATOR) AS CREATOR
-			, IFNULL((SELECT USER_NAME FROM T2_USERS WHERE T1.MODIFIER = USER_ID), T1.MODIFIER) AS MODIFIER
-            , T1.CVSS_SCORE      
-            , T1.CVE_ID      
-			, T1.CREATED_DATE
-			, T1.MODIFIED_DATE
-			, T3.LICENSE_NAME
-            , IFNULL(
-            	(SELECT CD_DTL_EXP FROM T2_CODE_DTL WHERE CD_NO = '217' AND CD_DTL_NO = T1.OBLIGATION_TYPE) 
-            	, CASE WHEN T1.OBLIGATION_TYPE='10' THEN '<![CDATA[<i class=\"far fa-file-alt fa-lg mr-2\" title=\"Notice\"></i>]]>' WHEN T1.OBLIGATION_TYPE='11' THEN '<![CDATA[<i class=\"far fa-file-alt fa-lg mr-2\" title=\"Notice\"></i><i class=\"far fa-file-code fa-lg mr-2\" title=\"Source Code\"></i>]]>' ELSE '' END
-            ) AS OBLIGATION
-			, T1.OBLIGATION_TYPE
-            , CONCAT(
-            	IF(		T3.OBLIGATION_NOTIFICATION_YN='Y'	,'Y',	'N')
-            	, IF(	T3.OBLIGATION_DISCLOSING_SRC_YN='Y'	,'Y',	'N')
-            	, IF(	T3.OBLIGATION_NEEDS_CHECK_YN='Y'	,'Y',	'N')
-            ) AS OBLIGATION_CHECKS
-            , SUB1.OSS_TYPE AS OSS_TYPE
-			, IFNULL((SELECT CD_DTL_NM FROM T2_CODE_DTL WHERE CD_NO= '201' AND CD_DTL_NO = T1.LICENSE_TYPE), T5.CD_DTL_NM ) AS LICENSE_TYPE
-			, (SELECT GROUP_CONCAT(OSS_NICKNAME SEPARATOR '|') FROM OSS_NICKNAME WHERE OSS_COMMON_ID = T1.OSS_COMMON_ID) AS OSS_NICKNAME
-			, T1.COPYRIGHT
-			, T1.ATTRIBUTION
-			, T1.DEACTIVATE_FLAG
-			, CASE WHEN IFNULL(T1.RESTRICTION, '') != '' AND IFNULL(T3.RESTRICTION, '') != ''
-				THEN CONCAT(T1.RESTRICTION, T3.RESTRICTION)
-				WHEN IFNULL(T1.RESTRICTION, '') != '' AND IFNULL(T3.RESTRICTION, '') = ''
-				THEN T1.RESTRICTION
-				ELSE T3.RESTRICTION
-				END RESTRICTION
-		FROM (
-			SELECT
-    			OV.OSS_ID,
-    			OC.OSS_COMMON_ID,
-    			OC.OSS_NAME,
-    			OV.OSS_VERSION,
-    			OC.HOMEPAGE,
-				OC.DOWNLOAD_LOCATION,
-    			OC.SUMMARY_DESCRIPTION,
-    			OV.LICENSE_DIV,
-    			OV.USE_YN,
-    			OV.VULN_CPE_NM,
-    			OV.CVSS_SCORE,
-    			OV.CVE_ID,
-    			OV.VULN_YN,
-    			OV.VULN_RECHECK,
-    			OV.VULN_DATE,
-    			OV.LICENSE_TYPE,
-    			OV.OBLIGATION_TYPE,
-    			OV.COPYRIGHT,
-    			OV.ATTRIBUTION,
-				OC.DEACTIVATE_FLAG,
-				OV.CREATOR,
-				OV.CREATED_DATE,
-				OV.MODIFIER,
-				OV.MODIFIED_DATE,
-				OV.RESTRICTION,
-				OV.IN_CPE_MATCH_FLAG
-  			FROM OSS_COMMON OC
-  			LEFT JOIN OSS_VERSION OV
-  			ON OC.OSS_COMMON_ID = OV.OSS_COMMON_ID
-		) T1
-		INNER JOIN OSS_LICENSE_DECLARED T2 ON T1.OSS_ID = T2.OSS_ID
-		INNER JOIN LICENSE_MASTER 		T3 ON T2.LICENSE_ID = T3.LICENSE_ID AND T3.USE_YN = 'Y'
-		INNER JOIN (SELECT OSS_ID, CONCAT(IF(MULTI_LICENSE_FLAG = 'N', '0', '1'), IF(DUAL_LICENSE_FLAG = 'N', '0', '1'), IF(VERSION_DIFF_FLAG = 'N', '0', '1') ) AS OSS_TYPE FROM OSS_MASTER_LICENSE_FLAG ) SUB1 ON T1.OSS_ID = SUB1.OSS_ID
-		LEFT OUTER JOIN T2_CODE_DTL 	T5 ON T3.LICENSE_TYPE	= T5.CD_DTL_NO AND T5.CD_NO = '201'				/*Code Table*/
-		LEFT OUTER JOIN OSS_INCLUDE_CPE T6 ON T1.OSS_COMMON_ID = T6.OSS_COMMON_ID
-		LEFT OUTER JOIN OSS_EXCLUDE_CPE T7 ON T1.OSS_COMMON_ID = T7.OSS_COMMON_ID
-		LEFT OUTER JOIN OSS_LICENSE_DETECTED T8 ON T1.OSS_ID = T8.OSS_ID
-		<if test="!@oss.fosslight.util.StringUtil@isEmpty(homepage)">
-		LEFT OUTER JOIN OSS_DOWNLOADLOCATION DOWN ON T1.OSS_COMMON_ID = DOWN.OSS_COMMON_ID
-		</if>
-		WHERE T1.USE_YN = 'Y'
-		/*검색 쿼리 시작*/
-		<if test="!@oss.fosslight.util.StringUtil@isEmpty(ossName)">
-		AND (
-		  	<choose>
-				<when test="@oss.fosslight.util.StringUtil@equalsIgnoreCase(ossNameAllSearchFlag,'Y')">
-					T1.OSS_NAME = #{ossName}
-				</when>
-				<otherwise>
-					T1.OSS_NAME LIKE CONCAT('%',REGEXP_REPLACE(#{ossName}, '_', '\\\\_'),'%')
-				</otherwise>
-			 </choose>
-		   OR EXISTS (SELECT 1 
-		   				FROM OSS_NICKNAME A1 
-		   			   WHERE A1.OSS_COMMON_ID = T1.OSS_COMMON_ID
-		   			   <choose>
-			   			   <when test="@oss.fosslight.util.StringUtil@equalsIgnoreCase(ossNameAllSearchFlag,'Y')">
-			   			   	AND A1.OSS_NICKNAME = #{ossName}
-			   			   </when>
-			   			   <otherwise>
-			   			   	AND A1.OSS_NICKNAME LIKE CONCAT('%',REGEXP_REPLACE(#{ossName}, '_', '\\\\_'),'%')
-			   			   </otherwise>
-		   			   </choose>
-		   			  )
-		)
-		</if>
-		<if test="!@oss.fosslight.util.StringUtil@isEmpty(licenseName)">
-			AND (
-				<choose>
-					<when test="@oss.fosslight.util.StringUtil@equalsIgnoreCase(licenseNameAllSearchFlag,'Y')">
-						UPPER(T3.LICENSE_NAME) = UPPER(#{licenseName})
-					</when>
-					<otherwise>
-						UPPER(T3.LICENSE_NAME) LIKE UPPER(CONCAT('%',REGEXP_REPLACE(#{licenseName}, '_', '\\\\_'),'%'))
-					</otherwise>
-				 </choose>
-				OR 
-					T3.LICENSE_ID IN (
-						SELECT LICENSE_ID
-						FROM LICENSE_NICKNAME
-                        WHERE
-                        <choose>
-							<when test="@oss.fosslight.util.StringUtil@equalsIgnoreCase(licenseNameAllSearchFlag,'Y')">
-								UPPER(LICENSE_NICKNAME) = UPPER(#{licenseName})
-							</when>
-							<otherwise>
-								UPPER(LICENSE_NICKNAME) LIKE UPPER(CONCAT('%',REGEXP_REPLACE(#{licenseName}, '_', '\\\\_'),'%'))
-							</otherwise>
-						 </choose>
-					)
-				OR
-				<choose>
-					<when test="@oss.fosslight.util.StringUtil@equalsIgnoreCase(licenseNameAllSearchFlag,'Y')">
-						UPPER(T3.SHORT_IDENTIFIER) = UPPER(#{licenseName})
-					</when>
-					<otherwise>
-						UPPER(T3.SHORT_IDENTIFIER) LIKE UPPER(CONCAT('%',REGEXP_REPLACE(#{licenseName}, '_', '\\\\_'),'%'))
-					</otherwise>
-				 </choose>
-				)
-		</if>
-		<if test="!@oss.fosslight.util.StringUtil@isEmpty(detectedLicenseName)">
-			AND T8.LICENSE_ID IN (
-				SELECT LICENSE_ID
-				FROM LICENSE_MASTER
-				WHERE USE_YN = 'Y'
-                AND (
-                <choose>
-					<when test="@oss.fosslight.util.StringUtil@equalsIgnoreCase(detectedLicenseNameAllSearchFlag,'Y')">
-						UPPER(LICENSE_NAME) = UPPER(#{detectedLicenseName}) OR UPPER(SHORT_IDENTIFIER) = UPPER(#{detectedLicenseName})
-					</when>
-					<otherwise>
-						UPPER(LICENSE_NAME) LIKE UPPER(CONCAT('%',REGEXP_REPLACE(#{detectedLicenseName}, '_', '\\\\_'),'%'))
-						OR UPPER(SHORT_IDENTIFIER) LIKE UPPER(CONCAT('%',REGEXP_REPLACE(#{detectedLicenseName}, '_', '\\\\_'),'%'))
-					</otherwise>
-				</choose>
-				)
-			)
-		</if>
-		<if test="!@oss.fosslight.util.StringUtil@isEmpty(summaryDescription)">
-			AND REPLACE(REPLACE(REPLACE(IFNULL(T1.SUMMARY_DESCRIPTION, ''),'\r\n', ' '),'\n', ' '), ' ', '') LIKE CONCAT('%',REPLACE(REPLACE(REPLACE(#{summaryDescription},'\r\n', ' '),'\n', ' '), ' ', ''),'%')
-		</if>
-		<if test="!@oss.fosslight.util.StringUtil@isEmpty(homepage)">
-			AND
-			<choose>
-				<when test="@oss.fosslight.util.StringUtil@equalsIgnoreCase(homepageAllSearchFlag,'Y')">
-					(
-					SUBSTRING_INDEX(SUBSTRING_INDEX(T1.HOMEPAGE, '//', -1), 'www.', -1) = #{homepage} OR SUBSTRING_INDEX(SUBSTRING_INDEX(T1.HOMEPAGE, '//', -1), 'www.', -1) = CONCAT(#{homepage},"/")
-					OR SUBSTRING_INDEX(SUBSTRING_INDEX(T1.DOWNLOAD_LOCATION, '//', -1), 'www.', -1) = #{homepage} OR SUBSTRING_INDEX(SUBSTRING_INDEX(T1.DOWNLOAD_LOCATION, '//', -1), 'www.', -1) = CONCAT(#{homepage},"/")
-					OR SUBSTRING_INDEX(SUBSTRING_INDEX(DOWN.DOWNLOAD_LOCATION, '//', -1), 'www.', -1) = #{homepage} OR SUBSTRING_INDEX(SUBSTRING_INDEX(DOWN.DOWNLOAD_LOCATION, '//', -1), 'www.', -1) = CONCAT(#{homepage},"/")
-					)
-				</when>
-				<otherwise>
-					(
-					T1.HOMEPAGE LIKE CONCAT('%',REGEXP_REPLACE(#{homepage}, '_', '\\\\_'),'%')
-					OR T1.DOWNLOAD_LOCATION LIKE CONCAT('%',REGEXP_REPLACE(#{homepage}, '_', '\\\\_'),'%')
-					OR DOWN.DOWNLOAD_LOCATION LIKE CONCAT('%',REGEXP_REPLACE(#{homepage}, '_', '\\\\_'),'%')
-					)
-				</otherwise>
-			</choose>
-		</if>
-		<if test="!@oss.fosslight.util.StringUtil@isEmpty(copyrights)">
-			AND (
-			<foreach item="copyright" index="index" collection="copyrights" open=" (" separator="OR" close=")">
-				<if test="!@oss.fosslight.util.StringUtil@isEmpty(copyright)">
-					REPLACE(REPLACE(REPLACE(IFNULL(T2.OSS_COPYRIGHT, ''),'\r\n', ' '),'\n', ' '), ' ', '') LIKE CONCAT('%',REPLACE(REPLACE(REPLACE(#{copyright},'\r\n', ' '),'\n', ' '), ' ', ''),'%')
-				</if>
-			</foreach>
-			OR
-			<foreach item="copyright" index="index" collection="copyrights" open=" (" separator="OR" close=")">
-				<if test="!@oss.fosslight.util.StringUtil@isEmpty(copyright)">
-					REPLACE(REPLACE(REPLACE(IFNULL(T1.COPYRIGHT, ''),'\r\n', ' '),'\n', ' '), ' ', '') LIKE CONCAT('%',REPLACE(REPLACE(REPLACE(#{copyright},'\r\n', ' '),'\n', ' '), ' ', ''),'%')
-				</if>
-			</foreach>
-			)
-		</if>
-		<if test="!@oss.fosslight.util.StringUtil@isEmpty(includeCpe)">
-			AND
-			<choose>
-				<when test="@oss.fosslight.util.StringUtil@equalsIgnoreCase(includeCpeAllSearchFlag,'Y')">
-					UPPER(T6.CPE23URI) = UPPER(#{includeCpe})
-				</when>
-				<otherwise>
-					UPPER(T6.CPE23URI) LIKE CONCAT('%', UPPER(#{includeCpe}), '%')
-				</otherwise>
-			</choose>
-		</if>
-		<if test="!@oss.fosslight.util.StringUtil@isEmpty(excludeCpe)">
-			AND
-			<choose>
-				<when test="@oss.fosslight.util.StringUtil@equalsIgnoreCase(excludeCpeAllSearchFlag,'Y')">
-					UPPER(T7.CPE23URI) = UPPER(#{excludeCpe})	
-				</when>
-				<otherwise>
-					UPPER(T7.CPE23URI) LIKE CONCAT('%', UPPER(#{excludeCpe}), '%')
-				</otherwise>
-			</choose>
-		</if>
-		<if test="!@oss.fosslight.util.StringUtil@isEmpty(creator)">
-			AND T1.CREATOR LIKE CONCAT('%',#{creator},'%')
-		</if>
-		<if test="!@oss.fosslight.util.StringUtil@isEmpty(modifier)">
-			AND T1.MODIFIER LIKE CONCAT('%',#{modifier},'%')
-		</if>
-		<if test="!@oss.fosslight.util.StringUtil@isEmpty(cStartDate)">
-			AND DATE_FORMAT(T1.CREATED_DATE,'%Y%m%d') <![CDATA[>=]]> #{cStartDate} 
-		</if>
-		<if test="!@oss.fosslight.util.StringUtil@isEmpty(cEndDate)">
-			AND DATE_FORMAT(T1.CREATED_DATE,'%Y%m%d') <![CDATA[<=]]> #{cEndDate}
-		</if>
-		<if test="!@oss.fosslight.util.StringUtil@isEmpty(mStartDate)">
-            AND DATE_FORMAT(T1.MODIFIED_DATE,'%Y%m%d') <![CDATA[>=]]> #{mStartDate} 
-        </if>
-        <if test="!@oss.fosslight.util.StringUtil@isEmpty(mEndDate)">
-            AND DATE_FORMAT(T1.MODIFIED_DATE,'%Y%m%d') <![CDATA[<=]]> #{mEndDate}
-        </if>
-        <if test="@oss.fosslight.util.StringUtil@equalsIgnoreCase(deactivateFlag,'Y')">
-			AND T1.DEACTIVATE_FLAG = #{deactivateFlag}
-		</if>
-		<if test="!@oss.fosslight.util.StringUtil@isEmpty(licenseType)">
-			AND T1.LICENSE_TYPE = #{licenseType}
-		</if>
-		<if test="!@oss.fosslight.util.StringUtil@isEmpty(ossTypeSearch)">
-			AND
-			(
-				FALSE
-			<if test="@oss.fosslight.util.StringUtil@contains(ossTypeSearch, 'N')">
-				OR OSS_TYPE LIKE '000'
-			</if>
-			<if test="@oss.fosslight.util.StringUtil@contains(ossTypeSearch, 'M')">
-				OR OSS_TYPE LIKE '1__'
-			</if>
-			<if test="@oss.fosslight.util.StringUtil@contains(ossTypeSearch, 'D')">
-				OR OSS_TYPE LIKE '_1_'
-			</if>
-			<if test="@oss.fosslight.util.StringUtil@contains(ossTypeSearch, 'V')">
-				OR OSS_TYPE LIKE '__1'
-			</if>
-			)
-		</if>
-		<if test="!@oss.fosslight.util.StringUtil@isEmpty(cveId)">
-			AND T1.CVE_ID LIKE CONCAT('%',#{cveId},'%')
-		</if>
-		<if test="!@oss.fosslight.util.StringUtil@isEmpty(comment)">
-			AND T1.OSS_ID IN (
-				SELECT REFERENCE_ID
-				FROM COMMENTS_HISTORY
-				WHERE (REFERENCE_DIV = '40' OR REFERENCE_DIV = '42')
-				AND CONTENTS LIKE CONCAT('%', #{comment}, '%')
-			)
-		</if>
-		<if test="!@oss.fosslight.util.StringUtil@isEmpty(cvssScore)">
-			<![CDATA[
-			AND CAST(T1.CVSS_SCORE AS FLOAT ) >= CAST(#{cvssScore} AS FLOAT )
-			]]>
-		</if>
-		) TBL
-		<if test="!@oss.fosslight.util.StringUtil@isEmpty(arrRestriction)">
-			WHERE
-			<foreach collection="arrRestriction" item="item" open="(" close=")" separator="OR">
-				FIND_IN_SET(#{item}, TBL.RESTRICTION)
-			</foreach>
-		</if>
-		<if test="@oss.fosslight.util.StringUtil@notEquals(versionCheck,'N')">
-			GROUP BY TBL.OSS_NAME
-		</if>
-		<include refid="orderby"/>
-		<include refid="limitPage"/>
 	</select>
-	<select id="selectOssNameList" resultType="oss.fosslight.domain.OssMaster">
-	    /* selectOssNameList Auto complete */
-		SELECT OSS_NAME
-		FROM OSS_COMMON
-		WHERE USE_YN = 'Y'
-		UNION
-		SELECT T1.OSS_NICKNAME COLLATE utf8mb4_general_ci AS OSS_NAME
-		FROM OSS_NICKNAME T1
-		INNER JOIN OSS_COMMON T2 ON T1.OSS_COMMON_ID = T2.OSS_COMMON_ID
-		WHERE T2.USE_YN = 'Y'
-	</select>
-	<select id="selectOssOne" parameterType="oss.fosslight.domain.OssMaster" resultType="oss.fosslight.domain.OssMaster">
-		SELECT
-			T1.OSS_COMMON_ID 
-			, T1.OSS_ID
-			, T1.OSS_NAME
-			, T1.OSS_VERSION
-			, T1.LICENSE_DIV
-			, T1.DOWNLOAD_LOCATION
-			, T1.HOMEPAGE
-			, T1.SUMMARY_DESCRIPTION
-			, T1.ATTRIBUTION
-			, T1.LICENSE_TYPE
-			, T1.OBLIGATION_TYPE
-			, T1.COPYRIGHT
-			, T2.OSS_COPYRIGHT	
-			, SUB1.OSS_TYPE
-			, T1.DEACTIVATE_FLAG
-			, T1.MODIFIER
-			, T1.MODIFIED_DATE
-			, T1.CVE_ID
-			, T1.CVSS_SCORE
-			, T1.RESTRICTION
-			, T1.IMPORTANT_NOTES
-			, T1.IN_CPE_MATCH_FLAG
-		FROM
-			(
-			SELECT
-    			OV.OSS_ID,
-    			OC.OSS_COMMON_ID,
-    			OC.OSS_NAME,
-    			OV.OSS_VERSION,
-    			OC.HOMEPAGE,
-				OC.DOWNLOAD_LOCATION,
-    			OC.SUMMARY_DESCRIPTION,
-    			OV.LICENSE_DIV,
-    			OV.USE_YN,
-    			OV.VULN_CPE_NM,
-    			OV.CVSS_SCORE,
-    			OV.CVE_ID,
-    			OV.VULN_YN,
-    			OV.VULN_RECHECK,
-    			OV.VULN_DATE,
-    			OV.LICENSE_TYPE,
-    			OV.OBLIGATION_TYPE,
-    			OV.COPYRIGHT,
-    			OV.ATTRIBUTION,
-				OC.DEACTIVATE_FLAG,
-				OV.CREATOR,
-				OV.CREATED_DATE,
-				OV.MODIFIER,
-				OV.MODIFIED_DATE,
-				OV.RESTRICTION,
-				OC.IMPORTANT_NOTES,
-				OV.IN_CPE_MATCH_FLAG
-  			FROM OSS_COMMON OC
-  			LEFT JOIN OSS_VERSION OV
-  			ON OC.OSS_COMMON_ID = OV.OSS_COMMON_ID
-		) T1
-			LEFT OUTER JOIN OSS_LICENSE_DECLARED		T2	ON T1.OSS_ID = T2.OSS_ID AND T2.OSS_LICENSE_IDX  = 1
-			INNER JOIN (
-			SELECT OSS_ID, 
-			CONCAT(IF(MULTI_LICENSE_FLAG = 'N', '0', '1'), IF(DUAL_LICENSE_FLAG = 'N', '0', '1'), IF(VERSION_DIFF_FLAG = 'N', '0', '1')) AS OSS_TYPE
-			FROM OSS_MASTER_LICENSE_FLAG) SUB1 ON T1.OSS_ID = SUB1.OSS_ID
-		WHERE T1.USE_YN = 'Y'		
-		AND T1.OSS_ID = #{ossId}
-	</select>
+	
 	<select id="selectOssSubList" parameterType="oss.fosslight.domain.OssMaster" resultType="oss.fosslight.domain.OssMaster">
-		SELECT T1.OSS_COMMON_ID
-			, T1.REF_OSS_ID 
-			, T1.OSS_ID
-			, T1.OSS_NAME
-			, T1.OSS_VERSION
-			, T1.LICENSE_DIV
-			, T1.HOMEPAGE
-			, T1.DOWNLOAD_LOCATION
-			, T1.SUMMARY_DESCRIPTION
-			, T1.ATTRIBUTION
-			, T1.CREATOR
-			, T1.MODIFIER
-            , T1.CVE_ID
-            , T1.CVSS_SCORE      
-			, T1.CREATED_DATE
-			, T1.MODIFIED_DATE
-			, T1.LICENSE_NAME
-			, T1.OBLIGATION
-			, T1.OBLIGATION_TYPE
-			, T1.OBLIGATION_CHECKS
-			, T1.OSS_TYPE
-			, T1.LICENSE_TYPE
-			, T1.OSS_NICKNAME
-			, T1.COPYRIGHT
-			, T1.DEACTIVATE_FLAG
-			, GROUP_CONCAT(T1.RESTRICTION) AS RESTRICTION
+		SELECT TBL.OSS_COMMON_ID
+			, TBL.REF_OSS_ID 
+			, TBL.OSS_ID
+			, TBL.OSS_NAME
+			, TBL.OSS_VERSION
+			, TBL.LICENSE_DIV
+			, TBL.HOMEPAGE
+			, TBL.DOWNLOAD_LOCATION
+			, TBL.SUMMARY_DESCRIPTION
+			, TBL.IMPORTANT_NOTES
+			, TBL.ATTRIBUTION
+			, TBL.CREATOR
+			, TBL.MODIFIER
+            , TBL.CVE_ID
+            , TBL.CVSS_SCORE      
+			, TBL.CREATED_DATE
+			, TBL.MODIFIED_DATE
+			, TBL.LICENSE_NAME
+			, TBL.OBLIGATION
+			, TBL.OBLIGATION_TYPE
+			, TBL.OBLIGATION_CHECKS
+			, TBL.OSS_TYPE
+			, TBL.LICENSE_TYPE
+			, TBL.OSS_NICKNAME
+			, TBL.COPYRIGHT
+			, TBL.DEACTIVATE_FLAG
+			, GROUP_CONCAT(TBL.RESTRICTION) AS RESTRICTION
 		FROM
 		(SELECT
 			T1.OSS_COMMON_ID
@@ -1143,6 +1288,7 @@
 			</otherwise>
 		</choose>
 			, T1.SUMMARY_DESCRIPTION
+			, T1.IMPORTANT_NOTES
 			, T1.ATTRIBUTION
 			, IFNULL((SELECT USER_NAME FROM T2_USERS WHERE T1.CREATOR = USER_ID), T1.CREATOR) AS CREATOR
 			, IFNULL((SELECT USER_NAME FROM T2_USERS WHERE T1.MODIFIER = USER_ID), T1.MODIFIER) AS MODIFIER
@@ -1181,6 +1327,7 @@
     			OC.HOMEPAGE,
 				OC.DOWNLOAD_LOCATION,
     			OC.SUMMARY_DESCRIPTION,
+    			OC.IMPORTANT_NOTES,
     			OV.LICENSE_DIV,
     			OV.USE_YN,
     			OV.VULN_CPE_NM,
@@ -1213,7 +1360,8 @@
 		LEFT OUTER JOIN OSS_LICENSE_DETECTED T7 ON T1.OSS_ID = T7.OSS_ID
 		<if test="!@oss.fosslight.util.StringUtil@isEmpty(homepage)">
 		LEFT OUTER JOIN OSS_DOWNLOADLOCATION DOWN ON T1.OSS_COMMON_ID = DOWN.OSS_COMMON_ID
-		</if>			
+		</if>
+		LEFT OUTER JOIN OSS_NICKNAME NICK ON T1.OSS_COMMON_ID = NICK.OSS_COMMON_ID
 		WHERE T1.USE_YN = 'Y'		
 		AND T1.OSS_NAME = #{ossName}
 		<if test="!@oss.fosslight.util.StringUtil@isEmpty(licenseName)">
@@ -1271,6 +1419,9 @@
 		</if>
 		<if test="!@oss.fosslight.util.StringUtil@isEmpty(summaryDescription)">
 			AND REPLACE(REPLACE(REPLACE(IFNULL(T1.SUMMARY_DESCRIPTION, ''),'\r\n', ' '),'\n', ' '), ' ', '') LIKE CONCAT('%',REPLACE(REPLACE(REPLACE(#{summaryDescription},'\r\n', ' '),'\n', ' '), ' ', ''),'%')
+		</if>
+		<if test="!@oss.fosslight.util.StringUtil@isEmpty(importantNotes)">
+			AND REPLACE(REPLACE(REPLACE(IFNULL(T1.IMPORTANT_NOTES, ''),'\r\n', ' '),'\n', ' '), ' ', '') LIKE CONCAT('%',REPLACE(REPLACE(REPLACE(#{importantNotes},'\r\n', ' '),'\n', ' '), ' ', ''),'%')
 		</if>
 		<if test="!@oss.fosslight.util.StringUtil@isEmpty(homepage)">
 			AND
@@ -1352,7 +1503,102 @@
 			]]>
 		</if>
 		<if test="!@oss.fosslight.util.StringUtil@isEmpty(cveId)">
-			AND T1.CVE_ID LIKE CONCAT('%',#{cveId},'%')
+			AND (
+				EXISTS (
+					SELECT 1
+					FROM NVD_DATA_V3
+					WHERE CVE_ID = #{cveId}
+					AND VERSION = CASE WHEN IFNULL(T1.OSS_VERSION, '') = '' THEN VERSION ELSE T1.OSS_VERSION END
+					AND (
+						PRODUCT = T1.OSS_NAME 
+						OR REPLACE(PRODUCT, '_', ' ') = T1.OSS_NAME
+						OR EXISTS (
+							SELECT 1
+							FROM OSS_NICKNAME
+							WHERE OSS_COMMON_ID = T1.OSS_COMMON_ID
+							AND OSS_NICKNAME = REPLACE(PRODUCT, '_', ' ')
+						)
+						OR VENDORPRODUCT = (
+							(
+								CASE 
+									WHEN T5.CPE23URI LIKE 'cpe:2.3:%' THEN 
+									   	CONCAT(
+									      	SUBSTRING_INDEX(SUBSTRING_INDEX(T5.CPE23URI, ':', 4), ':', -1),
+									         	'-',
+									   		SUBSTRING_INDEX(SUBSTRING_INDEX(T5.CPE23URI, ':', 5), ':', -1)
+									   	)
+									ELSE 
+								   		REPLACE(T5.CPE23URI, ':', '-')
+									END
+							)
+						)
+					)
+				)
+				OR EXISTS (
+					SELECT 1
+					FROM OSV_SEARCH_MASTER M
+					WHERE M.ID = #{cveId}
+					AND (
+						(
+        					M.SEARCH_NAME_P1 IN (T1.OSS_NAME, NICK.OSS_NICKNAME)
+        					OR M.SEARCH_NAME_P3 IN (T1.OSS_NAME, NICK.OSS_NICKNAME)
+    					)
+						OR EXISTS (
+				            SELECT 1
+				            FROM OSS_DOWNLOADLOCATION DL
+				            WHERE DL.OSS_COMMON_ID = T1.OSS_COMMON_ID
+				            AND DL.PURL IS NOT NULL
+				            AND DL.PURL <![CDATA[<>]]> ''
+				            AND M.SEARCH_NAME_P2 = DL.PURL
+				        )
+					)
+					AND CASE WHEN IFNULL(T1.OSS_VERSION, '') <![CDATA[<>]]> ''
+						THEN
+							(
+								M.SEARCH_VERSION_P1 IS NOT NULL AND M.SEARCH_VERSION_P1 <![CDATA[<>]]> '' AND FIND_IN_SET(T1.OSS_VERSION, M.SEARCH_VERSION_P1) > 0
+							)
+							OR
+							(
+								M.SEARCH_VERSION_P2 IS NOT NULL AND M.SEARCH_VERSION_P2 <![CDATA[<>]]> '' AND CHECK_VERSION_RANGE(T1.OSS_VERSION, M.SEARCH_VERSION_P2) > 0
+							)
+						ELSE M.SEARCH_VERSION_P3_YN = 'Y'
+					END
+				)
+				OR EXISTS (
+					SELECT 1
+					FROM OSV_SEARCH_MASTER M
+					INNER JOIN OSV_VULNERABILITIES V ON V.OSV_ID = M.ID
+					INNER JOIN OSV_ALIASES A ON A.ID = V.ID
+					INNER JOIN OSV_SEARCH_MASTER M_ALIAS ON M_ALIAS.ID = A.ALIAS_ID
+					WHERE M_ALIAS.ID = #{cveId}
+					AND M.ID <![CDATA[<>]]> M_ALIAS.ID
+					AND (
+						(
+        					M.SEARCH_NAME_P1 IN (T1.OSS_NAME, NICK.OSS_NICKNAME)
+        					OR M.SEARCH_NAME_P3 IN (T1.OSS_NAME, NICK.OSS_NICKNAME)
+    					)
+						OR EXISTS (
+				            SELECT 1
+				            FROM OSS_DOWNLOADLOCATION DL
+				            WHERE DL.OSS_COMMON_ID = T1.OSS_COMMON_ID
+				            AND DL.PURL IS NOT NULL
+				            AND DL.PURL <![CDATA[<>]]> ''
+				            AND M.SEARCH_NAME_P2 = DL.PURL
+				        )
+					)
+					AND CASE WHEN IFNULL(T1.OSS_VERSION, '') <![CDATA[<>]]> ''
+						THEN
+							(
+								M.SEARCH_VERSION_P1 IS NOT NULL AND M.SEARCH_VERSION_P1 <![CDATA[<>]]> '' AND FIND_IN_SET(T1.OSS_VERSION, M.SEARCH_VERSION_P1) > 0
+							)
+							OR
+							(
+								M.SEARCH_VERSION_P2 IS NOT NULL AND M.SEARCH_VERSION_P2 <![CDATA[<>]]> '' AND CHECK_VERSION_RANGE(T1.OSS_VERSION, M.SEARCH_VERSION_P2) > 0
+							)
+						ELSE M_ALIAS.SEARCH_VERSION_P3_YN = 'Y'
+					END
+				)
+			)
 		</if>
 		<if test="!@oss.fosslight.util.StringUtil@isEmpty(comment)">
 			AND T1.OSS_ID IN (
@@ -1362,16 +1608,100 @@
 				AND CONTENTS LIKE CONCAT('%', #{comment}, '%')
 			)
 		</if>
-		) T1
+		) TBL
 		<if test="!@oss.fosslight.util.StringUtil@isEmpty(arrRestriction)">
 			WHERE
 			<foreach collection="arrRestriction" item="item" open="(" close=")" separator="OR">
-				FIND_IN_SET(#{item}, T1.RESTRICTION)
+				FIND_IN_SET(#{item}, TBL.RESTRICTION)
 			</foreach>
 		</if>
-		GROUP BY T1.OSS_ID
-		ORDER BY T1.OSS_VERSION DESC
+		GROUP BY TBL.OSS_ID
+		<include refid="orderby"/>
 	</select>
+	
+	<select id="selectOssNameList" resultType="oss.fosslight.domain.OssMaster">
+	    /* selectOssNameList Auto complete */
+		SELECT OSS_NAME
+		FROM OSS_COMMON
+		WHERE USE_YN = 'Y'
+		UNION
+		SELECT T1.OSS_NICKNAME AS OSS_NAME
+		FROM OSS_NICKNAME T1
+		INNER JOIN OSS_COMMON T2 ON T1.OSS_COMMON_ID = T2.OSS_COMMON_ID
+		WHERE T2.USE_YN = 'Y'
+	</select>
+	
+	<select id="selectOssOne" parameterType="oss.fosslight.domain.OssMaster" resultType="oss.fosslight.domain.OssMaster">
+		SELECT
+			T1.OSS_COMMON_ID 
+			, T1.OSS_ID
+			, T1.OSS_NAME
+			, T1.OSS_VERSION
+			, T1.LICENSE_DIV
+			, T1.DOWNLOAD_LOCATION
+			, T1.HOMEPAGE
+			, T1.SUMMARY_DESCRIPTION
+			, T1.ATTRIBUTION
+			, T1.LICENSE_TYPE
+			, T1.OBLIGATION_TYPE
+			, T1.COPYRIGHT
+			, T2.OSS_COPYRIGHT	
+			, SUB1.OSS_TYPE
+			, T1.DEACTIVATE_FLAG
+			, T1.CREATOR
+			, T1.CREATED_DATE
+			, T1.MODIFIER
+			, T1.MODIFIED_DATE
+			, T1.CVE_ID
+			, T1.CVSS_SCORE
+			, T1.RESTRICTION
+			, T1.IMPORTANT_NOTES
+			, T1.IN_CPE_MATCH_FLAG
+			, T1.DIVISION
+		FROM
+			(
+			SELECT
+    			OV.OSS_ID,
+    			OC.OSS_COMMON_ID,
+    			OC.OSS_NAME,
+    			OV.OSS_VERSION,
+    			OC.HOMEPAGE,
+				OC.DOWNLOAD_LOCATION,
+    			OC.SUMMARY_DESCRIPTION,
+    			OV.LICENSE_DIV,
+    			OV.USE_YN,
+    			OV.VULN_CPE_NM,
+    			OV.CVSS_SCORE,
+    			OV.CVE_ID,
+    			OV.VULN_YN,
+    			OV.VULN_RECHECK,
+    			OV.VULN_DATE,
+    			OV.LICENSE_TYPE,
+    			OV.OBLIGATION_TYPE,
+    			OV.COPYRIGHT,
+    			OV.ATTRIBUTION,
+				OC.DEACTIVATE_FLAG,
+				OV.CREATOR,
+				OV.CREATED_DATE,
+				OV.MODIFIER,
+				OV.MODIFIED_DATE,
+				OV.RESTRICTION,
+				OC.IMPORTANT_NOTES,
+				OV.IN_CPE_MATCH_FLAG,
+ 				OV.DIVISION
+  			FROM OSS_COMMON OC
+  			LEFT JOIN OSS_VERSION OV
+  			ON OC.OSS_COMMON_ID = OV.OSS_COMMON_ID
+		) T1
+			LEFT OUTER JOIN OSS_LICENSE_DECLARED		T2	ON T1.OSS_ID = T2.OSS_ID AND T2.OSS_LICENSE_IDX  = 1
+			INNER JOIN (
+			SELECT OSS_ID, 
+			CONCAT(IF(MULTI_LICENSE_FLAG = 'N', '0', '1'), IF(DUAL_LICENSE_FLAG = 'N', '0', '1'), IF(VERSION_DIFF_FLAG = 'N', '0', '1')) AS OSS_TYPE
+			FROM OSS_MASTER_LICENSE_FLAG) SUB1 ON T1.OSS_ID = SUB1.OSS_ID
+		WHERE T1.USE_YN = 'Y'		
+		AND T1.OSS_ID = #{ossId}
+	</select>
+	
 	<select id="selectOssLicenseList" parameterType="oss.fosslight.domain.OssMaster" resultType="oss.fosslight.domain.OssLicense">
 		SELECT
 			T1.OSS_ID
@@ -1655,9 +1985,14 @@
 			, T1.DEACTIVATE_FLAG
 			, T1.RESTRICTION
 			, T1.IMPORTANT_NOTES
+			, T1.CVE_ID
+			, T1.CVSS_SCORE
+			, T1.VULN_TYPE
 			, (SELECT GROUP_CONCAT(OSS_VERSION_ALIAS) FROM OSS_VERSION_ALIAS WHERE OSS_ID = T1.OSS_ID) AS OSS_VERSION_ALIAS
 			, (SELECT GROUP_CONCAT(CPE23URI) FROM OSS_INCLUDE_CPE WHERE OSS_COMMON_ID = T1.OSS_COMMON_ID) AS INCLUDE_CPE
 			, (SELECT GROUP_CONCAT(CPE23URI) FROM OSS_EXCLUDE_CPE WHERE OSS_COMMON_ID = T1.OSS_COMMON_ID) AS EXCLUDE_CPE
+			, (SELECT GROUP_CONCAT(IC.SEARCH_CPE23URI SEPARATOR ',') FROM OSS_INCLUDE_CPE IC WHERE IC.OSS_COMMON_ID = T1.OSS_COMMON_ID) AS SEARCH_INCLUDE_CPE
+		    , (SELECT GROUP_CONCAT(EC.SEARCH_CPE23URI SEPARATOR ',') FROM OSS_EXCLUDE_CPE EC WHERE EC.OSS_COMMON_ID = T1.OSS_COMMON_ID) AS SEARCH_EXCLUDE_CPE
 		FROM (
 			SELECT
     			OV.OSS_ID,
@@ -1673,6 +2008,7 @@
     			OV.CVSS_SCORE,
     			OV.CVE_ID,
     			OV.VULN_YN,
+    			OV.VULN_TYPE,
     			OV.VULN_RECHECK,
     			OV.VULN_DATE,
     			OV.LICENSE_TYPE,
@@ -1742,6 +2078,8 @@
 			, (SELECT GROUP_CONCAT(OSS_VERSION_ALIAS) FROM OSS_VERSION_ALIAS WHERE OSS_ID = T1.OSS_ID) AS OSS_VERSION_ALIAS
 			, (SELECT GROUP_CONCAT(CPE23URI) FROM OSS_INCLUDE_CPE WHERE OSS_COMMON_ID = T1.OSS_COMMON_ID) AS INCLUDE_CPE
 			, (SELECT GROUP_CONCAT(CPE23URI) FROM OSS_EXCLUDE_CPE WHERE OSS_COMMON_ID = T1.OSS_COMMON_ID) AS EXCLUDE_CPE
+			, (SELECT GROUP_CONCAT(IC.SEARCH_CPE23URI SEPARATOR ',') FROM OSS_INCLUDE_CPE IC WHERE IC.OSS_COMMON_ID = T1.OSS_COMMON_ID) AS SEARCH_INCLUDE_CPE
+		    , (SELECT GROUP_CONCAT(EC.SEARCH_CPE23URI SEPARATOR ',') FROM OSS_EXCLUDE_CPE EC WHERE EC.OSS_COMMON_ID = T1.OSS_COMMON_ID) AS SEARCH_EXCLUDE_CPE
 		 FROM (
 			SELECT
     			OV.OSS_ID,
@@ -1835,7 +2173,7 @@
 			, T2.LICENSE_ID
 			, T2.OSS_LICENSE_IDX
 			, T2.OSS_LICENSE_COMB
-			, CASE WHEN IFNULL(T2.OSS_LICENSE_TEXT, '') = '' THEN T3.LICENSE_TEXT ELSE T2.OSS_LICENSE_TEXT COLLATE utf8mb4_general_ci END AS OSS_LICENSE_TEXT
+			, CASE WHEN IFNULL(T2.OSS_LICENSE_TEXT, '') = '' THEN T3.LICENSE_TEXT ELSE T2.OSS_LICENSE_TEXT END OSS_LICENSE_TEXT
 			, T2.OSS_COPYRIGHT
 			, T3.LICENSE_NAME
 			, T3.LICENSE_TYPE
@@ -1890,7 +2228,7 @@
 		SELECT
 			T1.OSS_COMMON_ID 
 			, T1.OSS_ID
-			, T4.OSS_NICKNAME COLLATE utf8mb4_general_ci AS OSS_NAME
+			, T4.OSS_NICKNAME AS OSS_NAME
 			, T1.OSS_NAME AS OSS_NAME_TEMP
 			, T1.OSS_VERSION
 			, T1.LICENSE_DIV
@@ -1904,7 +2242,7 @@
 			, T2.LICENSE_ID
 			, T2.OSS_LICENSE_IDX
 			, T2.OSS_LICENSE_COMB
-			, CASE WHEN IFNULL(T2.OSS_LICENSE_TEXT, '') = '' THEN T3.LICENSE_TEXT ELSE T2.OSS_LICENSE_TEXT COLLATE utf8mb4_general_ci END AS OSS_LICENSE_TEXT
+			, CASE WHEN IFNULL(T2.OSS_LICENSE_TEXT, '') = '' THEN T3.LICENSE_TEXT ELSE T2.OSS_LICENSE_TEXT END OSS_LICENSE_TEXT
 			, T2.OSS_COPYRIGHT
 			, T3.LICENSE_NAME
 			, T3.LICENSE_TYPE
@@ -2158,7 +2496,7 @@
 			ON NICK.OSS_COMMON_ID = OC.OSS_COMMON_ID
 		) T2 
 		ON T1.OSS_COMMON_ID = T2.OSS_COMMON_ID 
-		AND T2.OSS_NICKNAME COLLATE utf8mb4_general_ci = #{ossName}
+		AND T2.OSS_NICKNAME = #{ossName}
 		WHERE T1.USE_YN = 'Y'
     	<if test="!@oss.fosslight.util.StringUtil@isEmpty(ossId)">
 		AND T1.OSS_ID <![CDATA[<>]]> #{ossId}
@@ -2876,38 +3214,9 @@
 	<select id="checkNickNameRegOss" parameterType="String" resultType="String">
 		SELECT DISTINCT T1.OSS_NICKNAME 
 		FROM OSS_NICKNAME T1 
-		INNER JOIN (
-			SELECT
-    			OV.OSS_ID,
-    			OC.OSS_COMMON_ID,
-    			OC.OSS_NAME,
-    			OV.OSS_VERSION,
-    			OC.HOMEPAGE,
-				OC.DOWNLOAD_LOCATION,
-    			OC.SUMMARY_DESCRIPTION,
-    			OV.LICENSE_DIV,
-    			OV.USE_YN,
-    			OV.VULN_CPE_NM,
-    			OV.CVSS_SCORE,
-    			OV.CVE_ID,
-    			OV.VULN_YN,
-    			OV.VULN_RECHECK,
-    			OV.VULN_DATE,
-    			OV.LICENSE_TYPE,
-    			OV.OBLIGATION_TYPE,
-    			OV.COPYRIGHT,
-    			OV.ATTRIBUTION,
-				OC.DEACTIVATE_FLAG,
-				OV.CREATOR,
-				OV.CREATED_DATE,
-				OV.MODIFIER,
-				OV.MODIFIED_DATE,
-				OV.RESTRICTION,
-				OV.IN_CPE_MATCH_FLAG
-  			FROM OSS_COMMON OC
-  			LEFT JOIN OSS_VERSION OV
-  			ON OC.OSS_COMMON_ID = OV.OSS_COMMON_ID
-		) T2 ON T1.OSS_COMMON_ID = T2.OSS_COMMON_ID AND T2.USE_YN = 'Y'
+		INNER JOIN OSS_COMMON T2
+		ON T1.OSS_COMMON_ID = T2.OSS_COMMON_ID
+		AND T2.USE_YN = 'Y'
 		WHERE T2.OSS_NAME = #{ossName}
 	</select>
 	
@@ -2915,7 +3224,69 @@
 		UPDATE OSS_VERSION SET LICENSE_TYPE = #{licenseType}, OBLIGATION_TYPE = #{obligationType} WHERE OSS_ID = #{ossId}
 	</update>
 	
+	<select id="getMaxOssCommonId" resultType="int">
+		SELECT MAX(OSS_COMMON_ID) AS OSS_COMMON_ID FROM OSS_COMMON
+	</select>
+	
 	<select id="getOssInfoAll" resultType="oss.fosslight.domain.OssMaster">
+		SELECT
+		    OC.OSS_COMMON_ID,
+		    OV.OSS_ID,
+		    OC.OSS_NAME,
+		    OC.OSS_NAME AS OSS_NAME_TEMP,
+		    OV.OSS_VERSION,
+		    OV.LICENSE_DIV,
+		    OC.DOWNLOAD_LOCATION,
+		    (SELECT GROUP_CONCAT(D.DOWNLOAD_LOCATION ORDER BY D.OSS_DL_IDX SEPARATOR ',') FROM OSS_DOWNLOADLOCATION D WHERE D.OSS_COMMON_ID = OV.OSS_COMMON_ID) AS DOWNLOAD_LOCATION_GROUP,
+		    (SELECT GROUP_CONCAT(D.PURL ORDER BY D.OSS_DL_IDX SEPARATOR ',') FROM OSS_DOWNLOADLOCATION D WHERE D.OSS_COMMON_ID = OV.OSS_COMMON_ID) AS PURL,
+		    OC.HOMEPAGE,
+		    OC.SUMMARY_DESCRIPTION,
+		    OV.ATTRIBUTION,
+		    OV.COPYRIGHT,
+		    OV.CVSS_SCORE,
+		    OV.CVE_ID,
+		    OV.VULN_YN,
+		    OV.VULN_RECHECK,
+		    OV.VULN_DATE,
+		    OV.LICENSE_TYPE,
+		    OV.OBLIGATION_TYPE,
+		    T2.LICENSE_ID,
+		    T2.OSS_LICENSE_IDX,
+		    T2.OSS_LICENSE_COMB,
+		    T2.OSS_COPYRIGHT,
+		    CASE WHEN IFNULL(T3.SHORT_IDENTIFIER, '') = '' THEN T3.LICENSE_NAME ELSE T3.SHORT_IDENTIFIER END AS LICENSE_NAME,
+		    T3.LICENSE_TYPE AS OSS_LICENSE_TYPE,
+		    CONCAT(IF(SUB2.MULTI_LICENSE_FLAG = 'Y', '1', '0'), IF(SUB2.DUAL_LICENSE_FLAG = 'Y', '1', '0'), IF(SUB2.VERSION_DIFF_FLAG = 'Y', '1', '0')) AS OSS_TYPE,
+		    SUB2.MULTI_LICENSE_FLAG,
+		    SUB2.DUAL_LICENSE_FLAG,
+		    SUB2.VERSION_DIFF_FLAG,
+		    (SELECT GROUP_CONCAT(CASE WHEN LM.SHORT_IDENTIFIER IS NULL OR LM.SHORT_IDENTIFIER = '' THEN LM.LICENSE_NAME ELSE LM.SHORT_IDENTIFIER END ORDER BY ODT.OSS_LICENSE_IDX SEPARATOR ', ')
+		     FROM OSS_LICENSE_DETECTED ODT
+		     INNER JOIN LICENSE_MASTER LM ON LM.LICENSE_ID = ODT.LICENSE_ID
+		     WHERE ODT.OSS_ID = OV.OSS_ID) AS DETECTED_LICENSE,
+		    OC.DEACTIVATE_FLAG,
+		    OV.IN_CPE_MATCH_FLAG,
+		    OV.RESTRICTION,
+		    OC.IMPORTANT_NOTES,
+		    (SELECT GROUP_CONCAT(VA.OSS_VERSION_ALIAS SEPARATOR ',') FROM OSS_VERSION_ALIAS VA WHERE VA.OSS_ID = OV.OSS_ID) AS OSS_VERSION_ALIAS,
+		    (SELECT GROUP_CONCAT(IC.CPE23URI SEPARATOR ',') FROM OSS_INCLUDE_CPE IC WHERE IC.OSS_COMMON_ID = OV.OSS_COMMON_ID) AS INCLUDE_CPE,
+		    (SELECT GROUP_CONCAT(EC.CPE23URI SEPARATOR ',') FROM OSS_EXCLUDE_CPE EC WHERE EC.OSS_COMMON_ID = OV.OSS_COMMON_ID) AS EXCLUDE_CPE,
+		    (SELECT GROUP_CONCAT(IC.SEARCH_CPE23URI SEPARATOR ',') FROM OSS_INCLUDE_CPE IC WHERE IC.OSS_COMMON_ID = OV.OSS_COMMON_ID) AS SEARCH_INCLUDE_CPE,
+		    (SELECT GROUP_CONCAT(EC.SEARCH_CPE23URI SEPARATOR ',') FROM OSS_EXCLUDE_CPE EC WHERE EC.OSS_COMMON_ID = OV.OSS_COMMON_ID) AS SEARCH_EXCLUDE_CPE,
+		    OV.CREATOR,
+		    OV.CREATED_DATE,
+		    OV.MODIFIER,
+		    OV.MODIFIED_DATE,
+	 	    OV.DIVISION,
+	 	    OV.VULN_TYPE
+		FROM OSS_VERSION OV
+		INNER JOIN OSS_COMMON OC ON OC.OSS_COMMON_ID = OV.OSS_COMMON_ID
+		INNER JOIN OSS_LICENSE_DECLARED T2 ON T2.OSS_ID = OV.OSS_ID
+		INNER JOIN LICENSE_MASTER T3 ON T3.LICENSE_ID = T2.LICENSE_ID
+		LEFT JOIN OSS_MASTER_LICENSE_FLAG SUB2 ON SUB2.OSS_ID = OV.OSS_ID
+		WHERE OV.USE_YN = 'Y'
+		AND OC.OSS_COMMON_ID BETWEEN #{startOssCommonId} AND #{endOssCommonId}
+<!-- 		
 		SELECT 
 			T1.OSS_COMMON_ID, T1.OSS_ID, T1.OSS_NAME, T1.OSS_NAME AS OSS_NAME_TEMP,T1.OSS_VERSION,T1.LICENSE_DIV,T1.DOWNLOAD_LOCATION
 			,(SELECT GROUP_CONCAT(D.DOWNLOAD_LOCATION ORDER BY D.OSS_DL_IDX ASC) FROM OSS_DOWNLOADLOCATION D WHERE D.OSS_COMMON_ID = T1.OSS_COMMON_ID) AS DOWNLOAD_LOCATION_GROUP
@@ -2978,7 +3349,7 @@
 			INNER JOIN OSS_LICENSE_DECLARED T2 ON T1.OSS_ID = T2.OSS_ID
 			INNER JOIN LICENSE_MASTER T3 ON T2.LICENSE_ID = T3.LICENSE_ID
 			LEFT OUTER JOIN OSS_MASTER_LICENSE_FLAG SUB2 ON T1.OSS_ID = SUB2.OSS_ID
-		WHERE T1.USE_YN = 'Y'
+		WHERE T1.USE_YN = 'Y' -->
 		<!-- ORDER BY T1.OSS_ID, T2.OSS_LICENSE_IDX -->
 	</select>
 	
@@ -3008,6 +3379,14 @@
 		    , (SELECT GROUP_CONCAT(OSS_VERSION_ALIAS) FROM OSS_VERSION_ALIAS WHERE OSS_ID = T1.OSS_ID) AS OSS_VERSION_ALIAS
 			, (SELECT GROUP_CONCAT(CPE23URI) FROM OSS_INCLUDE_CPE WHERE OSS_COMMON_ID = T1.OSS_COMMON_ID) AS INCLUDE_CPE
 			, (SELECT GROUP_CONCAT(CPE23URI) FROM OSS_EXCLUDE_CPE WHERE OSS_COMMON_ID = T1.OSS_COMMON_ID) AS EXCLUDE_CPE
+			, (SELECT GROUP_CONCAT(IC.SEARCH_CPE23URI SEPARATOR ',') FROM OSS_INCLUDE_CPE IC WHERE IC.OSS_COMMON_ID = T1.OSS_COMMON_ID) AS SEARCH_INCLUDE_CPE
+		    , (SELECT GROUP_CONCAT(EC.SEARCH_CPE23URI SEPARATOR ',') FROM OSS_EXCLUDE_CPE EC WHERE EC.OSS_COMMON_ID = T1.OSS_COMMON_ID) AS SEARCH_EXCLUDE_CPE
+			, T1.CREATOR
+		    , T1.CREATED_DATE
+		    , T1.MODIFIER
+		    , T1.MODIFIED_DATE
+		    , T1.DIVISION
+		    , T1.VULN_TYPE
 		FROM 
 			(
 				SELECT
@@ -3037,7 +3416,9 @@
 					OV.MODIFIED_DATE,
 					OV.RESTRICTION,
 					OC.IMPORTANT_NOTES,
-					OV.IN_CPE_MATCH_FLAG
+					OV.IN_CPE_MATCH_FLAG,
+ 					OV.DIVISION,
+ 					OV.VULN_TYPE
   				FROM OSS_COMMON OC
   				LEFT JOIN OSS_VERSION OV
   				ON OC.OSS_COMMON_ID = OV.OSS_COMMON_ID
@@ -3046,7 +3427,8 @@
 			INNER JOIN LICENSE_MASTER T3 ON T2.LICENSE_ID = T3.LICENSE_ID
 			LEFT OUTER JOIN OSS_MASTER_LICENSE_FLAG SUB2 ON T1.OSS_ID = SUB2.OSS_ID
 		WHERE T1.USE_YN = 'Y'
-		AND T1.OSS_ID = #{ossId}
+		AND T1.OSS_ID IS NOT NULL
+		AND T1.OSS_COMMON_ID = (SELECT OSS_COMMON_ID FROM OSS_VERSION WHERE OSS_ID = #{ossId})
 	</select>
 	
 	<select id="getOssNickNameListByOssCommonId" parameterType="string" resultType="oss.fosslight.domain.OssMaster">
@@ -3059,7 +3441,7 @@
 	<select id="getOssInfoAllWithNick" resultType="oss.fosslight.domain.OssMaster">
 		SELECT T1.OSS_COMMON_ID
 			 , T1.OSS_ID
-			 , T4.OSS_NICKNAME COLLATE utf8mb4_general_ci AS OSS_NAME
+			 , T4.OSS_NICKNAME AS OSS_NAME
 			 , T1.OSS_NAME AS OSS_NAME_TEMP
 			 , T1.OSS_VERSION
 			 , T1.DEACTIVATE_FLAG
@@ -3080,10 +3462,10 @@
 		 GROUP BY T1.OSS_NAME, T4.OSS_NICKNAME
 	</select>
 	
-	<select id="getOssInfoWithNickByOssId" parameterType="string" resultType="oss.fosslight.domain.OssMaster">
+	<select id="getOssInfoAllWithNickByOssId" parameterType="string" resultType="oss.fosslight.domain.OssMaster">
 		SELECT T1.OSS_COMMON_ID
 			 , T1.OSS_ID
-			 , T4.OSS_NICKNAME COLLATE utf8mb4_general_ci AS OSS_NAME
+			 , T4.OSS_NICKNAME AS OSS_NAME
 			 , T1.OSS_NAME AS OSS_NAME_TEMP
 			 , T1.OSS_VERSION
 			 , T1.DEACTIVATE_FLAG
@@ -3098,11 +3480,20 @@
 		  		FROM OSS_COMMON OC
   				LEFT JOIN OSS_VERSION OV
   				ON OC.OSS_COMMON_ID = OV.OSS_COMMON_ID
+  				WHERE OV.OSS_ID = #{ossId}
 		  	) T1
 		 INNER JOIN OSS_NICKNAME T4 ON T1.OSS_COMMON_ID = T4.OSS_COMMON_ID
 		 WHERE T1.USE_YN = 'Y'
-		 AND T1.OSS_ID = #{ossId}
 		 GROUP BY T1.OSS_NAME, T4.OSS_NICKNAME
+	</select>
+	
+	<select id="getOssInfoWithNickByOssId" parameterType="string" resultType="oss.fosslight.domain.OssMaster">
+		SELECT T1.OSS_COMMON_ID, T4.OSS_NICKNAME
+		FROM OSS_COMMON T1
+		INNER JOIN OSS_NICKNAME T4 
+		ON T1.OSS_COMMON_ID = T4.OSS_COMMON_ID
+		WHERE T1.USE_YN = 'Y'
+		AND T1.OSS_COMMON_ID = (SELECT OSS_COMMON_ID FROM OSS_VERSION WHERE OSS_ID = #{ossId})
 	</select>
 	
 	<select id="getOssAllNickNameList" resultType="oss.fosslight.domain.OssMaster">SELECT OSS_COMMON_ID, GROUP_CONCAT(OSS_NICKNAME) AS OSS_NICKNAME FROM OSS_NICKNAME GROUP BY OSS_COMMON_ID</select>
@@ -3151,7 +3542,9 @@
 		FROM (
 			SELECT T1.OSS_NAME 
 				  , (CASE 
-				  		  WHEN IFNULL(T2.DOWNLOAD_LOCATION, T1.DOWNLOAD_LOCATION) LIKE CONCAT('%', #{downloadLocation}) THEN 1
+				  	  <if test="!@oss.fosslight.util.StringUtil@isEmpty(purl)">
+                    	  WHEN IFNULL(T2.PURL, '') = #{purl} THEN 1
+                	  </if>
 						  WHEN IFNULL(T2.DOWNLOAD_LOCATION, T1.DOWNLOAD_LOCATION) LIKE CONCAT(#{downloadLocation},'%') THEN 2
 						  ELSE 3
 					  END) AS S_ORDER
@@ -3326,19 +3719,26 @@
 		SELECT * FROM OSS_DOWNLOADLOCATION WHERE OSS_COMMON_ID = #{ossCommonId} ORDER BY OSS_DL_IDX
 	</select>
 	
-	<select id="selectOssIncludeCpeList" parameterType="oss.fosslight.domain.OssMaster" resultType="string">
-		SELECT CPE23URI FROM OSS_INCLUDE_CPE
+	<select id="selectOssIncludeCpeList" parameterType="oss.fosslight.domain.OssMaster" resultType="oss.fosslight.domain.OssMaster">
+		SELECT GROUP_CONCAT(DISTINCT CPE23URI SEPARATOR ',') AS INCLUDE_CPE, GROUP_CONCAT(DISTINCT SEARCH_CPE23URI SEPARATOR ',') AS SEARCH_INCLUDE_CPE
+		FROM OSS_INCLUDE_CPE
 		<if test="!@oss.fosslight.util.StringUtil@isEmpty(ossCommonId)">
 			WHERE OSS_COMMON_ID = #{ossCommonId}
 		</if>
 	</select>
 	
-	<select id="notExistsOssIncludeCpeListByOssCommonId" parameterType="oss.fosslight.domain.OssMaster" resultType="string">
-		SELECT CPE23URI FROM OSS_INCLUDE_CPE WHERE OSS_COMMON_ID != #{ossCommonId}
+	<select id="notExistsOssIncludeCpeListByOssCommonId" parameterType="oss.fosslight.domain.OssMaster" resultType="oss.fosslight.domain.OssMaster">
+		SELECT GROUP_CONCAT(OIC.CPE23URI) AS INCLUDE_CPE, GROUP_CONCAT(OIC.SEARCH_CPE23URI) AS SEARCH_INCLUDE_CPE
+		FROM OSS_INCLUDE_CPE OIC
+		INNER JOIN OSS_VERSION OV
+		ON OIC.OSS_COMMON_ID = OV.OSS_COMMON_ID
+		AND IFNULL(OV.IN_CPE_MATCH_FLAG, '') = 'Y'
+		WHERE OIC.OSS_COMMON_ID != #{ossCommonId}
 	</select>
 	
-	<select id="selectOssExcludeCpeList" parameterType="oss.fosslight.domain.OssMaster" resultType="string">
-		SELECT CPE23URI FROM OSS_EXCLUDE_CPE
+	<select id="selectOssExcludeCpeList" parameterType="oss.fosslight.domain.OssMaster" resultType="oss.fosslight.domain.OssMaster">
+		SELECT GROUP_CONCAT(DISTINCT CPE23URI SEPARATOR ',') AS EXCLUDE_CPE, GROUP_CONCAT(DISTINCT SEARCH_CPE23URI SEPARATOR ',') AS SEARCH_EXCLUDE_CPE
+		FROM OSS_EXCLUDE_CPE
 		<if test="!@oss.fosslight.util.StringUtil@isEmpty(ossCommonId)">
 			WHERE OSS_COMMON_ID = #{ossCommonId}
 		</if>
@@ -3705,6 +4105,7 @@
 		SELECT COUNT(*) AS CNT 
 		  FROM OSS_ANALYSIS_MAP
 		 WHERE REFERENCE_ID = #{prjId}
+		   AND IFNULL(COMMENTS_FLAG, '') = 'F'
 		 <if test="@oss.fosslight.util.StringUtil@equalsIgnoreCase(startAnalysisFlag,'Y')">
 			AND ANALYSIS_YN = #{startAnalysisFlag}
 			<if test="!@oss.fosslight.util.StringUtil@isEmpty(csvComponentIdList)">
@@ -3779,10 +4180,11 @@
 		  	 , COMPLETE_YN
 		  	 , REFERENCE_OSS_ID
 			 , REFERENCE_DIV
+			 , JOB_SEQ
 		  FROM OSS_ANALYSIS_MAP
 		 WHERE REFERENCE_ID = #{prjId}
 		 <if test="@oss.fosslight.util.StringUtil@equalsIgnoreCase(startAnalysisFlag,'Y')">
-		   AND ANALYSIS_YN = #{startAnalysisFlag}
+		   	AND ANALYSIS_YN = #{startAnalysisFlag}
 		   	<if test="!@oss.fosslight.util.StringUtil@isEmpty(csvComponentIdList)">
 		   		AND COMPONENT_ID IN (
 		   		<foreach item="id" index="index" collection="csvComponentIdList" separator=",">
@@ -3790,6 +4192,7 @@
 				</foreach>
 				)
 			</if>
+			AND IFNULL(COMMENTS_FLAG, '') = 'F'
 		 ORDER BY COMPONENT_ID ASC
 			 <include refid="limitPage"/>
 		 </if>
@@ -3818,6 +4221,9 @@
 		  , ANALYSIS_END_DATE
 		  , MODIFIED_DATE
 		  , MODIFIER
+		  <if test="!@oss.fosslight.util.StringUtil@isEmpty(jobSeq)">
+		  	, JOB_SEQ
+		  </if>
 		) VALUES (
 			#{prjId}
 		  , 'PROGRESS'
@@ -3833,20 +4239,23 @@
 		  , now()
 		  , null
 		  , now()
-		  <choose>
-			  <when test="@oss.fosslight.util.StringUtil@isEmpty(creator)">
-			  , 'oscAdmin'
-			  </when>
-			  <otherwise>
-			  , #{creator}
-			  </otherwise>
-		  </choose>
+		<choose>
+			<when test="@oss.fosslight.util.StringUtil@isEmpty(creator)">
+				, 'oscAdmin'
+			</when>
+			<otherwise>
+				, #{creator}
+			</otherwise>
+		</choose>
+		<if test="!@oss.fosslight.util.StringUtil@isEmpty(jobSeq)">
+			, #{jobSeq}
+		</if>
 		) ON DUPLICATE KEY UPDATE
 			STATUS					= 'PROGRESS'
 		  , ANALYSIS_START_DATE 	= now()
 		  , ANALYSIS_END_DATE		= null
 		  , MODIFIED_DATE 			= now()
-		  <choose>
+		<choose>
 			<when test="@oss.fosslight.util.StringUtil@isEmpty(creator)">
 		    	, MODIFIER			= 'oscAdmin'
 		    </when>
@@ -3854,6 +4263,10 @@
 		    	, MODIFIER 			= #{creator}
 		    </otherwise>
 		</choose>
+		  , SEND_MAIL_FLAG			= 'N'
+		<if test="!@oss.fosslight.util.StringUtil@isEmpty(jobSeq)">
+			, JOB_SEQ				= #{jobSeq}
+		</if>
 	</insert>
 	
 	<select id="getOssAnalysisStatus" parameterType="string" resultType="string">
@@ -4233,72 +4646,38 @@
 			SELECT REPLACE(NVD.PRODUCT, ' ', '_') AS PRODUCT
 				 	, NVD.VERSION
 				 	, NVD.CVE_ID
-					, CONCAT(NVD.VENDOR, ':', NVD.PRODUCT) AS CRITERIA
+					, NVD.VENDORPRODUCT AS CRITERIA
 			FROM NVD_DATA_V3 NVD
 			WHERE (
-				NVD.PRODUCT = REPLACE(#{ossName}, ' ', '_')
+				NVD.PRODUCT = #{ossName}
 				<if test="!@oss.fosslight.util.StringUtil@isEmpty(ossNameTemp)">
-				 	OR NVD.PRODUCT = REPLACE(#{ossNameTemp}, ' ', '_')
+				 	OR NVD.PRODUCT = #{ossNameTemp}
 				</if>
-				<if test="!@oss.fosslight.util.StringUtil@isEmpty(ossNicknames)">
+				<if test="ossNicknames != null">
 			 		<foreach item="item" index="index" collection="ossNicknames">
-						OR NVD.PRODUCT = REPLACE(#{item}, ' ', '_')
+						OR NVD.PRODUCT = #{item}
+					</foreach>
+				</if>
+				<if test="dashOssNameList != null">
+			 		<foreach item="item" index="index" collection="dashOssNameList">
+						OR NVD.PRODUCT = #{item}
 					</foreach>
 				</if>
 			)
 			<if test="@oss.fosslight.util.StringUtil@notEquals('-', ossVersion)">
 				AND NVD.VERSION = #{ossVersion}
 			</if>
+			<if test="excludeCpes != null">
+				AND NVD.VENDORPRODUCT NOT IN
+				<foreach item="item" collection="excludeCpes" open="(" close=")" separator=",">
+					#{item}
+				</foreach>
+			</if>
 			GROUP BY NVD.CVE_ID
 		) NVD
 		INNER JOIN NVD_CVE_V3 CVE
 		ON NVD.CVE_ID = CVE.CVE_ID
 		ORDER BY CVE.CVSS_SCORE DESC, CVE.MODI_DATE DESC
-		LIMIT 20
-	</select>
-	
-	<select id="selectMultiOssList" parameterType="oss.fosslight.domain.OssMaster" resultType="string">
-		SELECT 
-			T1.OSS_NAME
-        FROM (
-			SELECT
-    			OV.OSS_ID,
-    			OC.OSS_COMMON_ID,
-    			OC.OSS_NAME,
-    			OV.OSS_VERSION,
-    			OC.HOMEPAGE,
-				OC.DOWNLOAD_LOCATION,
-    			OC.SUMMARY_DESCRIPTION,
-    			OV.LICENSE_DIV,
-    			OV.USE_YN,
-    			OV.VULN_CPE_NM,
-    			OV.CVSS_SCORE,
-    			OV.CVE_ID,
-    			OV.VULN_YN,
-    			OV.VULN_RECHECK,
-    			OV.VULN_DATE,
-    			OV.LICENSE_TYPE,
-    			OV.OBLIGATION_TYPE,
-    			OV.COPYRIGHT,
-    			OV.ATTRIBUTION,
-				OC.DEACTIVATE_FLAG,
-				OV.CREATOR,
-				OV.CREATED_DATE,
-				OV.MODIFIER,
-				OV.MODIFIED_DATE,
-				OV.RESTRICTION,
-				OV.IN_CPE_MATCH_FLAG
-  			FROM OSS_COMMON OC
-  			LEFT JOIN OSS_VERSION OV
-  			ON OC.OSS_COMMON_ID = OV.OSS_COMMON_ID
-		) T1
-        WHERE T1.USE_YN = 'Y'
-        <if test="!@oss.fosslight.util.StringUtil@isEmpty(cveId)">
-        	AND T1.VULN_YN = 'Y' 
-            AND T1.CVE_ID = #{cveId}
-        </if>
-		GROUP BY T1.OSS_NAME
-		HAVING COUNT(T1.OSS_NAME) > 1
 	</select>
 	
 	<select id="getDeactivateOssList" resultType="string">
@@ -4488,10 +4867,12 @@
     <insert id="insertOssIncludeCpe" parameterType="oss.fosslight.domain.OssMaster">
 		INSERT INTO OSS_INCLUDE_CPE (
 			OSS_COMMON_ID,
-			CPE23URI
+			CPE23URI,
+			SEARCH_CPE23URI
 		) VALUES (
 			#{ossCommonId},
-			#{includeCpe}
+			#{includeCpe},
+			CASE WHEN #{includeCpe} LIKE 'cpe:2.3:%' THEN CONCAT(SUBSTRING_INDEX(SUBSTRING_INDEX(#{includeCpe}, ':', 4), ':', -1 ), '-', SUBSTRING_INDEX(SUBSTRING_INDEX(#{includeCpe}, ':', 5), ':', -1 )) ELSE REPLACE(#{includeCpe}, ':', '-') END
 		)
 	</insert>
     
@@ -4506,10 +4887,12 @@
 	<insert id="insertOssExcludeCpe" parameterType="oss.fosslight.domain.OssMaster">
 		INSERT INTO OSS_EXCLUDE_CPE (
 			OSS_COMMON_ID,
-			CPE23URI
+			CPE23URI,
+			SEARCH_CPE23URI
 		) VALUES (
 			#{ossCommonId},
-			#{excludeCpe}
+			#{excludeCpe},
+			CASE WHEN #{excludeCpe} LIKE 'cpe:2.3:%' THEN CONCAT(SUBSTRING_INDEX(SUBSTRING_INDEX(#{excludeCpe}, ':', 4), ':', -1 ), '-', SUBSTRING_INDEX(SUBSTRING_INDEX(#{excludeCpe}, ':', 5), ':', -1 )) ELSE REPLACE(#{excludeCpe}, ':', '-') END
 		)
 	</insert>
 	
@@ -4634,13 +5017,263 @@
 	    SELECT OC.OSS_NAME, IFNULL(DOWN.DOWNLOAD_LOCATION, OC.DOWNLOAD_LOCATION) AS DOWNLOAD_LOCATION
 	    FROM OSS_DOWNLOADLOCATION DOWN
 	    JOIN OSS_COMMON OC ON DOWN.OSS_COMMON_ID = OC.OSS_COMMON_ID
-	    WHERE IFNULL(DOWN.DOWNLOAD_LOCATION, OC.DOWNLOAD_LOCATION) IN
+	    WHERE 
+			TRIM(LEADING 'www.' FROM
+				CASE
+			        WHEN LOCATE('://', IFNULL(DOWN.DOWNLOAD_LOCATION, OC.DOWNLOAD_LOCATION)) > 0
+			        THEN SUBSTRING(IFNULL(DOWN.DOWNLOAD_LOCATION, OC.DOWNLOAD_LOCATION), LOCATE('://', IFNULL(DOWN.DOWNLOAD_LOCATION, OC.DOWNLOAD_LOCATION)) + 3)
+			        ELSE IFNULL(DOWN.DOWNLOAD_LOCATION, OC.DOWNLOAD_LOCATION)
+			    END
+			)
+		    IN
 	      <foreach item="url" collection="urls" open="(" separator="," close=")">
 	          #{url}
 	      </foreach>
 	</select>
+
+	<select id="selectBulkOssInfoByExactUrls" resultType="oss.fosslight.domain.ProjectIdentification">
+        SELECT OC.OSS_NAME,
+            CASE
+                WHEN LOCATE('://', DOWN.DOWNLOAD_LOCATION) > 0
+                     AND SUBSTRING(DOWN.DOWNLOAD_LOCATION, LOCATE('://', DOWN.DOWNLOAD_LOCATION) + 3) IN
+                        <foreach item="url" collection="urls" open="(" separator="," close=")">
+                            #{url}
+                        </foreach>
+                THEN DOWN.DOWNLOAD_LOCATION
+                WHEN DOWN.DOWNLOAD_LOCATION IN
+                    <foreach item="url" collection="urls" open="(" separator="," close=")">
+                        #{url}
+                    </foreach>
+                THEN DOWN.DOWNLOAD_LOCATION
+                ELSE OC.DOWNLOAD_LOCATION
+            END AS DOWNLOAD_LOCATION
+        FROM OSS_COMMON OC
+        LEFT JOIN OSS_DOWNLOADLOCATION DOWN ON OC.OSS_COMMON_ID = DOWN.OSS_COMMON_ID
+        WHERE
+            (
+                CASE
+                    WHEN LOCATE('://', DOWN.DOWNLOAD_LOCATION) > 0
+                    THEN SUBSTRING(DOWN.DOWNLOAD_LOCATION, LOCATE('://', DOWN.DOWNLOAD_LOCATION) + 3)
+                    ELSE DOWN.DOWNLOAD_LOCATION
+                END
+                IN
+              <foreach item="url" collection="urls" open="(" separator="," close=")">
+                  #{url}
+              </foreach>
+            )
+            OR
+            (
+                CASE
+                    WHEN LOCATE('://', OC.DOWNLOAD_LOCATION) > 0
+                    THEN SUBSTRING(OC.DOWNLOAD_LOCATION, LOCATE('://', OC.DOWNLOAD_LOCATION) + 3)
+                    ELSE OC.DOWNLOAD_LOCATION
+                END
+                IN
+              <foreach item="url" collection="urls" open="(" separator="," close=")">
+                  #{url}
+              </foreach>
+            )
+	</select>
 	
 	<update id="updateSendMailFlagForCoReviewerEmails">
-		UPDATE OSS_ANALYSIS_STATUS SET SEND_MAIL_FLAG = 'Y' WHERE SEND_MAIL_FLAG = 'N'
+		UPDATE OSS_ANALYSIS_STATUS
+		SET SEND_MAIL_FLAG = 'Y', STATUS = 'FAIL'
+		WHERE SEND_MAIL_FLAG = 'N'
 	</update>
+	
+	<select id="checkExistsOssNicknameBulk" resultType="oss.fosslight.domain.OssMaster">
+		SELECT OV.OSS_ID, OC.OSS_COMMON_ID, OC.OSS_NAME, OC.OSS_NAME AS OSS_NAME_TEMP, OV.OSS_VERSION
+        FROM (
+            SELECT *  
+            FROM OSS_COMMON
+            <if test="ossNicknames != null and ossNicknames.size() > 0">
+            	WHERE OSS_NAME IN
+            	<foreach item="item" collection="ossNicknames" open="(" separator="," close=")">
+	                #{item}
+	            </foreach>
+            </if>
+        ) OC
+        LEFT JOIN OSS_VERSION OV ON OC.OSS_COMMON_ID = OV.OSS_COMMON_ID
+        WHERE OV.USE_YN = 'Y'
+        
+        UNION ALL
+        
+        SELECT OV.OSS_ID, OC.OSS_COMMON_ID, NICK.OSS_NICKNAME AS OSS_NAME, OC.OSS_NAME AS OSS_NAME_TEMP, OV.OSS_VERSION
+        FROM (
+            SELECT *  
+            FROM OSS_NICKNAME
+            <if test="ossNicknames != null and ossNicknames.size() > 0">
+            	WHERE OSS_NICKNAME IN
+            	<foreach item="item" collection="ossNicknames" open="(" separator="," close=")">
+	                #{item}
+	            </foreach>
+            </if>
+        ) NICK
+        INNER JOIN OSS_COMMON OC ON NICK.OSS_COMMON_ID = OC.OSS_COMMON_ID
+        LEFT JOIN OSS_VERSION OV ON OC.OSS_COMMON_ID = OV.OSS_COMMON_ID
+        WHERE OV.USE_YN = 'Y'
+	</select>
+	
+	<select id="checkExistsOssDownloadLocationBulk" resultType="oss.fosslight.domain.OssMaster">
+		SELECT A.OSS_NAME, MIN(A.DOWNLOAD_LOCATION) AS DOWNLOAD_LOCATION, MIN(A.S_ORDER) AS S_ORDER 
+		FROM (
+			SELECT T1.OSS_NAME,
+					IFNULL(T2.DOWNLOAD_LOCATION, T1.DOWNLOAD_LOCATION) AS DOWNLOAD_LOCATION,
+					<choose>
+                		<when test="urls != null and urls.size() > 0">
+                			CASE
+                			<foreach item="loc" collection="urls">
+		                        WHEN IFNULL(T2.DOWNLOAD_LOCATION, T1.DOWNLOAD_LOCATION) LIKE CONCAT('%', #{loc}) THEN 1
+		                        WHEN IFNULL(T2.DOWNLOAD_LOCATION, T1.DOWNLOAD_LOCATION) LIKE CONCAT(#{loc}, '%') THEN 2
+		                    </foreach>
+		                    	ELSE 3
+		                    END
+                		</when>
+                		<otherwise>3</otherwise>
+            		</choose> AS S_ORDER
+				FROM OSS_COMMON T1
+	  			LEFT JOIN OSS_DOWNLOADLOCATION T2 ON T1.OSS_COMMON_ID = T2.OSS_COMMON_ID
+			    WHERE T1.USE_YN = 'Y' 
+			   	AND (
+			   		<foreach item="loc" collection="urls" separator="OR">
+                        IFNULL(T2.DOWNLOAD_LOCATION, T1.DOWNLOAD_LOCATION) LIKE CONCAT('%', #{loc}, '%')
+                    </foreach>
+			   	)
+		) A
+		WHERE 1 = 1
+		GROUP BY A.OSS_NAME
+		ORDER BY A.S_ORDER
+    </select>
+    
+    <select id="checkExistsHomepageBulk" resultType="oss.fosslight.domain.OssMaster">
+		SELECT A.OSS_NAME, MIN(A.HOMEPAGE) AS HOMEPAGE, MIN(A.S_ORDER) AS S_ORDER 
+		FROM (
+			SELECT T1.OSS_NAME, T1.HOMEPAGE,
+					<choose>
+                		<when test="urls != null and urls.size() > 0">
+                			CASE
+                			<foreach item="loc" collection="urls">
+		                        WHEN T1.HOMEPAGE LIKE CONCAT('%', #{loc}) THEN 1
+		                        WHEN T1.HOMEPAGE LIKE CONCAT(#{loc}, '%') THEN 2
+		                    </foreach>
+		                    	ELSE 3
+		                    END
+                		</when>
+                		<otherwise>3</otherwise>
+            		</choose> AS S_ORDER
+				FROM OSS_COMMON T1
+			    WHERE T1.USE_YN = 'Y' 
+			   	AND (
+			   		<foreach item="loc" collection="urls" separator="OR">
+                        T1.HOMEPAGE LIKE CONCAT('%', #{loc}, '%')
+                    </foreach>
+			   	)
+		) A
+		WHERE 1 = 1
+		GROUP BY A.OSS_NAME
+		ORDER BY A.S_ORDER
+    </select>
+    
+    <select id="selectAnalysisListWithoutCoReviewer" parameterType="string" resultType="string">
+		SELECT OAM.COMPONENT_ID 
+		FROM OSS_ANALYSIS_STATUS OAS
+		INNER JOIN OSS_ANALYSIS_MAP OAM
+		ON OAS.PRJ_ID = OAM.REFERENCE_ID
+		AND OAS.STATUS = 'PROGRESS'
+		WHERE OAM.REFERENCE_ID = #{prjId} 
+		AND IFNULL(OAM.COREVIEWER_YN, '') = 'N'
+	</select>
+	
+	<update id="updateAnalysisComments" parameterType="string">
+		UPDATE OSS_ANALYSIS_MAP
+		SET COMMENTS_FLAG = #{commentsFlag}, COMMENTS = #{comments}, COREVIEWER_YN = 'Y'
+		WHERE REFERENCE_ID = #{prjId}
+		AND COMPONENT_ID = #{componentId}
+	</update>
+
+	<insert id="insertOrUpdateLicenseScanResult" parameterType="map">
+		INSERT INTO LICENSE_SCAN_RESULT (OSS_COMMON_ID, OSS_ID, DECLARED, FULL_LIC, NEED_REVIEW, CREATE_DATE, CREATOR, MODIFIED_DATE, MODIFIER)
+		VALUES (#{ossAnalysis.ossCommonId}, #{ossAnalysis.referenceOssId}, #{ossAnalysis.askalonoLicense}, #{ossAnalysis.scancodeLicense}, #{ossAnalysis.needReviewLicenseAskalono}, NOW(), #{loginUserName}, NOW(), #{loginUserName})
+		ON DUPLICATE KEY UPDATE
+		    OSS_ID     = VALUES(OSS_ID),
+		    DECLARED   = VALUES(DECLARED),
+		    FULL_LIC   = VALUES(FULL_LIC),
+		    NEED_REVIEW = VALUES(NEED_REVIEW),
+		    MODIFIED_DATE = NOW(),
+		    MODIFIER = #{loginUserName}
+	</insert>
+	
+	<select id="selectOssAnalysisOne" parameterType="oss.fosslight.domain.OssMaster" resultType="oss.fosslight.domain.OssAnalysis">
+		SELECT * FROM OSS_ANALYSIS_MAP WHERE COMPONENT_ID = #{componentId}
+	</select>
+	
+	<select id="updateEntAnalysisJobDetails" parameterType="string">
+		UPDATE ENT_ANALYSIS_JOB_DETAILS
+    	SET REFERENCE_OSS_ID = #{ossId}
+		WHERE JOB_SEQ = #{jobSeq}
+	    AND OSS_NAME = #{ossName}
+	    AND OSS_VERSION = #{ossVersion}
+	</select>
+	
+	<update id="updateDivisionOssVersion" parameterType="string">
+		UPDATE OSS_VERSION OV
+		JOIN ENT_ANALYSIS_JOB EAJ ON EAJ.JOB_SEQ = #{jobSeq}
+		SET OV.DIVISION = EAJ.DIVISION
+		WHERE OV.OSS_ID = #{ossId}
+	</update>
+	
+	<select id="getVulnerabilityInfoWithOutVer" parameterType="oss.fosslight.domain.OssMaster" resultType="oss.fosslight.domain.Vulnerability">
+    	SELECT NVD.PRODUCT, '-' AS VERSION, NVD.VENDOR, CVE.CVE_ID, CVE.CVSS_SCORE, CVE.MODI_DATE 
+		FROM NVD_DATA_V3 NVD
+		INNER JOIN (
+			SELECT MIN(NVD.PRODUCT) AS PRODUCT, NVD.CVE_ID, MIN(NVD.VERSION) AS VERSION
+	    	FROM NVD_DATA_V3 NVD
+	    	WHERE NVD.PRODUCT = #{ossName}
+	    	GROUP BY NVD.CVE_ID
+	    	
+	    	<if test="@oss.fosslight.util.StringUtil@isEmpty(ossNameTemp)">
+	    		UNION ALL
+	    	
+		    	SELECT MIN(NVD.PRODUCT) AS PRODUCT, NVD.CVE_ID, MIN(NVD.VERSION) AS VERSION
+		    	FROM NVD_DATA_V3 NVD
+		    	WHERE NVD.PRODUCT = #{ossNameTemp}
+		    	GROUP BY NVD.CVE_ID
+	    	</if>
+	    	
+	    	<if test="ossNicknames != null">
+	    		<foreach item="item" collection="ossNicknames">
+	    			UNION ALL
+	    			
+	    			SELECT MIN(NVD.PRODUCT) AS PRODUCT, NVD.CVE_ID, MIN(NVD.VERSION) AS VERSION
+			    	FROM NVD_DATA_V3 NVD
+			    	WHERE NVD.PRODUCT = #{item}
+			    	GROUP BY NVD.CVE_ID
+	    		</foreach>
+	    	</if>
+	    	
+	    	<if test="dashOssNameList != null">
+	    		<foreach item="item" collection="dashOssNameList">
+	    			UNION ALL
+	    			
+	    			SELECT MIN(NVD.PRODUCT) AS PRODUCT, NVD.CVE_ID, MIN(NVD.VERSION) AS VERSION
+			    	FROM NVD_DATA_V3 NVD
+			    	WHERE NVD.PRODUCT = #{item}
+			    	GROUP BY NVD.CVE_ID
+	    		</foreach>
+	    	</if>
+		)  NVD2
+		ON NVD.PRODUCT = NVD2.PRODUCT
+		AND NVD.VERSION = NVD2.VERSION
+		AND NVD.CVE_ID = NVD2.CVE_ID
+		INNER JOIN NVD_CVE_V3 CVE
+		ON NVD.CVE_ID = CVE.CVE_ID
+		WHERE 1=1
+		<if test="excludeCpes != null">
+			AND NVD.VENDORPRODUCT NOT IN
+			<foreach item="item" collection="excludeCpes" open="(" close=")" separator=",">
+				#{item}
+			</foreach>
+		</if>
+		ORDER BY CVE.CVSS_SCORE DESC
+	</select>
 </mapper>

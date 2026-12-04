@@ -7,6 +7,8 @@ package oss.fosslight.domain;
 
 import java.io.File;
 import java.io.FilenameFilter;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.PreparedStatement;
@@ -18,6 +20,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Calendar;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -36,6 +39,7 @@ import javax.mail.internet.MimeMessage;
 import javax.mail.internet.MimeUtility;
 import javax.mail.util.ByteArrayDataSource;
 
+import org.apache.commons.collections.MapUtils;
 import org.jsoup.Jsoup;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.http.HttpMethod;
@@ -168,6 +172,7 @@ public class CoMailManager extends CoTopComponent {
 					|| CoConstDef.CD_MAIL_TYPE_OSS_UPDATE.equals(bean.getMsgType())
 					|| CoConstDef.CD_MAIL_TYPE_ADDNICKNAME_UPDATE.equals(bean.getMsgType())
 					|| CoConstDef.CD_MAIL_TYPE_OSS_CHANGE_NAME.equals(bean.getMsgType())
+					|| CoConstDef.CD_MAIL_TYPE_OSS_VULNERABILITIES_UPDATED.equals(bean.getMsgType())
 					|| CoConstDef.CD_MAIL_TYPE_OSS_ADDED_COMMENT.equals(bean.getMsgType())
 					|| CoConstDef.CD_MAIL_TYPE_OSS_MODIFIED_COMMENT.equals(bean.getMsgType())
 					|| CoConstDef.CD_MAIL_TYPE_OSS_DELETED_COMMENT.equals(bean.getMsgType())
@@ -180,6 +185,8 @@ public class CoMailManager extends CoTopComponent {
 					|| CoConstDef.CD_MAIL_TYPE_LICENSE_ADDED_COMMENT.equals(bean.getMsgType())
 					|| CoConstDef.CD_MAIL_TYPE_LICENSE_MODIFIED_COMMENT.equals(bean.getMsgType())
 					|| CoConstDef.CD_MAIL_TYPE_LICENSE_DELETED_COMMENT.equals(bean.getMsgType())
+					|| CoConstDef.CD_MAIL_TYPE_PROJECT_IDENTIFICATION_BOM_COMPARE.equals(bean.getMsgType())
+					|| CoConstDef.CD_MAIL_TYPE_PARTNER_IDENTIFICATION_BOM_COMPARE.equals(bean.getMsgType())
 					) {
 				convertDataMap.put("contentsTitle", StringUtil.replace(makeMailSubject((isTest ? "[TEST]" : "") + CoCodeManager.getCodeString(CoConstDef.CD_MAIL_TYPE, bean.getMsgType()), bean, true), "[FOSSLight]", ""));
 			} else {
@@ -199,7 +206,7 @@ public class CoMailManager extends CoTopComponent {
 							if (CoConstDef.CD_MAIL_COMPONENT_VULNERABILITY_PROJECT_RECALCULATED_ALL.equals(component)) {
 								component = CoConstDef.CD_MAIL_COMPONENT_VULNERABILITY_OSS;
 							}
-							convertDataMap.put(CoCodeManager.getCodeString(CoConstDef.CD_MAIL_COMPONENT_NAME, component), _contents);
+							convertDataMap.put(setContentsName(component), _contents);
 						}
 					}
 				}
@@ -212,13 +219,13 @@ public class CoMailManager extends CoTopComponent {
 				if (oss_basic_info.getPurl() != null && oss_basic_info.getPurls() == null) {
 					oss_basic_info.setPurls(oss_basic_info.getPurl().split(","));
 				}
-    			convertDataMap.put(CoCodeManager.getCodeString(CoConstDef.CD_MAIL_COMPONENT_NAME, CoConstDef.CD_MAIL_COMPONENT_OSSBASICINFO), oss_basic_info); // oss_basic_info
+    			convertDataMap.put(setContentsName(CoConstDef.CD_MAIL_COMPONENT_OSSBASICINFO), oss_basic_info); // oss_basic_info
     		}
     		
     		if (CoConstDef.CD_MAIL_TYPE_PROJECT_DISTRIBUTE_REJECT.equals(bean.getMsgType()) && bean.getParamPrjInfo() != null) {
 
 				// In case of distribution reject, distribution info must be received as a separate parameter (already deleted)
-    			convertDataMap.put(CoCodeManager.getCodeString(CoConstDef.CD_MAIL_COMPONENT_NAME, CoConstDef.CD_MAIL_COMPONENT_PROJECT_DISTRIBUTIONINFO), bean.getParamPrjInfo()); // oss_basic_info
+    			convertDataMap.put(setContentsName(CoConstDef.CD_MAIL_COMPONENT_PROJECT_DISTRIBUTIONINFO), bean.getParamPrjInfo()); // oss_basic_info
     		}
     		
     		// TODO 92번 메일 ( vulnerability recalculated )의 경우 as-is to-be 가 존재하기 때문에 예외처리한다.
@@ -268,6 +275,42 @@ public class CoMailManager extends CoTopComponent {
     		
     		if (CoConstDef.CD_MAIL_TYPE_VULNERABILITY_SYNC_RESULT.equals(bean.getMsgType())) {
     			convertDataMap.put("vulnerability_sync_result", bean.getParamMap());
+    		}
+    		
+    		if (CoConstDef.CD_MAIL_TYPE_VULNERABILITY_PROJECT.equals(bean.getMsgType())) {
+    			if (convertDataMap.containsKey("vulnerability_prj_oss_info")) {
+    				List<OssMaster> vulnerabilityProject = (List<OssMaster>) convertDataMap.get("vulnerability_prj_oss_info");
+        			if (!CollectionUtils.isEmpty(vulnerabilityProject)) {
+        				List<OssMaster> ossWithVersionList = vulnerabilityProject.stream().filter(e -> !isEmpty(e.getOssVersion())).collect(Collectors.toList());
+        				List<OssMaster> ossWithoutVersionList = vulnerabilityProject.stream().filter(e -> isEmpty(e.getOssVersion()) && CommonFunction.isBigDecimal(e.getCvssScore()))
+        																						.collect(Collectors.groupingBy(e -> e.getOssName()))
+																        						.values().stream()
+																								.map(list -> list.stream()
+																										.max(Comparator.comparingDouble(e -> Float.valueOf(e.getCvssScore())))
+																										.get()
+																								).collect(Collectors.toList());
+        				ossWithVersionList.addAll(ossWithoutVersionList);
+        				
+        				String domain = CommonFunction.getProperty("server.domain") + "/oss/edit/";
+        				StringBuilder noVersionMsg = new StringBuilder();
+        				
+        				for (OssMaster vulnerability : ossWithoutVersionList) {
+							if (StringUtils.isEmpty(vulnerability.getOssId()) || StringUtils.isEmpty(vulnerability.getOssNameTemp())) {
+        						continue;
+        					}
+							if (noVersionMsg.length() > 0) {
+								noVersionMsg.append(", ");
+							}
+							noVersionMsg.append("<a href=\"" + domain + vulnerability.getOssId() + "?initTab=vuln\" target=\"_blank\">" + CommonFunction.htmlEscape(vulnerability.getOssNameTemp()) + "</a>");
+        				}
+        				
+        				if (noVersionMsg.length() > 0) {
+        					convertDataMap.put("vulnerability_no_version_msg", getMessage("msg.project.security.check.version") + "<br/>- " + noVersionMsg.toString());
+        				}
+        				
+        				convertDataMap.put("vulnerability_prj_oss_info", ossWithVersionList);
+        			}
+    			}
     		}
     		
     		// ldap Search시 사용자 정보가 변경된 경우
@@ -322,10 +365,27 @@ public class CoMailManager extends CoTopComponent {
     			
     		}
     		
+    		if (CoConstDef.CD_MAIL_TYPE_OSS_VULNERABILITIES_UPDATED.equals(bean.getMsgType())) {
+    			convertDataMap.put("oss_basic_info", bean.getParamOssInfo());
+    			
+    			Map<String, Object> vulnerabilityInfo = bean.getParamMap();
+    			String customCveId = formatCveIdWithLink(vulnerabilityInfo);
+    			vulnerabilityInfo.put("CVE_ID", customCveId);
+    			convertDataMap.put("vulnerability_info", vulnerabilityInfo);
+    		}
+    		
     		// Common
     		{
         		if (isEmpty(bean.getCreationUserId())) {
         			bean.setCreationUserId(bean.getLoginUserName());
+        		}
+        		if (CoConstDef.CD_MAIL_PROJECT_APPROVE_PERMISSION.equals(bean.getMsgType())
+        				|| CoConstDef.CD_MAIL_PROJECT_REJECT_PERMISSION.equals(bean.getMsgType())
+        				|| CoConstDef.CD_MAIL_PARTNER_APPROVE_PERMISSION.equals(bean.getMsgType())
+        				|| CoConstDef.CD_MAIL_PARTNER_REJECT_PERMISSION.equals(bean.getMsgType())) {
+        			if (!isEmpty(bean.getParamUserId())) {
+        				bean.setCreationUserId(bean.getParamUserId());
+        			}
         		}
         		
         		if (!isEmpty(bean.getComment())) {
@@ -418,6 +478,18 @@ public class CoMailManager extends CoTopComponent {
 						|| CoConstDef.CD_MAIL_TYPE_OSS_CHANGE_NAME.equals(bean.getMsgType())) {
 					convertDataMap.put("versionDiffInfoList", bean.getParamList());
 				}
+
+    			// Division merge 완료 메일: from, to, ProjectList, projectCount, PartnerList, partnerCount
+    			if (CoConstDef.CD_MAIL_TYPE_COMMON_DIVISION_MERGE.equals(bean.getMsgType())) {
+    				convertDataMap.put("from", avoidNull(bean.getParamExpansion1()));
+    				convertDataMap.put("to", avoidNull(bean.getParamExpansion2()));
+    				List<Project> prjList = bean.getParamPrjList();
+    				convertDataMap.put("ProjectList", prjList != null ? prjList : new ArrayList<>());
+    				convertDataMap.put("projectCount", prjList != null ? prjList.size() : 0);
+    				List<PartnerMaster> partnerList = bean.getParamPartnerList();
+    				convertDataMap.put("PartnerList", partnerList != null ? partnerList : new ArrayList<>());
+    				convertDataMap.put("partnerCount", partnerList != null ? partnerList.size() : 0);
+    			}
     			
     			// 17.08.02 sw-yun 22번 메일은 더이상 사용하지 않고, 21번 메일에 포함
     			if (CoConstDef.CD_MAIL_TYPE_LICENSE_UPDATE.equals(bean.getMsgType()) || CoConstDef.CD_MAIL_TYPE_LICENSE_RENAME.equals(bean.getMsgType())) {
@@ -584,8 +656,10 @@ public class CoMailManager extends CoTopComponent {
 						
 						if (subTitle.indexOf("${Project Name}") > -1) {
 							String _s = "";
+							String url = "";
 							if (!isEmpty(bean.getParamPrjId())) {
 								project = mailManagerMapper.getProjectInfoById(bean.getParamPrjId());
+								url = CommonFunction.emptyCheckProperty("server.domain", "http://fosslight.org") + "/project/shareUrl/" + bean.getParamPrjId();
 							}
 							
 							if (project != null) {
@@ -599,7 +673,9 @@ public class CoMailManager extends CoTopComponent {
 									}
 								}
 							}
-
+							if (!isEmpty(url)) {
+								_s = "<a href='" + url + "' target='_blank'>" + _s + "</a>";
+							}							
 							subTitle = StringUtil.replace(subTitle, "${Project Name}", _s);
 							if (subTitle.indexOf("${Project Name}") > -1) {
 								subTitle = StringUtil.replace(subTitle, "${Project Name}", _s);
@@ -616,8 +692,10 @@ public class CoMailManager extends CoTopComponent {
 						
 						if (subTitle.indexOf("${3rd Party Name}") > -1) {
 							String _s = "";
+							String url = "";
 							if (!isEmpty(bean.getParamPartnerId())) {
 								partner = mailManagerMapper.getPartnerInfo(bean.getParamPartnerId());
+								url = CommonFunction.emptyCheckProperty("server.domain", "http://fosslight.org") + "/partner/shareUrl/" + bean.getParamPartnerId();
 							}
 							
 							if (partner != null) {
@@ -628,7 +706,9 @@ public class CoMailManager extends CoTopComponent {
 									_s += partner.getPartnerName();
 								}
 							}
-
+							if (!isEmpty(url)) {
+								_s = "<a href='" + url + "' target='_blank'>" + _s + "</a>";
+							}	
 							subTitle = StringUtil.replace(subTitle, "${3rd Party Name}", _s);
 							if (subTitle.indexOf("${3rd Party Name}") > -1) {
 								subTitle = StringUtil.replace(subTitle, "${3rd Party Name}", _s);
@@ -764,10 +844,29 @@ public class CoMailManager extends CoTopComponent {
 				}
     		}
     		
+    		if (CoConstDef.CD_MAIL_TYPE_PROJECT_IDENTIFICATION_CONFIRMED_VULNERABILITY_SUMMARY.equals(bean.getMsgType())) {
+    			if (MapUtils.isNotEmpty(bean.getParamMap())) {
+    				Map<String, Object> paramMap = bean.getParamMap();
+    				
+    				convertDataMap.put("isVulnerable", (boolean) paramMap.get("isVulnerable"));
+    				convertDataMap.put("isBelowThreshold", (boolean) paramMap.get("isBelowThreshold"));
+    				convertDataMap.put("isSafe", (boolean) paramMap.get("isSafe"));
+    				convertDataMap.put("standardScore", CoCodeManager.getCodeExpString(CoConstDef.CD_SECURITY_VULNERABILITY_SCORE, CoConstDef.CD_SECURITY_VULNERABILITY_DETAIL_SCORE));
+    				
+    				if (paramMap.containsKey("message")) {
+    					convertDataMap.put("message", (String) paramMap.get("message"));
+    				}
+    				if (paramMap.containsKey("suffix")) {
+    					convertDataMap.put("suffix", (String) paramMap.get("suffix"));
+    				}
+    				if (paramMap.containsKey("security_oss_info")) {
+    					convertDataMap.put("security_oss_info", (Map<String, Map<String, Object>>) paramMap.get("security_oss_info"));
+    				}
+    			}
+    		}
+    		
 			if (CoConstDef.CD_MAIL_TYPE_LICENSE_NOTICE_INCORRECT.equals(bean.getMsgType())) {
-				var flhSelfCheckUrl = avoidNull(bean.getParamExpansion1())
-						+ "/self-check/"
-						+ avoidNull(bean.getParamExpansion2());
+				String flhSelfCheckUrl = avoidNull(bean.getParamExpansion1()) + "/self-check/" + avoidNull(bean.getParamExpansion2());
 				convertDataMap.put("url", flhSelfCheckUrl);
 			}
     		
@@ -786,8 +885,9 @@ public class CoMailManager extends CoTopComponent {
     		PartnerMaster partnerInfo = null;
     		BinaryMaster batInfo = null;
     		List<String> watcherList = null;
-    		List<String> ccList = null;
     		List<String> toList = null;
+    		List<String> ccList = null;
+    		List<String> bccList = null;
     		switch (bean.getMsgType()) {
     		case CoConstDef.CD_MAIL_TYPE_OSS_REGIST:
     		case CoConstDef.CD_MAIL_TYPE_OSS_REGIST_NEWVERSION:
@@ -799,6 +899,7 @@ public class CoMailManager extends CoTopComponent {
     		case CoConstDef.CD_MAIL_TYPE_OSS_MODIFIED_COMMENT:
     		case CoConstDef.CD_MAIL_TYPE_OSS_ADDED_COMMENT:
     		case CoConstDef.CD_MAIL_TYPE_OSS_DELETED_COMMENT:
+    		case CoConstDef.CD_MAIL_TYPE_OSS_VULNERABILITIES_UPDATED:
     		case CoConstDef.CD_MAIL_TYPE_LICENSE_REGIST:
     		case CoConstDef.CD_MAIL_TYPE_LICENSE_UPDATE:
     		case CoConstDef.CD_MAIL_TYPE_LICENSE_RENAME:
@@ -811,19 +912,18 @@ public class CoMailManager extends CoTopComponent {
 			case CoConstDef.CD_MAIL_TYPE_PROJECT_IDENTIFICATION_COREVIEWER_FINISHED:
 			case CoConstDef.CD_MAIL_TYPE_PARTNER_COREVIEWER_FINISHED:
 			case CoConstDef.CD_MAIL_TYPE_PROJECT_PACKAGING_COREVIEWER_FINISHED :
-			case CoConstDef.CD_MAIL_PROJECT_REJECT_PERMISSION:
-			case CoConstDef.CD_MAIL_PARTNER_REJECT_PERMISSION:
     			// Set creator to sender and cc the other Admin users
     			bean.setToIds(selectMailAddrFromIds(new String[]{bean.getLoginUserName()}));
-    			bean.setCcIds(selectAdminMailAddr());
+    			bean.setBccIds(selectAdminMailAddr());
     			break;
 			case CoConstDef.CD_MAIL_PROJECT_APPROVE_PERMISSION:
+			case CoConstDef.CD_MAIL_PROJECT_REJECT_PERMISSION:
 				bean.setToIds(selectMailAddrFromIds(new String[]{bean.getLoginUserName()}));
 				
 				ccList = new ArrayList<>();
 				ccList.addAll(mailManagerMapper.setProjectWatcherMailListNotCheckDivision(bean.getParamPrjId()));
 				if (!CollectionUtils.isEmpty(ccList)) {
-    				bean.setCcIds(ccList.toArray(new String[ccList.size()]));
+    				bean.setCcIds(ccList.toArray(new String[0]));
     			}
 				break;
     		case CoConstDef.CD_MAIL_TYPE_VULNERABILITY_OSS:
@@ -832,7 +932,12 @@ public class CoMailManager extends CoTopComponent {
     		case CoConstDef.CD_MAIL_TYPE_VULNERABILITY_NVDINFO_DIFF:
     		case CoConstDef.CD_MAIL_TYPE_VULNERABILITY_SYNC_RESULT:
 			case CoConstDef.CD_MAIL_TYPE_LICENSE_NOTICE_INCORRECT:
-    			bean.setToIds(selectAdminMailAddr());
+    			bean.setBccIds(selectAdminMailAddr());
+    			break;
+    		case CoConstDef.CD_MAIL_TYPE_COMMON_DIVISION_MERGE:
+    			if (bean.getToIds() == null || bean.getToIds().length == 0) {
+    				bean.setBccIds(selectAdminMailAddr());
+    			}
     			break;
     		case CoConstDef.CD_MAIL_TYPE_PROJECT_IDENTIFICATION_REQ_REVIEW:
        		case CoConstDef.CD_MAIL_TYPE_PROJECT_PACKAGING_REQ_REVIEW:
@@ -860,6 +965,7 @@ public class CoMailManager extends CoTopComponent {
     		case CoConstDef.CD_MAIL_TYPE_PROJECT_IDENTIFICATION_ADDED_COMMENT:
     		case CoConstDef.CD_MAIL_TYPE_PROJECT_IDENTIFICATION_MODIFIED_COMMENT:
     		case CoConstDef.CD_MAIL_TYPE_PROJECT_IDENTIFICATION_DELETED_COMMENT:
+    		case CoConstDef.CD_MAIL_TYPE_PROJECT_SECURITY_ADDED_COMMENT:
     		case CoConstDef.CD_MAIL_TYPE_PROJECT_ADDED_COMMENT:
     		case CoConstDef.CD_MAIL_TYPE_PROJECT_MODIFIED_COMMENT:
     		case CoConstDef.CD_MAIL_TYPE_PROJECT_DELETED_COMMENT:
@@ -873,6 +979,7 @@ public class CoMailManager extends CoTopComponent {
     		case CoConstDef.CD_MAIL_TYPE_PROJECT_REVIEWER_CHANGED:
     		case CoConstDef.CD_MAIL_TYPE_PROJECT_DELETED:
     		case CoConstDef.CD_MAIL_TYPE_PROJECT_IDENTIFICATION_CONFIRMED_ONLY:
+    		case CoConstDef.CD_MAIL_TYPE_PROJECT_IDENTIFICATION_CONFIRMED_VULNERABILITY_SUMMARY:
     		case CoConstDef.CD_MAIL_TYPE_PROJECT_PACKAGING_COMFIRMED_ONLY:
     		case CoConstDef.CD_MAIL_TYPE_PROJECT_CHANGED:
     		case CoConstDef.CD_MAIL_TYPE_PROJECT_COPIED:
@@ -887,6 +994,7 @@ public class CoMailManager extends CoTopComponent {
     		case CoConstDef.CD_MAIL_PROJECT_CANCEL_REQUEST_PERMISSION:
 			case CoConstDef.CD_MAIL_TYPE_PROJECT_INACTIVE_NOTIFICATION :
 			case CoConstDef.CD_MAIL_TYPE_SELFCHECK_INACTIVE_NOTIFICATION :
+			case CoConstDef.CD_MAIL_TYPE_PROJECT_IDENTIFICATION_BOM_COMPARE :
     			
     			// to : project creator + cc : watcher + reviewer
     			prjInfo = mailManagerMapper.getProjectInfo(bean.getParamPrjId());
@@ -902,39 +1010,44 @@ public class CoMailManager extends CoTopComponent {
     					) {
     				toList = new ArrayList<>();
     				ccList = new ArrayList<>();
+    				bccList = new ArrayList<>();
     				// 로그인 사용자가 Admin이면 to : project creator cc: reviewer, watcher
     				if (CommonFunction.isAdmin()) {
     					toList.addAll(mailManagerMapper.setProjectWatcherMailListNotCheckDivision(bean.getParamPrjId())); // creator를 포함하고 있음
         				if (!isEmpty(prjInfo.getReviewer())) {
-        					ccList.addAll(Arrays.asList(selectMailAddrFromIds(new String[]{prjInfo.getReviewer()})));
+        					bccList.addAll(Arrays.asList(selectMailAddrFromIds(new String[]{prjInfo.getReviewer()})));
         				} else {
-        					ccList.addAll(Arrays.asList(selectAdminMailAddr()));
+        					bccList.addAll(Arrays.asList(selectAdminMailAddr()));
         				}
     				} else {
     					ccList.addAll(mailManagerMapper.setProjectWatcherMailListNotCheckDivision(bean.getParamPrjId())); // creator를 포함하고 있음
         				if (!isEmpty(prjInfo.getReviewer())) {
-        					toList.addAll(Arrays.asList(selectMailAddrFromIds(new String[]{prjInfo.getReviewer()})));
+        					bccList.addAll(Arrays.asList(selectMailAddrFromIds(new String[]{prjInfo.getReviewer()})));
         				} else {
-        					toList.addAll(Arrays.asList(selectAdminMailAddr()));
+        					bccList.addAll(Arrays.asList(selectAdminMailAddr()));
         				}
     				}
     				
         			if (toList != null && !toList.isEmpty()) {
-        				bean.setToIds(toList.toArray(new String[toList.size()]));
+        				bean.setToIds(toList.toArray(new String[0]));
         			}
         			if (ccList != null && !ccList.isEmpty()) {
-        				bean.setCcIds(ccList.toArray(new String[ccList.size()]));
+        				bean.setCcIds(ccList.toArray(new String[0]));
         			}
-    				
+    				if (!CollectionUtils.isEmpty(bccList)) {
+    					bean.setBccIds(bccList.toArray(new String[0]));
+    				}
     			}
     			else if (CoConstDef.CD_MAIL_TYPE_PROJECT_IDENTIFICATION_ADDED_COMMENT.equals(bean.getMsgType()) 
+    					|| CoConstDef.CD_MAIL_TYPE_PROJECT_SECURITY_ADDED_COMMENT.equals(bean.getMsgType())
     					|| CoConstDef.CD_MAIL_TYPE_PROJECT_PACKAGING_ADDED_COMMENT.equals(bean.getMsgType())
     					|| CoConstDef.CD_MAIL_TYPE_PROJECT_ADDED_COMMENT.equals(bean.getMsgType())
-    					|| CoConstDef.CD_MAIL_TYPE_PROJECT_DISTRIBUTE_ADDED_COMMENT.equals(bean.getMsgType())) {
+    					|| CoConstDef.CD_MAIL_TYPE_PROJECT_DISTRIBUTE_ADDED_COMMENT.equals(bean.getMsgType())
+    					|| CoConstDef.CD_MAIL_TYPE_PROJECT_IDENTIFICATION_BOM_COMPARE.equals(bean.getMsgType())) {
     				// comment send의 경우, 일단 자신은 cc로 보낸다.
     				toList = new ArrayList<>();
     				ccList = new ArrayList<>();
-    				
+    				bccList = new ArrayList<>();
     				if ("W".equals(bean.getReceiveFlag())) {
             			watcherList = mailManagerMapper.setProjectWatcherMailListNotCheckDivision(bean.getParamPrjId());
             			if (watcherList != null && !watcherList.isEmpty()) {
@@ -945,9 +1058,9 @@ public class CoMailManager extends CoTopComponent {
             			}
     				} else if ("R".equals(bean.getReceiveFlag())) {
         				if (!isEmpty(prjInfo.getReviewer())) {
-    						toList.addAll(Arrays.asList(selectMailAddrFromIds(new String[]{prjInfo.getReviewer()})));
+        					bccList.addAll(Arrays.asList(selectMailAddrFromIds(new String[]{prjInfo.getReviewer()})));
         				} else {
-        					toList.addAll(Arrays.asList(selectAdminMailAddr()));
+        					bccList.addAll(Arrays.asList(selectAdminMailAddr()));
         				}
     				} else if ("C".equals(bean.getReceiveFlag())) {
 						toList.addAll(Arrays.asList(selectMailAddrFromIds(new String[]{prjInfo.getCreator()})));
@@ -961,25 +1074,27 @@ public class CoMailManager extends CoTopComponent {
             				toList.addAll(Arrays.asList(selectMailAddrFromIds(new String[]{bean.getLoginUserName()})));
             			}
         				if (!isEmpty(prjInfo.getReviewer())) {
-        					toList.addAll(Arrays.asList(selectMailAddrFromIds(new String[]{prjInfo.getReviewer()})));
+        					bccList.addAll(Arrays.asList(selectMailAddrFromIds(new String[]{prjInfo.getReviewer()})));
         				} else {
-        					toList.addAll(Arrays.asList(selectAdminMailAddr()));
+        					bccList.addAll(Arrays.asList(selectAdminMailAddr()));
         				}
     				
     				}
     				
         			if (toList != null && !toList.isEmpty()) {
-        				bean.setToIds(toList.toArray(new String[toList.size()]));
+        				bean.setToIds(toList.toArray(new String[0]));
         			}
         			if (ccList != null && !ccList.isEmpty()) {
-        				bean.setCcIds(ccList.toArray(new String[ccList.size()]));
+        				bean.setCcIds(ccList.toArray(new String[0]));
         			}
-    				
+    				if (!CollectionUtils.isEmpty(bccList)) {
+    					bean.setBccIds(bccList.toArray(new String[0]));
+    				}
     			} else {
     				
     				ccList = new ArrayList<>();
     				toList = new ArrayList<>();
-    				
+    				bccList = new ArrayList<>();
     				// to 설정 -------------------------------------
     				// Reviewer
     				if (CoConstDef.CD_MAIL_TYPE_PROJECT_REVIEWER_ADD.equals(bean.getMsgType())
@@ -987,7 +1102,7 @@ public class CoMailManager extends CoTopComponent {
     					if (bean.getToIds() != null && bean.getToIds().length > 0) {
     						toList.addAll(Arrays.asList(selectMailAddrFromIds(bean.getToIds())));
     					} else if (!isEmpty(prjInfo.getReviewer())) {
-    						toList.addAll(Arrays.asList(selectMailAddrFromIds(new String[]{prjInfo.getReviewer()})));
+    						bccList.addAll(Arrays.asList(selectMailAddrFromIds(new String[]{prjInfo.getReviewer()})));
     					}
     				} else if (CoConstDef.CD_MAIL_TYPE_PROJECT_IDENTIFICATION_REQ_REVIEW.equals(bean.getMsgType())
     						|| CoConstDef.CD_MAIL_TYPE_PROJECT_IDENTIFICATION_SELF_REJECT.equals(bean.getMsgType())
@@ -1007,9 +1122,9 @@ public class CoMailManager extends CoTopComponent {
     						|| CoConstDef.CD_MAIL_TYPE_PROJECT_IDENTIFICATION_BINARY_DATA_COMMIT.equals(bean.getMsgType())
     						) {
         				if (!isEmpty(prjInfo.getReviewer())) {
-        					toList.addAll(Arrays.asList(selectMailAddrFromIds(new String[]{prjInfo.getReviewer()})));
+        					bccList.addAll(Arrays.asList(selectMailAddrFromIds(new String[]{prjInfo.getReviewer()})));
         				} else {
-        					toList.addAll(Arrays.asList(selectAdminMailAddr()));
+        					bccList.addAll(Arrays.asList(selectAdminMailAddr()));
         				}
     				}
     				// Creator, watcher, Reviewer
@@ -1025,9 +1140,9 @@ public class CoMailManager extends CoTopComponent {
     					}
     					
         				if (!isEmpty(prjInfo.getReviewer())) {
-        					toList.addAll(Arrays.asList(selectMailAddrFromIds(new String[]{prjInfo.getReviewer()})));
+        					bccList.addAll(Arrays.asList(selectMailAddrFromIds(new String[]{prjInfo.getReviewer()})));
         				} else {
-        					toList.addAll(Arrays.asList(selectAdminMailAddr()));
+        					bccList.addAll(Arrays.asList(selectAdminMailAddr()));
         				}
     				} 
     				// Creator, watcher
@@ -1037,6 +1152,7 @@ public class CoMailManager extends CoTopComponent {
     						|| CoConstDef.CD_MAIL_TYPE_PROJECT_IDENTIFICATION_CANCELED_CONF.equals(bean.getMsgType())
     						|| CoConstDef.CD_MAIL_TYPE_PROJECT_IDENTIFICATION_REJECT.equals(bean.getMsgType())
     						|| CoConstDef.CD_MAIL_TYPE_PROJECT_IDENTIFICATION_CONFIRMED_ONLY.equals(bean.getMsgType())
+    						|| CoConstDef.CD_MAIL_TYPE_PROJECT_IDENTIFICATION_CONFIRMED_VULNERABILITY_SUMMARY.equals(bean.getMsgType())
     						|| CoConstDef.CD_MAIL_TYPE_PROJECT_PACKAGING_CONF.equals(bean.getMsgType())
     						|| CoConstDef.CD_MAIL_TYPE_PROJECT_PACKAGING_REJECT.equals(bean.getMsgType())
     						|| CoConstDef.CD_MAIL_TYPE_PROJECT_PACKAGING_COMFIRMED_ONLY.equals(bean.getMsgType())
@@ -1082,12 +1198,16 @@ public class CoMailManager extends CoTopComponent {
     					ccList.addAll(mailManagerMapper.setProjectWatcherMailList(bean.getParamPrjId()));
     					if (CoConstDef.CD_MAIL_TYPE_PROJECT_REVIEWER_ADD.equals(bean.getMsgType())
     							|| CoConstDef.CD_MAIL_TYPE_PROJECT_REVIEWER_CHANGED.equals(bean.getMsgType())){
-    						ccList.addAll(Arrays.asList(selectMailAddrFromIds(new String[]{bean.getLoginUserName()})));	
+    						ccList.addAll(Arrays.asList(selectMailAddrFromIds(new String[]{bean.getLoginUserName()})));
     					}
+    				}
+    				else if (CoConstDef.CD_MAIL_PROJECT_REQUEST_PERMISSION.equals(bean.getMsgType())
+    						|| CoConstDef.CD_MAIL_PROJECT_CANCEL_REQUEST_PERMISSION.equals(bean.getMsgType())) {
+    					ccList.addAll(Arrays.asList(selectMailAddrFromIds(new String[]{bean.getLoginUserName()})));
     				}
     				// admin all
     				else if (CoConstDef.CD_MAIL_TYPE_PROJECT_CREATED.equals(bean.getMsgType())) {
-    					ccList.addAll(Arrays.asList(selectAdminMailAddr()));
+    					bccList.addAll(Arrays.asList(selectAdminMailAddr()));
     				}
     				// Reviewer
     				else if (CoConstDef.CD_MAIL_TYPE_PROJECT_IDENTIFICATION_CONF.equals(bean.getMsgType())
@@ -1095,6 +1215,7 @@ public class CoMailManager extends CoTopComponent {
     						|| CoConstDef.CD_MAIL_TYPE_PROJECT_IDENTIFICATION_CANCELED_CONF.equals(bean.getMsgType())
     						|| CoConstDef.CD_MAIL_TYPE_PROJECT_IDENTIFICATION_REJECT.equals(bean.getMsgType())
     						|| CoConstDef.CD_MAIL_TYPE_PROJECT_IDENTIFICATION_CONFIRMED_ONLY.equals(bean.getMsgType())
+    						|| CoConstDef.CD_MAIL_TYPE_PROJECT_IDENTIFICATION_CONFIRMED_VULNERABILITY_SUMMARY.equals(bean.getMsgType())
     						|| CoConstDef.CD_MAIL_TYPE_PROJECT_PACKAGING_CONF.equals(bean.getMsgType())
     						|| CoConstDef.CD_MAIL_TYPE_PROJECT_PACKAGING_ADDED_COMMENT.equals(bean.getMsgType())
     						|| CoConstDef.CD_MAIL_TYPE_PROJECT_PACKAGING_REJECT.equals(bean.getMsgType())
@@ -1107,10 +1228,12 @@ public class CoMailManager extends CoTopComponent {
     						|| CoConstDef.CD_MAIL_TYPE_PROJECT_DROPPED.equals(bean.getMsgType())
     						|| CoConstDef.CD_MAIL_TYPE_PROJECT_REOPENED.equals(bean.getMsgType())
     						) {
-        				if (!isEmpty(prjInfo.getReviewer())) {
-        					ccList.addAll(Arrays.asList(selectMailAddrFromIds(new String[]{prjInfo.getReviewer()})));
-        				} else {
-        					ccList.addAll(Arrays.asList(selectAdminMailAddr()));
+        				if (!CoConstDef.CD_MAIL_TYPE_VULNERABILITY_PROJECT.equals(bean.getMsgType())) {
+        					if (!isEmpty(prjInfo.getReviewer())) {
+        						bccList.addAll(Arrays.asList(selectMailAddrFromIds(new String[]{prjInfo.getReviewer()})));
+        					} else {
+        						bccList.addAll(Arrays.asList(selectAdminMailAddr()));
+        					}
         				}
         				
         				// Secuirty 파트 추가
@@ -1118,7 +1241,8 @@ public class CoMailManager extends CoTopComponent {
         						(
         								CoConstDef.CD_MAIL_TYPE_VULNERABILITY_PROJECT.equals(bean.getMsgType()) 
         								|| CoConstDef.CD_MAIL_TYPE_VULNERABILITY_PROJECT_RECALCULATED.equals(bean.getMsgType()))
-        								|| CoConstDef.CD_MAIL_TYPE_VULNERABILITY_PROJECT_REMOVE_RECALCULATED.equals(bean.getMsgType())) {
+        								|| CoConstDef.CD_MAIL_TYPE_VULNERABILITY_PROJECT_REMOVE_RECALCULATED.equals(bean.getMsgType())
+        								|| CoConstDef.CD_MAIL_TYPE_PROJECT_IDENTIFICATION_CONFIRMED_VULNERABILITY_SUMMARY.equals(bean.getMsgType())) {
         					ccList.addAll(Arrays.asList(MAIL_LIST_SECURITY));
 							Project project = new Project();
 							project.setPrjId(bean.getParamPrjId());
@@ -1131,10 +1255,13 @@ public class CoMailManager extends CoTopComponent {
     				
     				
     				if (toList != null && !toList.isEmpty()) {
-    					bean.setToIds(toList.toArray(new String[toList.size()]));
+    					bean.setToIds(toList.toArray(new String[0]));
     				}
         			if (ccList != null && !ccList.isEmpty()) {
-        				bean.setCcIds(ccList.toArray(new String[ccList.size()]));
+        				bean.setCcIds(ccList.toArray(new String[0]));
+        			}
+        			if (!CollectionUtils.isEmpty(bccList)) {
+        				bean.setBccIds(bccList.toArray(new String[0]));
         			}
     			}
     			
@@ -1161,6 +1288,7 @@ public class CoMailManager extends CoTopComponent {
 			case CoConstDef.CD_MAIL_TYPE_PARTNER_INACTIVE_NOTIFICATION :
 			case CoConstDef.CD_MAIL_PARTNER_REQUEST_PERMISSION:
     		case CoConstDef.CD_MAIL_PARTNER_CANCEL_REQUEST_PERMISSION:
+    		case CoConstDef.CD_MAIL_TYPE_PARTNER_IDENTIFICATION_BOM_COMPARE :
 				// to :  creator + cc : watcher + reviewer
     			partnerInfo = mailManagerMapper.getPartnerInfo(bean.getParamPartnerId());
     			if (CoConstDef.CD_MAIL_TYPE_PARTER_MODIFIED_COMMENT.equals(bean.getMsgType())
@@ -1171,36 +1299,40 @@ public class CoMailManager extends CoTopComponent {
 				) {
 					toList = new ArrayList<>();
     				ccList = new ArrayList<>();
+    				bccList = new ArrayList<>();
     				// 로그인 사용자가 Admin이면 to : project creator cc: reviewer, watcher
     				if (CommonFunction.isAdmin()) {
     					toList.addAll(mailManagerMapper.setPartnerWatcherMailList(bean.getParamPartnerId())); // creator를 포함하고 있음
         				if (!isEmpty(partnerInfo.getReviewer())) {
-        					ccList.addAll(Arrays.asList(selectMailAddrFromIds(new String[]{partnerInfo.getReviewer()})));
+        					bccList.addAll(Arrays.asList(selectMailAddrFromIds(new String[]{partnerInfo.getReviewer()})));
         				} else {
-        					ccList.addAll(Arrays.asList(selectAdminMailAddr()));
+        					bccList.addAll(Arrays.asList(selectAdminMailAddr()));
         				}
     				} else {
     					ccList.addAll(mailManagerMapper.setPartnerWatcherMailList(bean.getParamPartnerId())); // creator를 포함하고 있음
         				if (!isEmpty(partnerInfo.getReviewer())) {
-        					toList.addAll(Arrays.asList(selectMailAddrFromIds(new String[]{partnerInfo.getReviewer()})));
+        					bccList.addAll(Arrays.asList(selectMailAddrFromIds(new String[]{partnerInfo.getReviewer()})));
         				} else {
-        					toList.addAll(Arrays.asList(selectAdminMailAddr()));
+        					bccList.addAll(Arrays.asList(selectAdminMailAddr()));
         				}
     				}
     				
         			if (toList != null && !toList.isEmpty()) {
-        				bean.setToIds(toList.toArray(new String[toList.size()]));
+        				bean.setToIds(toList.toArray(new String[0]));
         			}
         			if (ccList != null && !ccList.isEmpty()) {
-        				bean.setCcIds(ccList.toArray(new String[ccList.size()]));
+        				bean.setCcIds(ccList.toArray(new String[0]));
         			}
-        			
+        			if (!CollectionUtils.isEmpty(bccList)) {
+        				bean.setBccIds(bccList.toArray(new String[0]));
+        			}
     			}
-    			else if (CoConstDef.CD_MAIL_TYPE_PARTER_ADDED_COMMENT.equals(bean.getMsgType())) {
+    			else if (CoConstDef.CD_MAIL_TYPE_PARTER_ADDED_COMMENT.equals(bean.getMsgType())
+    						|| CoConstDef.CD_MAIL_TYPE_PARTNER_IDENTIFICATION_BOM_COMPARE.equals(bean.getMsgType())) {
     				// comment send의 경우, 일단 자신은 cc로 보낸다.
 					toList = new ArrayList<>();
     				ccList = new ArrayList<>();
-    				
+    				bccList = new ArrayList<>();
     				if ("W".equals(bean.getReceiveFlag())) {
             			watcherList = mailManagerMapper.setPartnerWatcherMailList(bean.getParamPartnerId());
             			if (watcherList != null && !watcherList.isEmpty()) {
@@ -1211,9 +1343,9 @@ public class CoMailManager extends CoTopComponent {
             			}
     				} else if ("R".equals(bean.getReceiveFlag())) {
         				if (!isEmpty(partnerInfo.getReviewer())) {
-    						toList.addAll(Arrays.asList(selectMailAddrFromIds(new String[]{partnerInfo.getReviewer()})));
+        					bccList.addAll(Arrays.asList(selectMailAddrFromIds(new String[]{partnerInfo.getReviewer()})));
         				} else {
-        					toList.addAll(Arrays.asList(selectAdminMailAddr()));
+        					bccList.addAll(Arrays.asList(selectAdminMailAddr()));
         				}
     				} else if ("C".equals(bean.getReceiveFlag())) {
 						toList.addAll(Arrays.asList(selectMailAddrFromIds(new String[]{partnerInfo.getCreator()})));
@@ -1226,23 +1358,25 @@ public class CoMailManager extends CoTopComponent {
             				toList.addAll(Arrays.asList(selectMailAddrFromIds(new String[]{bean.getLoginUserName()})));
             			}
         				if (!isEmpty(partnerInfo.getReviewer())) {
-        					toList.addAll(Arrays.asList(selectMailAddrFromIds(new String[]{partnerInfo.getReviewer()})));
+        					bccList.addAll(Arrays.asList(selectMailAddrFromIds(new String[]{partnerInfo.getReviewer()})));
         				} else {
-        					toList.addAll(Arrays.asList(selectAdminMailAddr()));
+        					bccList.addAll(Arrays.asList(selectAdminMailAddr()));
         				}
     				}
     				
         			if (toList != null && !toList.isEmpty()) {
-        				bean.setToIds(toList.toArray(new String[toList.size()]));
+        				bean.setToIds(toList.toArray(new String[0]));
         			}
         			if (ccList != null && !ccList.isEmpty()) {
-        				bean.setCcIds(ccList.toArray(new String[ccList.size()]));
+        				bean.setCcIds(ccList.toArray(new String[0]));
         			}
-    				
-    			
+    				if (!CollectionUtils.isEmpty(bccList)) {
+    					bean.setBccIds(bccList.toArray(new String[0]));
+    				}
     			} else {
         			ccList = new ArrayList<>();
         			toList = new ArrayList<>();
+        			bccList = new ArrayList<>();
         			// to list ------------------------------------------------------------
         			
         			// reviewer
@@ -1251,7 +1385,7 @@ public class CoMailManager extends CoTopComponent {
     					if (bean.getToIds() != null && bean.getToIds().length > 0) {
     						toList.addAll(Arrays.asList(selectMailAddrFromIds(bean.getToIds())));
     					} else if (!isEmpty(partnerInfo.getReviewer())) {
-    						toList.addAll(Arrays.asList(selectMailAddrFromIds(new String[]{partnerInfo.getReviewer()})));
+    						bccList.addAll(Arrays.asList(selectMailAddrFromIds(new String[]{partnerInfo.getReviewer()})));
     					}
     				} 
     				// Reviewer
@@ -1263,9 +1397,9 @@ public class CoMailManager extends CoTopComponent {
     						|| CoConstDef.CD_MAIL_TYPE_PARTNER_CREATED.equals(bean.getMsgType())
     						) {
         				if (!isEmpty(partnerInfo.getReviewer())) {
-        					toList.addAll(Arrays.asList(selectMailAddrFromIds(new String[]{partnerInfo.getReviewer()})));
+        					bccList.addAll(Arrays.asList(selectMailAddrFromIds(new String[]{partnerInfo.getReviewer()})));
         				} else {
-        					toList.addAll(Arrays.asList(selectAdminMailAddr()));
+        					bccList.addAll(Arrays.asList(selectAdminMailAddr()));
         				}
     				}
     				// creator, watcher
@@ -1306,17 +1440,25 @@ public class CoMailManager extends CoTopComponent {
     						|| CoConstDef.CD_MAIL_TYPE_PARTER_REJECT.equals(bean.getMsgType())
     						) {
         				if (!isEmpty(partnerInfo.getReviewer())) {
-        					ccList.addAll(Arrays.asList(selectMailAddrFromIds(new String[]{partnerInfo.getReviewer()})));
+        					bccList.addAll(Arrays.asList(selectMailAddrFromIds(new String[]{partnerInfo.getReviewer()})));
         				} else {
-        					ccList.addAll(Arrays.asList(selectAdminMailAddr()));
+        					bccList.addAll(Arrays.asList(selectAdminMailAddr()));
         				}
+    				}
+    				// Authorization requester
+    				else if (CoConstDef.CD_MAIL_PARTNER_REQUEST_PERMISSION.equals(bean.getMsgType())
+    						|| CoConstDef.CD_MAIL_PARTNER_CANCEL_REQUEST_PERMISSION.equals(bean.getMsgType())) {
+    					ccList.addAll(Arrays.asList(selectMailAddrFromIds(new String[]{bean.getLoginUserName()})));
     				}
     				
         			if (toList != null && !toList.isEmpty()) {
-        				bean.setToIds(toList.toArray(new String[toList.size()]));
+        				bean.setToIds(toList.toArray(new String[0]));
         			}
         			if (ccList != null && !ccList.isEmpty()) {
-        				bean.setCcIds(ccList.toArray(new String[ccList.size()]));
+        				bean.setCcIds(ccList.toArray(new String[0]));
+        			}
+        			if (!CollectionUtils.isEmpty(bccList)) {
+        				bean.setBccIds(bccList.toArray(new String[0]));
         			}
     			}
 
@@ -1325,8 +1467,8 @@ public class CoMailManager extends CoTopComponent {
     		case CoConstDef.CD_MAIL_TYPE_BAT_WATCHER_REGISTED:
     			batInfo = mailManagerMapper.getBinaryInfo(bean.getParamBatId());
 
-    			ccList = new ArrayList<>();
     			toList = new ArrayList<>();
+    			ccList = new ArrayList<>();
     			// to list ------------------------------------------------------------
     			// Creator only
 				toList.addAll(Arrays.asList(selectMailAddrFromIds(new String[]{batInfo.getCreator()})));
@@ -1349,6 +1491,7 @@ public class CoMailManager extends CoTopComponent {
 				bean.setCcIds(selectMailAddrFromIds(new String[]{bean.getLoginUserName()}));
     			break;
     		case CoConstDef.CD_MAIL_PARTNER_APPROVE_PERMISSION:
+    		case CoConstDef.CD_MAIL_PARTNER_REJECT_PERMISSION:
     			bean.setToIds(selectMailAddrFromIds(new String[]{bean.getLoginUserName()}));
     			
     			ccList = new ArrayList<>();
@@ -1356,6 +1499,13 @@ public class CoMailManager extends CoTopComponent {
 				if (!CollectionUtils.isEmpty(ccList)) {
     				bean.setCcIds(ccList.toArray(new String[ccList.size()]));
     			}
+    			break;
+    		case CoConstDef.CD_MAIL_TOKEN_CREATE_TYPE:
+    		case CoConstDef.CD_MAIL_TOKEN_DELETE_TYPE:
+    			if (bean.getToIds() != null && bean.getToIds().length > 0) {
+    				bean.setToIds(selectMailAddrFromIds(bean.getToIds()));
+    			}
+    			bean.setBccIds(selectAdminMailAddr());
     			break;
     		default:
     			// 호출하는 쪽에서 설정된 경우
@@ -1402,6 +1552,7 @@ public class CoMailManager extends CoTopComponent {
     			try {
     				List<String> _toList = null;
     				List<String> _ccList = null;
+    				List<String> _bccList = null;
     				if (bean.getToIds() != null) {
     					_toList = Arrays.asList(bean.getToIds());
     				} else {
@@ -1412,11 +1563,18 @@ public class CoMailManager extends CoTopComponent {
     				} else {
     					_ccList = new ArrayList<>();
     				}
+    				if (bean.getBccIds() != null) {
+    					_bccList = Arrays.asList(bean.getBccIds());
+    				} else {
+    					_bccList = new ArrayList<>();
+    				}
     				
     				// 일단 자기자신에 중복된게 있으면 삭제
     				List<String> _toListFinal = new ArrayList<String>(new HashSet<String>(_toList));
     				List<String> _ccListFinal = new ArrayList<>();
     				List<String> _ccListTmp = new ArrayList<String>(new HashSet<String>(_ccList));
+    				List<String> _bccListFinal = new ArrayList<>();
+    				List<String> _bccListTmp = new ArrayList<String>(new HashSet<String>(_bccList));
     				
     				// tolist를 기준으로 cclist에서 삭제
     				for (String s : _ccListTmp) {
@@ -1425,9 +1583,16 @@ public class CoMailManager extends CoTopComponent {
     					}
     				}
     				
+    				for (String s : _bccListTmp) {
+    					if (!_toListFinal.contains(s)) {
+    						_bccListFinal.add(s);
+    					}
+    				}
+    				
     				// 다시 array로
-    				bean.setToIds(_toListFinal.toArray(new String[_toListFinal.size()]));
-    				bean.setCcIds(_ccListFinal.toArray(new String[_ccListFinal.size()]));
+    				bean.setToIds(_toListFinal.toArray(new String[0]));
+    				bean.setCcIds(_ccListFinal.toArray(new String[0]));
+    				bean.setBccIds(_bccListFinal.toArray(new String[0]));
     				
 				} catch (Exception e) {
 					log.error(e.getMessage(), e);
@@ -1460,7 +1625,56 @@ public class CoMailManager extends CoTopComponent {
     	return procResult;
     }
     
-    private Object convertCodePartnerBaiscInfo(Object bean) {
+    private String formatCveIdWithLink(Map<String, Object> dataMap) {
+    	String customCveId = "";
+    	String cveId = getValue(dataMap, "CVE_ID");
+		String type = getValue(dataMap, "TYPE");
+		String typeTo = getValue(dataMap, "TYPE_TO");
+		String[] types = new String[] {type, typeTo};
+		
+		if (!isEmpty(cveId)) {
+			if (cveId.contains("->")) {
+				String[] splitCveIds = cveId.split("\\->");
+				for (int i=0; i < splitCveIds.length; i++) {
+					if (i > 0) {
+				        customCveId += " -> ";
+				    }
+					
+					String trimCveId = splitCveIds[i].trim();
+					String splitType = types[i];
+					
+					if (trimCveId.equalsIgnoreCase("NONE")) {
+						customCveId += "NONE"; 
+					} else {
+						if (!isEmpty(splitType)) {
+							if (splitType.equalsIgnoreCase("NVD")) {
+								customCveId += "<a href='https://nvd.nist.gov/vuln/detail/" + trimCveId + "' target='_blank'>" + trimCveId + "</a>";
+							} else if (splitType.equalsIgnoreCase("OSV")) {
+								customCveId += "<a href='https://osv.dev/vulnerability/" + trimCveId + "' target='_blank'>" + trimCveId + "</a>";
+							} else {
+								customCveId += trimCveId;
+							}
+						} else {
+							customCveId += trimCveId;
+						}
+					}
+				}
+			} else {
+				if (!cveId.equalsIgnoreCase("NONE") && !isEmpty(type)) {
+					if (type.equalsIgnoreCase("NVD")) {
+						customCveId = "<a href='https://nvd.nist.gov/vuln/detail/" + cveId.trim() + "' target='_blank'>" + cveId.trim() + "</a>";
+					} else {
+						customCveId = "<a href='https://osv.dev/vulnerability/" + cveId.trim() + "' target='_blank'>" + cveId.trim() + "</a>";
+					}
+				} else {
+					customCveId = cveId;
+				}
+			}
+		}
+		return customCveId;
+	}
+
+	private Object convertCodePartnerBaiscInfo(Object bean) {
     	PartnerMaster convBean = (PartnerMaster) bean;
     	// creator
     	if (!isEmpty(convBean.getCreator())) {
@@ -1603,8 +1817,10 @@ public class CoMailManager extends CoTopComponent {
 			if (CoConstDef.CD_MAIL_TYPE_OSS_RENAME.equals(bean.getMsgType())) {
 				isMailBodySubjectFlag = true;
 				ossInfo = (OssMaster) bean.getCompareDataAfter();
-			}
-			else if (!isEmpty(bean.getParamOssId())) {
+			} else if (CoConstDef.CD_MAIL_TYPE_OSS_DELETE.equals(bean.getMsgType()) && bean.getParamOssInfo() != null) {
+				isMailBodySubjectFlag = true;
+				ossInfo = (OssMaster) bean.getParamOssInfo();
+			} else if (!isEmpty(bean.getParamOssId())) {
 				ossInfo = mailManagerMapper.getOssInfoById(bean.getParamOssId());
 			}
 			
@@ -1621,6 +1837,7 @@ public class CoMailManager extends CoTopComponent {
 								|| CoConstDef.CD_MAIL_TYPE_OSS_UPDATE.equals(bean.getMsgType())
 								|| CoConstDef.CD_MAIL_TYPE_ADDNICKNAME_UPDATE.equals(bean.getMsgType())
 								|| CoConstDef.CD_MAIL_TYPE_OSS_CHANGE_NAME.equals(bean.getMsgType())
+								|| CoConstDef.CD_MAIL_TYPE_OSS_VULNERABILITIES_UPDATED.equals(bean.getMsgType())
 								|| CoConstDef.CD_MAIL_TYPE_OSS_DEACTIVATED.equals(bean.getMsgType())
 								|| CoConstDef.CD_MAIL_TYPE_OSS_ACTIVATED.equals(bean.getMsgType())
 								|| CoConstDef.CD_MAIL_TYPE_OSS_RENAME.equals(bean.getMsgType())
@@ -1655,6 +1872,7 @@ public class CoMailManager extends CoTopComponent {
 							|| CoConstDef.CD_MAIL_TYPE_OSS_UPDATE.equals(bean.getMsgType())
 							|| CoConstDef.CD_MAIL_TYPE_ADDNICKNAME_UPDATE.equals(bean.getMsgType())
 							|| CoConstDef.CD_MAIL_TYPE_OSS_CHANGE_NAME.equals(bean.getMsgType())
+							|| CoConstDef.CD_MAIL_TYPE_OSS_VULNERABILITIES_UPDATED.equals(bean.getMsgType())
 							|| CoConstDef.CD_MAIL_TYPE_OSS_DEACTIVATED.equals(bean.getMsgType())
 							|| CoConstDef.CD_MAIL_TYPE_OSS_ACTIVATED.equals(bean.getMsgType())
 							|| CoConstDef.CD_MAIL_TYPE_OSS_RENAME.equals(bean.getMsgType())
@@ -1768,10 +1986,11 @@ public class CoMailManager extends CoTopComponent {
 					_s2 = avoidNull(makeUserNameFormat(project.getCreator()));
 				}
 				
-				if (title.indexOf("${ReviewerTo}") == -1 
-						&& title.indexOf("${Reviewer}") > -1 
-						&& !isEmpty(project.getReviewer())) {
-					_s3 = avoidNull(makeUserNameFormat(project.getReviewer()));
+				if (!CoConstDef.CD_MAIL_PROJECT_APPROVE_PERMISSION.equals(bean.getMsgType()) && !CoConstDef.CD_MAIL_PROJECT_REJECT_PERMISSION.equals(bean.getMsgType())
+						&& !CoConstDef.CD_MAIL_PARTNER_APPROVE_PERMISSION.equals(bean.getMsgType()) && !CoConstDef.CD_MAIL_PARTNER_REJECT_PERMISSION.equals(bean.getMsgType())) {
+					if (title.indexOf("${ReviewerTo}") == -1 && title.indexOf("${Reviewer}") > -1 && !isEmpty(project.getReviewer())) {
+						_s3 = avoidNull(makeUserNameFormat(project.getReviewer()));
+					}
 				}
 				
 				if (title.indexOf("${LastDistributor}") > -1) {
@@ -1814,8 +2033,12 @@ public class CoMailManager extends CoTopComponent {
 			}
 			
 			if (title.indexOf("${Project ID}") > -1) {
-				title = StringUtil.replace(title, "${Project ID}", avoidNull(bean.getParamPrjId()));
+				String str = "<a href='" + CommonFunction.emptyCheckProperty("server.domain", "http://fosslight.org") + "/project/shareUrl/" + bean.getParamPrjId() + "' target='_blank'>PRJ-" + bean.getParamPrjId() + "</a>";
+				title = StringUtil.replace(title, "PRJ-${Project ID}", avoidNull(str));
 			}
+		} else if (title.indexOf("${Project ID}") > -1) {
+			String _s = "<a href='" + CommonFunction.emptyCheckProperty("server.domain", "http://fosslight.org") + "/project/shareUrl/" + bean.getParamPrjId() + "' target='_blank'>PRJ-" + bean.getParamPrjId() + "</a>";
+			title = StringUtil.replace(title, "PRJ-${Project ID}", avoidNull(_s));
 		}
 
 		if(title.indexOf("${SelfCheck Project Name") > -1) {
@@ -1834,7 +2057,7 @@ public class CoMailManager extends CoTopComponent {
 						_s += " (" + project.getPrjVersion() +")";
 					}
 
-					String url = CommonFunction.emptyCheckProperty("server.domain", "http://fosslight.org") + "/selfcheck/shareUrl/" + bean.getParamPrjId();
+					String url = CommonFunction.emptyCheckProperty("server.domain", "http://fosslight.org") + "/selfCheck/shareUrl/" + bean.getParamPrjId();
 					_s = "<a href='"+url+"' target='_blank'>" + _s + "</a>";
 				}
 			}
@@ -1901,6 +2124,9 @@ public class CoMailManager extends CoTopComponent {
 			if (title.indexOf("${3rd Party ID}") > -1) {
 				title = StringUtil.replace(title, "${3rd Party ID}", avoidNull(bean.getParamPartnerId()));
 			}
+		}  else if (title.indexOf("${3rd Party ID}") > -1) {
+			String _s = "<a href='" + CommonFunction.emptyCheckProperty("server.domain", "http://fosslight.org") + "/partner/shareUrl/" + bean.getParamPartnerId() + "' target='_blank'>" + bean.getParamPartnerId() + "</a>";
+			title = StringUtil.replace(title, "${3rd Party ID}", avoidNull(_s));
 		}
 		
 		if (title.indexOf("${Binary Name}") > -1) {
@@ -1956,6 +2182,74 @@ public class CoMailManager extends CoTopComponent {
 		return title;
 	}
 
+	private static class DownloadLocationPair {
+	    private String downloadLocation;
+	    private String purl;
+
+	    public DownloadLocationPair(String downloadLocation, String purl) {
+	        this.downloadLocation = downloadLocation;
+	        this.purl = purl;
+	    }
+	}
+
+	private static class DownloadLocationCompareResult {
+	    private List<DownloadLocationPair> before = new ArrayList<>();
+	    private List<DownloadLocationPair> after = new ArrayList<>();
+	}
+	
+	private List<DownloadLocationPair> getDownloadLocationPairs(String downloadLocation, String purl, String[] downloadLocations) {
+	    String[] urls = !isEmpty(downloadLocation) ? downloadLocation.split(",") : downloadLocations != null ? downloadLocations : new String[0];
+
+	    String[] purls = !isEmpty(purl) ? purl.split(",") : new String[0];
+
+	    List<DownloadLocationPair> result = new ArrayList<>();
+
+	    for (int i = 0; i < urls.length; i++) {
+	        result.add(new DownloadLocationPair(urls[i], i < purls.length ? purls[i] : ""));
+	    }
+
+	    return result;
+	}
+	
+	private DownloadLocationCompareResult sortDownloadLocationPairs(List<DownloadLocationPair> beforeList, List<DownloadLocationPair> afterList) {
+	    DownloadLocationCompareResult result = new DownloadLocationCompareResult();
+	    boolean[] beforeMatched = new boolean[beforeList.size()];
+	    boolean[] afterMatched = new boolean[afterList.size()];
+
+	    // 동일한 Download Location 우선 배치
+	    for (int i = 0; i < afterList.size(); i++) {
+	        DownloadLocationPair afterPair = afterList.get(i);
+
+	        for (int j = 0; j < beforeList.size(); j++) {
+	            if (!beforeMatched[j] && beforeList.get(j).downloadLocation.equals(afterPair.downloadLocation)) {
+
+	                result.before.add(beforeList.get(j));
+	                result.after.add(afterPair);
+
+	                beforeMatched[j] = true;
+	                afterMatched[i] = true;
+	                break;
+	            }
+	        }
+	    }
+
+	    // 변경 또는 삭제된 Before 데이터 후순위 배치
+	    for (int i = 0; i < beforeList.size(); i++) {
+	        if (!beforeMatched[i]) {
+	            result.before.add(beforeList.get(i));
+	        }
+	    }
+
+	    // 변경 또는 추가된 After 데이터 후순위 배치
+	    for (int i = 0; i < afterList.size(); i++) {
+	        if (!afterMatched[i]) {
+	            result.after.add(afterList.get(i));
+	        }
+	    }
+
+	    return result;
+	}
+	
 	private Map<String, Object> convertModifiedData(Map<String, Object> convertDataMap, String msgType) {
 		boolean isModified = false;
 		if (CoConstDef.CD_MAIL_TYPE_OSS_UPDATE.equals(msgType)
@@ -2063,9 +2357,9 @@ public class CoMailManager extends CoTopComponent {
 			
 			after.setLicenseName(appendChangeStyleMultiLine(before.getLicenseName(), after.getLicenseName()));
 			isModified = checkEquals(before.getLicenseName(), after.getLicenseName(), isModified);
-			if (CoCodeManager.getCodeString(CoConstDef.CD_LICENSE_DIV, "M").equals(after.getLicenseDiv())){ // multi license일때 만
-				List<OssLicense> beforeLicenses = before.getOssLicenses();
-				List<OssLicense> afterLicenses = after.getOssLicenses();
+			if (!CollectionUtils.isEmpty(before.getOssLicenses()) || !CollectionUtils.isEmpty(after.getOssLicenses())) {
+				List<OssLicense> beforeLicenses = !CollectionUtils.isEmpty(before.getOssLicenses()) ? before.getOssLicenses() : new ArrayList<>();
+				List<OssLicense> afterLicenses = !CollectionUtils.isEmpty(after.getOssLicenses()) ? after.getOssLicenses() : new ArrayList<>();
 				int len = beforeLicenses.size() > afterLicenses.size() ? beforeLicenses.size() : afterLicenses.size();
 
 				for (int i = 0 ; i < len ; i++){
@@ -2083,7 +2377,7 @@ public class CoMailManager extends CoTopComponent {
 						
 						afterLicenses.set(i, afterLicense);
 						
-					}else if (!isBefore && isAfter) { // 신규 등록시
+					} else if (!isBefore && isAfter) { // 신규 등록시
 						OssLicense afterLicense = afterLicenses.get(i);
 						
 						afterLicense.setOssLicenseComb(appendChangeStyle("", afterLicense.getOssLicenseComb()));
@@ -2092,7 +2386,7 @@ public class CoMailManager extends CoTopComponent {
 						isModified = checkEquals("", afterLicense.getOssCopyright(), isModified);
 						
 						afterLicenses.set(i, afterLicense);
-					}else if (isBefore && !isAfter){ // 삭제시
+					} else if (isBefore && !isAfter){ // 삭제시
 						OssLicense beforeLicense = beforeLicenses.get(i);
 						OssLicense afterLicense = new OssLicense(); 
 						
@@ -2107,31 +2401,22 @@ public class CoMailManager extends CoTopComponent {
 			}
 			after.setCopyright(appendChangeStyleMultiLine(before.getCopyright(), after.getCopyright(), true));
 			isModified = checkEquals(before.getCopyright(), after.getCopyright(), isModified);
-			String[] beforeUrl = null;
-			String[] beforePurl = null;
-			if (!isEmpty(before.getDownloadLocation())) {
-				beforeUrl = before.getDownloadLocation().split(",");
-				beforePurl = before.getPurl().split(",");
-				
-				List<String> downloadLocationList = new ArrayList<>();
-				for (String downloadLocation : beforeUrl) {
-					downloadLocationList.add(appendChangeStyleLinkFormat(downloadLocation));
-				}
-				before.setDownloadLocations(downloadLocationList.toArray(new String[downloadLocationList.size()]));
-				before.setPurls(beforePurl);
-			} else {
-				beforeUrl = new String[0];
-				beforePurl = new String[0];
-			}
-			String[] afterUrl = null;
-			String[] afterPurl = null;
-			if (!isEmpty(after.getDownloadLocation())) {
-				afterUrl = after.getDownloadLocation().split(",");
-				afterPurl = after.getPurl().split(",");
-			} else {
-				afterUrl = new String[0];
-				afterPurl = new String[0];
-			}
+			
+			List<DownloadLocationPair> beforeList = getDownloadLocationPairs(before.getDownloadLocation(), before.getPurl(), before.getDownloadLocations());
+			List<DownloadLocationPair> afterList = getDownloadLocationPairs(after.getDownloadLocation(), after.getPurl(), after.getDownloadLocations());
+			
+			DownloadLocationCompareResult compareResult = sortDownloadLocationPairs(beforeList, afterList);
+
+			String[] beforeUrl = compareResult.before.stream().map(e -> e.downloadLocation).toArray(String[]::new);
+			String[] beforePurl = compareResult.before.stream().map(e -> e.purl).toArray(String[]::new);
+			String[] afterUrl = compareResult.after.stream().map(e -> e.downloadLocation).toArray(String[]::new);
+			String[] afterPurl = compareResult.after.stream().map(e -> e.purl).toArray(String[]::new);
+
+			before.setDownloadLocations(beforeUrl);
+			before.setPurls(beforePurl);
+
+			after.setDownloadLocations(afterUrl);
+			after.setPurls(afterPurl);
 			
 			List<String> changeStyleLinkFormatDownloadLocationList = new ArrayList<>();
 			List<String> changeStyleFormatPurlList = new ArrayList<>();
@@ -3195,21 +3480,67 @@ public class CoMailManager extends CoTopComponent {
 
 		return rtnVal;
 	}
-
-	private Object setContentsInfo(CoMail bean, String component) {
-		List<String> param = new ArrayList<>();
-		// 순서대로
+	
+	private String setContentsName(String component) {
 		switch (component) {
 			case CoConstDef.CD_MAIL_COMPONENT_OSSBASICINFO:
-				param.add(bean.getParamOssId());
-				return makeOssBasicInfo(getMailComponentData(param, component));
+				return "oss_basic_info";
 			case CoConstDef.CD_MAIL_COMPONENT_LICENSEBASICINFO:
-				param.add(bean.getParamLicenseId());
-				return makeLicenseBasicInfo(getMailComponentData(param, component));
+				return "license_basic_info";
 			case CoConstDef.CD_MAIL_COMPONENT_PROJECT_BASICINFO:
+				return "project_basic_info";
 			case CoConstDef.CD_MAIL_COMPONENT_SELFCHECK_PROJECT_BASICINFO:
-				param.add(bean.getParamPrjId());
-				return makeProjectBasicInfo(getMailComponentData(param, component));
+				return "selfcheck_basic_info";
+			case CoConstDef.CD_MAIL_COMPONENT_PROJECT_BOMOSSINFO:
+				return "bom_oss_info";
+			case CoConstDef.CD_MAIL_COMPONENT_PROJECT_DISCROSEOSSINFO:
+				return "disclosure_oss_info";
+			case CoConstDef.CD_MAIL_COMPONENT_PROJECT_DISTRIBUTIONINFO:
+				return "distribution_info";
+			case CoConstDef.CD_MAIL_COMPONENT_PROJECT_MODELINFO:
+				return "model_info";
+			case CoConstDef.CD_MAIL_COMPONENT_PARTNER_BASICINFO:
+				return "partner_basic_info";
+			case CoConstDef.CD_MAIL_COMPONENT_PARTNER_OSSLIST:
+				return "partner_oss_info";
+			case CoConstDef.CD_MAIL_COMPONENT_PARTNER_DISCLOSEOSSINFO:
+				return "partner_disclose_oss_info";
+			case CoConstDef.CD_MAIL_COMPONENT_PARTNER_NOT_DISCLOSEOSSINFO:
+				return "partner_not_disclose_oss_info";
+			case CoConstDef.CD_MAIL_COMPONENT_BATRESULT:
+				return "bat_exe_info";
+			case CoConstDef.CD_MAIL_COMPONENT_VULNERABILITY_PRJ:
+				return "vulnerability_prj_oss_info";
+			case CoConstDef.CD_MAIL_COMPONENT_VULNERABILITY_OSS:
+				return "vulnerability_oss_info";
+			case CoConstDef.CD_MAIL_COMPONENT_VULNERABILITY_PROJECT_RECALCULATED_ALL:
+				return "Vulnerability_recalculated_oss_info_admin";
+			case CoConstDef.CD_MAIL_COMPONENT_VULNERABILITY_RECALCULATED:
+				return "vulnerability_recalculated_oss_info";
+			case CoConstDef.CD_MAIL_COMPONENT_VULNERABILITY_REMOVE_RECALCULATED:
+				return "vulnerability_recalculated_oss_info";
+			case CoConstDef.CD_MAIL_COMPONENT_PACKAGING_REQUESTED_URL:
+				return "packaging_requested_url_info";
+			default:
+				break;
+		}
+		return null;
+	}
+	
+	private Object setContentsInfo(CoMail bean, String component) {
+		switch (component) {
+			case CoConstDef.CD_MAIL_COMPONENT_OSSBASICINFO:
+				List<Map<String, Object>> ossBasicInfo = mailManagerMapper.getComponentOssBasicInfo(bean.getParamOssId());
+				return makeOssBasicInfo(filterMailComponentData(component, ossBasicInfo));
+			case CoConstDef.CD_MAIL_COMPONENT_LICENSEBASICINFO:
+				List<Map<String, Object>> licenseBasicInfo = mailManagerMapper.getComponentLicenseBasicInfo(bean.getParamLicenseId());
+				return makeLicenseBasicInfo(filterMailComponentData(component, licenseBasicInfo));
+			case CoConstDef.CD_MAIL_COMPONENT_PROJECT_BASICINFO:
+				List<Map<String, Object>> projectBasicInfo = mailManagerMapper.getComponentProjectBasicInfo(bean.getParamPrjId());
+				return makeProjectBasicInfo(filterMailComponentData(component, projectBasicInfo));
+			case CoConstDef.CD_MAIL_COMPONENT_SELFCHECK_PROJECT_BASICINFO:
+				List<Map<String, Object>> selfCheckBasicInfo = mailManagerMapper.getComponentSelfCheckBasicInfo(bean.getParamPrjId());
+				return makeProjectBasicInfo(filterMailComponentData(component, selfCheckBasicInfo));
 			case CoConstDef.CD_MAIL_COMPONENT_PROJECT_BOMOSSINFO:
 			case CoConstDef.CD_MAIL_COMPONENT_PROJECT_DISCROSEOSSINFO:
 				Project project = new Project();
@@ -3227,41 +3558,78 @@ public class CoMailManager extends CoTopComponent {
 				}
 				return makeIdentificationOssListInfo(mailComponentDataMap, component);
 			case CoConstDef.CD_MAIL_COMPONENT_PROJECT_DISTRIBUTIONINFO:
-				param.add(bean.getParamPrjId());
-				return makeDistributionInfo(getMailComponentData(param, component));
+				List<Map<String, Object>> projectDistributionInfo = mailManagerMapper.getComponentProjectDistributionInfo(bean.getParamPrjId());
+				return makeDistributionInfo(filterMailComponentData(component, projectDistributionInfo));
 			case CoConstDef.CD_MAIL_COMPONENT_PROJECT_MODELINFO:
-				param.add(bean.getParamPrjId());
-				return makeModelInfo(getMailComponentData(param, component), bean.getMsgType());
+				List<Map<String, Object>> projectModelInfo = mailManagerMapper.getComponentProjectModelInfo(bean.getParamPrjId());
+				return makeModelInfo(filterMailComponentData(component, projectModelInfo), bean.getMsgType());
 			case CoConstDef.CD_MAIL_COMPONENT_PARTNER_BASICINFO:
-				param.add(bean.getParamPartnerId());
-				return makePartnerBasicInfo(getMailComponentData(param, component));
+				List<Map<String, Object>> partnerBasicInfo = mailManagerMapper.getComponentPartnerBasicInfo(bean.getParamPartnerId());
+				return makePartnerBasicInfo(filterMailComponentData(component, partnerBasicInfo));
 			case CoConstDef.CD_MAIL_COMPONENT_PARTNER_OSSLIST:
+				List<Map<String, Object>> partnerOssList = mailManagerMapper.getComponentPartnerOssList(bean.getParamPartnerId());
+				return makePartnerOssListInfo(filterMailComponentData(component, partnerOssList));
 			case CoConstDef.CD_MAIL_COMPONENT_PARTNER_DISCLOSEOSSINFO:
+				List<Map<String, Object>> partnerDiscloseOssInfo = mailManagerMapper.getComponentDiscloseOssInfo(bean.getParamPartnerId());
+				return makePartnerOssListInfo(filterMailComponentData(component, partnerDiscloseOssInfo));
 			case CoConstDef.CD_MAIL_COMPONENT_PARTNER_NOT_DISCLOSEOSSINFO:
-				param.add(bean.getParamPartnerId());
-				return makePartnerOssListInfo(getMailComponentData(param, component));
+				List<Map<String, Object>> partnerNotDiscloseOssInfo = mailManagerMapper.getComponentNotDiscloseOssInfo(bean.getParamPartnerId());
+				return makePartnerOssListInfo(filterMailComponentData(component, partnerNotDiscloseOssInfo));
 			case CoConstDef.CD_MAIL_COMPONENT_BATRESULT:
-				param.add(bean.getParamBatId());
-				return makeBatResultInfo(getMailComponentData(param, component));
+				List<Map<String, Object>> batResult = mailManagerMapper.getComponentBatResult(bean.getParamBatId());
+				return makeBatResultInfo(filterMailComponentData(component, batResult));
 			case CoConstDef.CD_MAIL_COMPONENT_VULNERABILITY_PRJ:
-				param.add(bean.getParamPrjId());
-				param.add(bean.getParamPrjId());
-				return makeVulnerabilityInfo(getMailComponentData(param, component));
+				List<Map<String, Object>> vulnerabilityProject = mailManagerMapper.getComponentVulnerabilityProject(bean.getParamPrjId());
+				return makeVulnerabilityInfo(filterMailComponentData(component, vulnerabilityProject));
 			case CoConstDef.CD_MAIL_COMPONENT_VULNERABILITY_OSS:
+				List<Map<String, Object>> vulnerabilityOssInfo = mailManagerMapper.getComponentVulnerabilityOssInfo(bean.getParamOssKey());
+				return makeVulnerabilityInfo(filterMailComponentData(component, vulnerabilityOssInfo));
 			case CoConstDef.CD_MAIL_COMPONENT_VULNERABILITY_PROJECT_RECALCULATED_ALL:
-				return makeVulnerabilityInfo(getMailComponentDataWithArray(bean.getParamOssKey(), component));
+				List<Map<String, Object>> vulnerabilityRecalculatedAll = mailManagerMapper.getComponentVulnerabilityRecalculatedAll(bean.getParamOssKey());
+				return makeVulnerabilityInfo(filterMailComponentData(component, vulnerabilityRecalculatedAll));
 			case CoConstDef.CD_MAIL_COMPONENT_VULNERABILITY_RECALCULATED:
+				List<Map<String, Object>> vulnerabilityRecalculated = mailManagerMapper.getComponentVulnerabilityRecalculated(bean.getParamPrjId(), bean.getParamStandardScore());
+				return makeVulnerabilityInfo(filterMailComponentData(component, vulnerabilityRecalculated));
 			case CoConstDef.CD_MAIL_COMPONENT_VULNERABILITY_REMOVE_RECALCULATED:
-				param.add(bean.getParamPrjId());
-				param.add(bean.getParamStandardScore());
-				param.add(bean.getParamStandardScore());
-				return makeVulnerabilityInfo(getMailComponentData(param, component));
+				List<Map<String, Object>> vulnerabilityRemoveRecalculated = mailManagerMapper.getComponentVulnerabilityRemoveRecalculated(bean.getParamPrjId(), bean.getParamStandardScore());
+				return makeVulnerabilityInfo(filterMailComponentData(component, vulnerabilityRemoveRecalculated));
 			case CoConstDef.CD_MAIL_COMPONENT_PACKAGING_REQUESTED_URL:
 				return CoCodeManager.getCodeExpString(CoConstDef.CD_COLLAB_INFO, CoConstDef.CD_PACKAGING_REQUESTED_URL);
 			default:
 				break;
 		}
 		return null;
+	}
+
+	private List<Map<String, Object>> filterMailComponentData(String key, List<Map<String, Object>> list) {
+		if (!CollectionUtils.isEmpty(list)) {
+	        for (Map<String, Object> dataMap : list) {
+	            dataMap.replaceAll((k, v) -> {
+	                if (v instanceof String) {
+	                    String str = (String) v;
+	                    return str.contains("\n") ? str.replace("\n", "<br />") : str;
+	                }
+	                return v;
+	            });
+
+	            if (CoConstDef.CD_MAIL_COMPONENT_OSSBASICINFO.equals(key)) {
+	                String iStatus = String.valueOf(dataMap.get("identificationStatus"));
+	                String vStatus = String.valueOf(dataMap.get("verificationStatus"));
+	                String confirmStatus = CoConstDef.CD_DTL_IDENTIFICATION_STATUS_CONFIRM;
+
+	                if (confirmStatus.equals(iStatus) && confirmStatus.equals(vStatus)) {
+	                    dataMap.remove("noticeFileId");
+	                    dataMap.remove("packageFileId");
+	                }
+	            }
+
+	            if (CoConstDef.CD_MAIL_COMPONENT_VULNERABILITY_PRJ.equals(key) || CoConstDef.CD_MAIL_COMPONENT_VULNERABILITY_OSS.equals(key) || CoConstDef.CD_MAIL_COMPONENT_VULNERABILITY_PROJECT_RECALCULATED_ALL.equals(key)) {
+	                dataMap.remove("noticeFileId");
+	                dataMap.remove("packageFileId");
+	            }
+	        }
+	    }
+		return list;
 	}
 
 	/**
@@ -3276,9 +3644,9 @@ public class CoMailManager extends CoTopComponent {
 			list = new ArrayList<>();
 			for (Map<String, Object> dataMap : mailComponentData) {
 				Map<String, String> oss = new HashMap<String, String>();
-				oss.put("OSS_NAME", (String)dataMap.get("OSS_NAME"));
-				oss.put("OSS_VERSION", (String)dataMap.get("OSS_VERSION"));
-				oss.put("LICENSE_NAME", (String)dataMap.get("LICENSE_NAME"));
+				oss.put("OSS_NAME", getValue(dataMap, "OSS_NAME"));
+				oss.put("OSS_VERSION", getValue(dataMap, "OSS_VERSION"));
+				oss.put("LICENSE_NAME", getValue(dataMap, "LICENSE_NAME"));
 				ossSet.add(oss);
 			}
 
@@ -3302,55 +3670,56 @@ public class CoMailManager extends CoTopComponent {
 				list = new ArrayList<>();
 			}
 			
-			String customCveId = "";
-			String cveId = (String) dataMap.get("CVE_ID");
-			if (!isEmpty(cveId)) {
-				if (cveId.contains("->")) {
-					String[] splitCveIds = cveId.split("\\->");
-					int idx = 1;
-					for (String splitCveId : splitCveIds) {
-						String trimCveId = splitCveId.trim();
-						if (trimCveId.equalsIgnoreCase("NONE")) {
-							customCveId += "NONE"; 
-						} else {
-							customCveId += "<a href='https://nvd.nist.gov/vuln/detail/" + splitCveId.trim() + "' target='_blank'>" + splitCveId.trim() + "</a>";
-						}
-						if (idx < splitCveIds.length) customCveId += " -> ";
-						idx++;
-					}
-				} else {
-					if (!cveId.equalsIgnoreCase("NONE")) {
-						customCveId = "<a href='https://nvd.nist.gov/vuln/detail/" + cveId.trim() + "' target='_blank'>" + cveId.trim() + "</a>";
-					} else {
-						customCveId = cveId;
-					}
-				}
-			}
-			
-			String ossId = (String) dataMap.get("OSS_ID");
-			String ossName = (String) dataMap.get("OSS_NAME");
+			String customCveId = formatCveIdWithLink(dataMap);
+			String ossId = getValue(dataMap, "OSS_ID");
+			String ossName = getValue(dataMap, "OSS_NAME");
 			
 			if (!isEmpty(ossId)) {
 				ossName = "<a href='" + appEnv.getProperty("server.domain") + "/oss/edit/" + ossId + "' target='_blank'>" + ossName + "</a>";
 			}
 			
+			String customPatchLink = "";
+			String patchLink = getValue(dataMap, "PATCH_LINK");
+			
+			if (!isEmpty(patchLink)) {
+				if (patchLink.contains(",")) {
+					String[] splitLinks = patchLink.split(",");
+					int idx = 1;
+					for (String splitLink : splitLinks) {
+						String trimLink = splitLink.trim();
+						if (!isEmpty(trimLink)) {
+							customPatchLink += "<a href='" + trimLink + "' target='_blank'>" + trimLink + "</a>";
+						}
+						if (idx < splitLinks.length) {
+							customPatchLink += "<br />";
+						}
+						idx++;
+					}
+				} else {
+					String trimLink = patchLink.trim();
+					customPatchLink = "<a href='" + trimLink + "' target='_blank'>" + trimLink + "</a>";
+				}
+			}
+			
 			bean = new OssMaster();
 			
 			if (dataMap.containsKey("PRJ_ID")) {
-				bean.setPrjId((String) dataMap.get("PRJ_ID"));
+				bean.setPrjId(getValue(dataMap, "PRJ_ID"));
 			}
 			if (dataMap.containsKey("COMPONENT_ID")) {
-				bean.setComponentId((String) dataMap.get("COMPONENT_ID"));
+				bean.setComponentId(getValue(dataMap, "COMPONENT_ID"));
 			}
 			
 			bean.setOssId(ossId);
 			bean.setOssName(ossName);
-			bean.setOssVersion((String) dataMap.get("OSS_VERSION"));
+			bean.setOssNameTemp(getValue(dataMap, "OSS_NAME"));
+			bean.setOssVersion(getValue(dataMap, "OSS_VERSION"));
 			bean.setCveId(customCveId);
-			bean.setCvssScore(String.valueOf(dataMap.get("CVSS_SCORE")));
-			bean.setVulnSummary((String) dataMap.get("VULN_SUMMARY"));
-			bean.setPublishedDate((String) dataMap.get("PUBL_DATE"));
-			bean.setModifiedDate((String) dataMap.get("MODI_DATE"));
+			bean.setCvssScore(getValue(dataMap, "CVSS_SCORE"));
+			bean.setVulnSummary(getValue(dataMap, "VULN_SUMMARY"));
+			bean.setPatchLink(customPatchLink);
+			bean.setPublishedDate(getValue(dataMap, "PUBL_DATE"));
+			bean.setModifiedDate(getValue(dataMap, "MODI_DATE"));
 			list.add(bean);
 		}
 		
@@ -3361,14 +3730,14 @@ public class CoMailManager extends CoTopComponent {
 		BinaryMaster bean = null;
 		for (Map<String, Object> dataMap : mailComponentData) {
 			bean = new BinaryMaster();
-			bean.setBatId((String) dataMap.get("BAT_ID"));
-			bean.setSoftwareName((String) dataMap.get("SOFTWARE_NAME"));
-			bean.setSoftwareVersion((String) dataMap.get("SOFTWARE_VERSION"));
-			bean.setPartnerName(avoidNull((String) dataMap.get("PARTNER_NAME")));
-			bean.setBinaryFileId((String) dataMap.get("BINARY_FILE_ID"));
-			bean.setBatStatus((String) dataMap.get("BAT_STATUS"));
-			bean.setBatResultCount((String) dataMap.get("BAT_RESULT_COUNT"));
-			bean.setCreator(makeUserNameFormatWithDivision((String) dataMap.get("CREATOR")));
+			bean.setBatId(getValue(dataMap, "BAT_ID"));
+			bean.setSoftwareName(getValue(dataMap, "SOFTWARE_NAME"));
+			bean.setSoftwareVersion(getValue(dataMap, "SOFTWARE_VERSION"));
+			bean.setPartnerName(avoidNull(getValue(dataMap, "PARTNER_NAME")));
+			bean.setBinaryFileId(getValue(dataMap, "BINARY_FILE_ID"));
+			bean.setBatStatus(getValue(dataMap, "BAT_STATUS"));
+			bean.setBatResultCount(getValue(dataMap, "BAT_RESULT_COUNT"));
+			bean.setCreator(makeUserNameFormatWithDivision(getValue(dataMap, "CREATOR")));
 			
 			if (!isEmpty((String) dataMap.get("BAT_ERROR_MSG"))) {
 				bean.setBatErrorMsg((String) dataMap.get("BAT_ERROR_MSG"));
@@ -3386,19 +3755,19 @@ public class CoMailManager extends CoTopComponent {
 		PartnerMaster bean = null;
 		for (Map<String, Object> dataMap : mailComponentData) {
 			bean = new PartnerMaster();
-			bean.setPartnerId((String) dataMap.get("PARTNER_ID"));
-			bean.setStatus((String) dataMap.get("STATUS"));
-			bean.setPartnerName((String) dataMap.get("PARTNER_NAME"));
-			bean.setSoftwareName((String) dataMap.get("SOFTWARE_NAME"));
-			bean.setSoftwareVersion((String) dataMap.get("SOFTWARE_VERSION"));
-			bean.setDeliveryForm(CoCodeManager.getCodeString(CoConstDef.CD_PARTNER_DELIVERY_FORM, (String) dataMap.get("DELIVERY_FORM")));
-			bean.setDescription((String) dataMap.get("DESCRIPTION"));
-			bean.setConfirmationFileId((String) dataMap.get("CONFIRMATION_FILE_ID"));
-			bean.setOssFileId((String) dataMap.get("OSS_FILE_ID"));
-			bean.setReviewer(makeUserNameFormatWithDivision((String) dataMap.get("REVIEWER")));
-			bean.setCreator(makeUserNameFormatWithDivision((String) dataMap.get("CREATOR")));
-			bean.setCreatedDate(CommonFunction.formatDate((String) dataMap.get("CREATED_DATE")));
-			bean.setDivision(CoCodeManager.getCodeString(CoConstDef.CD_USER_DIVISION, (String) dataMap.get("DIVISION")));
+			bean.setPartnerId(getValue(dataMap, "PARTNER_ID"));
+			bean.setStatus(getValue(dataMap, "STATUS"));
+			bean.setPartnerName(getValue(dataMap, "PARTNER_NAME"));
+			bean.setSoftwareName(getValue(dataMap, "SOFTWARE_NAME"));
+			bean.setSoftwareVersion(getValue(dataMap, "SOFTWARE_VERSION"));
+			bean.setDeliveryForm(CoCodeManager.getCodeString(CoConstDef.CD_PARTNER_DELIVERY_FORM, getValue(dataMap, "DELIVERY_FORM")));
+			bean.setDescription(getValue(dataMap, "DESCRIPTION"));
+			bean.setConfirmationFileId(getValue(dataMap, "CONFIRMATION_FILE_ID"));
+			bean.setOssFileId(getValue(dataMap, "OSS_FILE_ID"));
+			bean.setReviewer(makeUserNameFormatWithDivision(getValue(dataMap, "REVIEWER")));
+			bean.setCreator(makeUserNameFormatWithDivision(getValue(dataMap, "CREATOR")));
+			bean.setCreatedDate(CommonFunction.formatDate(getValue(dataMap, "CREATED_DATE")));
+			bean.setDivision(CoCodeManager.getCodeString(CoConstDef.CD_USER_DIVISION, getValue(dataMap, "DIVISION")));
 			break;
 		}
 		return bean;
@@ -3416,19 +3785,19 @@ public class CoMailManager extends CoTopComponent {
 				distributeTargetCode = CoConstDef.CD_MODEL_TYPE;
 			}
 			bean = new Project();
-			bean.setPrjId((String) dataMap.get("PRJ_ID"));
-			bean.setCategory(CommonFunction.makeCategoryFormat((String) dataMap.get("DISTRIBUTE_TARGET"),  (String) dataMap.get("CATEGORY"), (String) dataMap.get("SUBCATEGORY")));
-			bean.setModelName((String) dataMap.get("MODEL_NAME"));
-			if (dataMap.get("RELEASE_DATE") != null && !isEmpty((String) dataMap.get("RELEASE_DATE"))) {
-				bean.setReleaseDate(CommonFunction.formatDateSimple((String) dataMap.get("RELEASE_DATE")));
+			bean.setPrjId(getValue(dataMap, "PRJ_ID"));
+			bean.setCategory(CommonFunction.makeCategoryFormat(getValue(dataMap, "DISTRIBUTE_TARGET"), getValue(dataMap, "CATEGORY"), getValue(dataMap, "SUBCATEGORY")));
+			bean.setModelName(getValue(dataMap, "MODEL_NAME"));
+			if (!isEmpty(getValue(dataMap, "RELEASE_DATE"))) {
+				bean.setReleaseDate(CommonFunction.formatDateSimple(getValue(dataMap, "RELEASE_DATE")));
 			}
-			if (dataMap.get("MODIFIER") != null && !isEmpty((String) dataMap.get("MODIFIER"))) {
-				bean.setModifier((String) dataMap.get("MODIFIER"));
+			if (!isEmpty(getValue(dataMap, "MODIFIER"))) {
+				bean.setModifier(getValue(dataMap, "MODIFIER"));
 			}
-			if (dataMap.get("MODIFIED_DATE") != null && !isEmpty((String) dataMap.get("MODIFIED_DATE"))) {
-				bean.setModifiedDate(CommonFunction.formatDateSimple((String) dataMap.get("MODIFIED_DATE")));
+			if (!isEmpty(getValue(dataMap, "MODIFIED_DATE"))) {
+				bean.setModifiedDate(CommonFunction.formatDateSimple(getValue(dataMap, "MODIFIED_DATE")));
 			}
-			if (dataMap.containsKey("DEL_YN") && CoConstDef.FLAG_YES.equals(dataMap.get("DEL_YN"))) {
+			if (dataMap.containsKey("DEL_YN") && CoConstDef.FLAG_YES.equals(getValue(dataMap, "DEL_YN"))) {
 				bean.setCategory(changeStyle(bean.getCategory(), "del", true));
 				bean.setModelName(changeStyle(bean.getModelName(), "del", true));
 				bean.setReleaseDate(changeStyle(bean.getReleaseDate(), "del", true));
@@ -3451,20 +3820,20 @@ public class CoMailManager extends CoTopComponent {
 		Project bean = null;
 		for (Map<String, Object> dataMap : mailComponentData) {
 			bean = new Project();
-			bean.setDistributeName((String) dataMap.get("DISTRIBUTE_NAME"));
-			bean.setDistributeMasterCategory((String) dataMap.get("DISTRIBUTE_MASTER_CATEGORY"));
-			bean.setDistributeSoftwareType((String) dataMap.get("DISTRIBUTE_SOFTWARE_TYPE"));
-			bean.setDistributeDeployTime((String) dataMap.get("DISTRIBUTE_DEPLOY_TIME"));
-			bean.setDistributeDeployYn((String) dataMap.get("DISTRIBUTE_DEPLOY_YN"));
-			bean.setDistributeDeployModelYn((String) dataMap.get("DISTRIBUTE_DEPLOY_MODEL_YN"));
-			bean.setDistributeDeployErrorMsg((String) dataMap.get("DISTRIBUTE_DEPLOY_ERROR_MSG"));
-			bean.setDistributeTarget((String) dataMap.get("DISTRIBUTE_TARGET"));
-			bean.setPackageFileId((String) dataMap.get("PACKAGE_FILE_ID"));
-			bean.setPackageFileId2((String) dataMap.get("PACKAGE_FILE_ID2"));
-			bean.setPackageFileId3((String) dataMap.get("PACKAGE_FILE_ID3"));
-			bean.setPackageFileId4((String) dataMap.get("PACKAGE_FILE_ID4"));
-			bean.setPackageFileId5((String) dataMap.get("PACKAGE_FILE_ID5"));
-			bean.setNoticeFileId((String) dataMap.get("NOTICE_FILE_ID"));
+			bean.setDistributeName(getValue(dataMap, "DISTRIBUTE_NAME"));
+			bean.setDistributeMasterCategory(getValue(dataMap, "DISTRIBUTE_MASTER_CATEGORY"));
+			bean.setDistributeSoftwareType(getValue(dataMap, "DISTRIBUTE_SOFTWARE_TYPE"));
+			bean.setDistributeDeployTime(getValue(dataMap, "DISTRIBUTE_DEPLOY_TIME"));
+			bean.setDistributeDeployYn(getValue(dataMap, "DISTRIBUTE_DEPLOY_YN"));
+			bean.setDistributeDeployModelYn(getValue(dataMap, "DISTRIBUTE_DEPLOY_MODEL_YN"));
+			bean.setDistributeDeployErrorMsg(getValue(dataMap, "DISTRIBUTE_DEPLOY_ERROR_MSG"));
+			bean.setDistributeTarget(getValue(dataMap, "DISTRIBUTE_TARGET"));
+			bean.setPackageFileId(getValue(dataMap, "PACKAGE_FILE_ID"));
+			bean.setPackageFileId2(getValue(dataMap, "PACKAGE_FILE_ID2"));
+			bean.setPackageFileId3(getValue(dataMap, "PACKAGE_FILE_ID3"));
+			bean.setPackageFileId4(getValue(dataMap, "PACKAGE_FILE_ID4"));
+			bean.setPackageFileId5(getValue(dataMap, "PACKAGE_FILE_ID5"));
+			bean.setNoticeFileId(getValue(dataMap, "NOTICE_FILE_ID"));
 			
 			// code convert
 			
@@ -3548,35 +3917,39 @@ public class CoMailManager extends CoTopComponent {
 		String packageFileName = null;
 		String packageFileName2 = null;
 		String packageFileName3 = null;
+		String packageFileName4 = null;
+		String packageFileName5 = null;
 		String noticeFileName = null;
 		for (Map<String, Object> dataMap : mailComponentData) {
 			bean = new Project();
-			bean.setPrjId(avoidNull((String) dataMap.get("PRJ_ID"))); 
-			bean.setPrjName(avoidNull((String) dataMap.get("PRJ_NAME"))); 
-			bean.setPrjVersion(avoidNull((String) dataMap.get("PRJ_VERSION"))); 
-			bean.setDistributionType(avoidNull((String) dataMap.get("DISTRIBUTION_TYPE"))); 
-			bean.setNetworkServerType(avoidNull((String) dataMap.get("NETWORK_SERVER_TYPE")));
-			bean.setComment(avoidNull((String) dataMap.get("COMMENT"))); 
-			bean.setOsType(avoidNull((String) dataMap.get("OS_TYPE"))); 
-			bean.setOsTypeEtc(avoidNull((String) dataMap.get("OS_TYPE_ETC"))); 
-			bean.setDistributeTarget(avoidNull((String) dataMap.get("DISTRIBUTE_TARGET"))); 
-			bean.setCreator(makeUserNameFormatWithDivision(avoidNull((String) dataMap.get("CREATOR")))); 
-			bean.setReviewer(makeUserNameFormatWithDivision(avoidNull((String) dataMap.get("REVIEWER")))); 
-			bean.setIdentificationStatus(avoidNull((String) dataMap.get("IDENTIFICATION_STATUS"))); 
-			bean.setVerificationStatus(avoidNull((String) dataMap.get("VERIFICATION_STATUS"))); 
-			bean.setDistributionStatus(avoidNull((String) dataMap.get("DESTRIBUTION_STATUS")));
-			bean.setNoticeType(avoidNull((String) dataMap.get("NOTICE_TYPE")));
-			bean.setNoticeTypeEtc(avoidNull((String) dataMap.get("NOTICE_TYPE_ETC")));
-			bean.setPriority(avoidNull((String) dataMap.get("PRIORITY")));
-			bean.setDivision(avoidNull((String) dataMap.get("DIVISION")));
-			bean.setSecMailYn(avoidNull((String) dataMap.get("SECMAIL_YN")));
-			bean.setSecMailDesc(avoidNull((String) dataMap.get("SECMAIL_DESC")));
-			bean.setSecPersonNm(avoidNull((String) dataMap.get("SECPERSON_NM")));
+			bean.setPrjId(avoidNull(getValue(dataMap, "PRJ_ID"))); 
+			bean.setPrjName(avoidNull(getValue(dataMap, "PRJ_NAME"))); 
+			bean.setPrjVersion(avoidNull(getValue(dataMap, "PRJ_VERSION"))); 
+			bean.setDistributionType(avoidNull(getValue(dataMap, "DISTRIBUTION_TYPE"))); 
+			bean.setNetworkServerType(avoidNull(getValue(dataMap, "NETWORK_SERVER_TYPE")));
+			bean.setComment(avoidNull(getValue(dataMap, "COMMENT"))); 
+			bean.setOsType(avoidNull(getValue(dataMap, "OS_TYPE"))); 
+			bean.setOsTypeEtc(avoidNull(getValue(dataMap, "OS_TYPE_ETC"))); 
+			bean.setDistributeTarget(avoidNull(getValue(dataMap, "DISTRIBUTE_TARGET"))); 
+			bean.setCreator(makeUserNameFormatWithDivision(avoidNull(getValue(dataMap, "CREATOR")))); 
+			bean.setReviewer(makeUserNameFormatWithDivision(avoidNull(getValue(dataMap, "REVIEWER")))); 
+			bean.setIdentificationStatus(avoidNull(getValue(dataMap, "IDENTIFICATION_STATUS"))); 
+			bean.setVerificationStatus(avoidNull(getValue(dataMap, "VERIFICATION_STATUS"))); 
+			bean.setDistributionStatus(avoidNull(getValue(dataMap, "DESTRIBUTION_STATUS")));
+			bean.setNoticeType(avoidNull(getValue(dataMap, "NOTICE_TYPE")));
+			bean.setNoticeTypeEtc(avoidNull(getValue(dataMap, "NOTICE_TYPE_ETC")));
+			bean.setPriority(avoidNull(getValue(dataMap, "PRIORITY")));
+			bean.setDivision(avoidNull(getValue(dataMap, "DIVISION")));
+			bean.setSecMailYn(avoidNull(getValue(dataMap, "SECMAIL_YN")));
+			bean.setSecMailDesc(avoidNull(getValue(dataMap, "SECMAIL_DESC")));
+			bean.setSecPersonNm(avoidNull(getValue(dataMap, "SECPERSON_NM")));
 			
-			packageFileName = (String) dataMap.get("PACKAGE_FILE_ID");
-			packageFileName2 = (String) dataMap.get("PACKAGE_FILE_ID2");
-			packageFileName3 = (String) dataMap.get("PACKAGE_FILE_ID3");
-			noticeFileName = (String) dataMap.get("NOTICE_FILE_ID");
+			packageFileName = getValue(dataMap, "PACKAGE_FILE_ID");
+			packageFileName2 = getValue(dataMap, "PACKAGE_FILE_ID2");
+			packageFileName3 = getValue(dataMap, "PACKAGE_FILE_ID3");
+			packageFileName4 = getValue(dataMap, "PACKAGE_FILE_ID4");
+			packageFileName5 = getValue(dataMap, "PACKAGE_FILE_ID5");
+			noticeFileName = getValue(dataMap, "NOTICE_FILE_ID");
 			break;
 		}
 
@@ -3599,6 +3972,18 @@ public class CoMailManager extends CoTopComponent {
 					T2File packageFile3 = fileService.selectFileInfo(packageFileName3);
 					if (packageFile3 != null) {
 						bean.setPackageFileId3(packageFile3.getOrigNm());
+					}
+				}
+				if (!isEmpty(packageFileName4)) {
+					T2File packageFile4 = fileService.selectFileInfo(packageFileName4);
+					if (packageFile4 != null) {
+						bean.setPackageFileId4(packageFile4.getOrigNm());
+					}
+				}
+				if (!isEmpty(packageFileName5)) {
+					T2File packageFile5 = fileService.selectFileInfo(packageFileName5);
+					if (packageFile5 != null) {
+						bean.setPackageFileId5(packageFile5.getOrigNm());
 					}
 				}
 				if (!isEmpty(noticeFileName)) {
@@ -3665,12 +4050,12 @@ public class CoMailManager extends CoTopComponent {
 		LicenseMaster bean = null;
 		for (Map<String, Object> dataMap : mailComponentData) {
 			bean = new LicenseMaster();
-			bean.setLicenseId(avoidNull((String) dataMap.get("LICENSE_ID"))); 
-			bean.setLicenseName(avoidNull((String) dataMap.get("LICENSE_NAME"))); 
-			bean.setLicenseType(CoCodeManager.getCodeString(CoConstDef.CD_LICENSE_TYPE, avoidNull((String) dataMap.get("LICENSE_TYPE")))); 
-			bean.setObligationDisclosingSrcYn(avoidNull((String) dataMap.get("OBLIGATION_DISCLOSING_SRC_YN"))); 
-			bean.setObligationNotificationYn(avoidNull((String) dataMap.get("OBLIGATION_NOTIFICATION_YN"))); 
-			bean.setObligationNeedsCheckYn(avoidNull((String) dataMap.get("OBLIGATION_NEEDS_CHECK_YN"))); 
+			bean.setLicenseId(avoidNull(getValue(dataMap, "LICENSE_ID"))); 
+			bean.setLicenseName(avoidNull(getValue(dataMap, "LICENSE_NAME"))); 
+			bean.setLicenseType(CoCodeManager.getCodeString(CoConstDef.CD_LICENSE_TYPE, avoidNull(getValue(dataMap, "LICENSE_TYPE")))); 
+			bean.setObligationDisclosingSrcYn(avoidNull(getValue(dataMap, "OBLIGATION_DISCLOSING_SRC_YN"))); 
+			bean.setObligationNotificationYn(avoidNull(getValue(dataMap, "OBLIGATION_NOTIFICATION_YN"))); 
+			bean.setObligationNeedsCheckYn(avoidNull(getValue(dataMap, "OBLIGATION_NEEDS_CHECK_YN"))); 
 			
 			if (CoConstDef.FLAG_YES.equals(avoidNull(bean.getObligationNeedsCheckYn()))) {
 				bean.setObligation(CoCodeManager.getCodeString(CoConstDef.CD_OBLIGATION_TYPE, CoConstDef.CD_DTL_OBLIGATION_NEEDSCHECK)); 
@@ -3680,22 +4065,24 @@ public class CoMailManager extends CoTopComponent {
 				bean.setObligation(CoCodeManager.getCodeString(CoConstDef.CD_OBLIGATION_TYPE, CoConstDef.CD_DTL_OBLIGATION_NOTICE));
 			}
 			
-			bean.setShortIdentifier(avoidNull((String) dataMap.get("SHORT_IDENTIFIER"))); 
-			bean.setWebpage(avoidNull((String) dataMap.get("WEBPAGE")));
+			bean.setShortIdentifier(avoidNull(getValue(dataMap, "SHORT_IDENTIFIER"))); 
+			bean.setWebpage(avoidNull(getValue(dataMap, "WEBPAGE")));
 			if (!isEmpty(bean.getWebpage()) && !(bean.getWebpage().startsWith("http://") || bean.getWebpage().startsWith("https://"))) {
 				bean.setWebpage("http://" + bean.getWebpage());
 			}
-			if (!isEmpty(bean.getWebpage())) bean.setWebpage(appendChangeStyleLinkFormatArray(bean.getWebpage()));
+			if (!isEmpty(bean.getWebpage())) {
+				bean.setWebpage(appendChangeStyleLinkFormatArray(bean.getWebpage()));
+			}
 			
-			bean.setDescription(CommonFunction.htmlEscape(avoidNull((String) dataMap.get("DESCRIPTION")))); 
-			bean.setLicenseText(CommonFunction.htmlEscape(avoidNull((String) dataMap.get("LICENSE_TEXT")))); 
-			bean.setAttribution(CommonFunction.htmlEscape(avoidNull((String) dataMap.get("ATTRIBUTION")))); 
+			bean.setDescription(CommonFunction.htmlEscape(avoidNull(getValue(dataMap, "DESCRIPTION")))); 
+			bean.setLicenseText(CommonFunction.htmlEscape(avoidNull(getValue(dataMap, "LICENSE_TEXT")))); 
+			bean.setAttribution(CommonFunction.htmlEscape(avoidNull(getValue(dataMap, "ATTRIBUTION")))); 
 		
-			bean.setLicenseNickname(avoidNull((String) dataMap.get("LICENSE_NICKNAME")));
+			bean.setLicenseNickname(avoidNull(getValue(dataMap, "LICENSE_NICKNAME")));
 			
 			// RESTRICTION 정보 메일에 추가
 			String restrictionStr = "";
-			if (!isEmpty((String) dataMap.get("RESTRICTION"))) {
+			if (!isEmpty(getValue(dataMap, "RESTRICTION"))) {
 				for (String restrictionCd : ((String) dataMap.get("RESTRICTION")).split(",")) {
 					if (!isEmpty(restrictionStr)) {
 						restrictionStr += ", ";
@@ -3704,16 +4091,16 @@ public class CoMailManager extends CoTopComponent {
 				}
 			}
 			bean.setRestriction(restrictionStr);
-			bean.setDisclosingSrc(CoCodeManager.getCodeString(CoConstDef.CD_SOURCE_CODE_DISCLOSURE_SCOPE, avoidNull((String) dataMap.get("DISCLOSING_SRC"))));
+			bean.setDisclosingSrc(CoCodeManager.getCodeString(CoConstDef.CD_SOURCE_CODE_DISCLOSURE_SCOPE, avoidNull(getValue(dataMap, "DISCLOSING_SRC"))));
 			
-			bean.setCreator(avoidNull((String) dataMap.get("CREATOR")));
+			bean.setCreator(avoidNull(getValue(dataMap, "CREATOR")));
 			if (!isEmpty(bean.getCreator())) {
 				T2Users userParam = new T2Users();
 				userParam.setUserId(bean.getCreator());
     			T2Users userInfo = userMapper.getUser(userParam);
     			bean.setCreatorName(makeUserNameFormatWithDivision(userInfo));
 			}
-			bean.setCreatedDate(avoidNull((String) dataMap.get("CREATED_DATE")));
+			bean.setCreatedDate(avoidNull(getValue(dataMap, "CREATED_DATE")));
 			if (!isEmpty(bean.getCreatedDate())) {
 				bean.setCreatedDate(DateUtil.dateFormatConvert(bean.getCreatedDate(), DateUtil.TIMESTAMP_PATTERN, DateUtil.DATE_PATTERN_DASH));
 			}
@@ -3739,67 +4126,85 @@ public class CoMailManager extends CoTopComponent {
 		for (Map<String, Object> dataMap : mailComponentData) {
 			if (isFirst) {
 				bean = new OssMaster();
-				bean.setOssId(avoidNull((String) dataMap.get("OSS_ID")));
-				bean.setOssName((String) dataMap.get("OSS_NAME"));
-				bean.setOssVersion((String) dataMap.get("OSS_VERSION"));
-				bean.setOssType(avoidNull((String) dataMap.get("OSS_TYPE")));
-				if (dataMap.get("DOWNLOAD_LOCATION") != null) {
-					String[] downloadLocations = ((String) dataMap.get("DOWNLOAD_LOCATION")).split(",");
+				bean.setOssId(avoidNull(getValue(dataMap, "OSS_ID")));
+				bean.setOssName(avoidNull(getValue(dataMap, "OSS_NAME")));
+				bean.setOssVersion(avoidNull(getValue(dataMap, "OSS_VERSION")));
+				bean.setOssType(avoidNull(getValue(dataMap, "OSS_TYPE")));
+				if (!isEmpty(avoidNull(getValue(dataMap, "DOWNLOAD_LOCATION")))) {
+					String[] downloadLocations = getValue(dataMap, "DOWNLOAD_LOCATION").split(",");
 					List<String> downloadLocationList = new ArrayList<>();
 					for (String downloadLocation : downloadLocations) {
 						downloadLocationList.add(appendChangeStyleLinkFormat(downloadLocation));
 					}
 					bean.setDownloadLocations(downloadLocationList.toArray(new String[downloadLocationList.size()]));
-					String[] purl = ((String) dataMap.get("PURL")).split(",");
-					bean.setPurls(purl);
+					if (!isEmpty(avoidNull(getValue(dataMap, "PURL")))) {
+						String[] purl = getValue(dataMap, "PURL").split(",");
+						bean.setPurls(purl);
+					}
 				}
-				bean.setHomepage(avoidNull((String) dataMap.get("HOMEPAGE")));
-				bean.setSummaryDescription(CommonFunction.htmlEscape(avoidNull((String) dataMap.get("SUMMARY_DESCRIPTION"))));
-				bean.setImportantNotes(CommonFunction.htmlEscape(avoidNull((String) dataMap.get("IMPORTANT_NOTES"))));
-				bean.setAttribution(CommonFunction.htmlEscape(avoidNull((String) dataMap.get("ATTRIBUTION"))));
-				bean.setCopyright(CommonFunction.htmlEscape(avoidNull((String) dataMap.get("COPYRIGHT")))); // copyright 는 tag 를 포함하고 있기 때문에, 메일 발송시는 (html) escape 처리함
-				bean.setLicenseType(CoCodeManager.getCodeString(CoConstDef.CD_LICENSE_TYPE, avoidNull((String) dataMap.get("OSS_LICENSE_TYPE"))));
-				bean.setObligation(CoCodeManager.getCodeString(CoConstDef.CD_OBLIGATION_TYPE, avoidNull((String) dataMap.get("OSS_OBLIGATION_TYPE"))));
-				bean.setOssNickname(avoidNull((String) dataMap.get("OSS_NICKNAME")));
-				if (!isEmpty((String) dataMap.get("CREATED_DATE"))) {
-					bean.setCreatedDate(DateUtil.dateFormatConvert((String) dataMap.get("CREATED_DATE"), DateUtil.TIMESTAMP_PATTERN, DateUtil.DATE_PATTERN_DASH));
+				bean.setHomepage(avoidNull(getValue(dataMap, "HOMEPAGE")));
+				bean.setSummaryDescription(CommonFunction.htmlEscape(avoidNull(getValue(dataMap, "SUMMARY_DESCRIPTION"))));
+				bean.setImportantNotes(CommonFunction.htmlEscape(avoidNull(getValue(dataMap, "IMPORTANT_NOTES"))));
+				bean.setAttribution(CommonFunction.htmlEscape(avoidNull(getValue(dataMap, "ATTRIBUTION"))));
+				bean.setCopyright(CommonFunction.htmlEscape(avoidNull(getValue(dataMap, "COPYRIGHT")))); // copyright 는 tag 를 포함하고 있기 때문에, 메일 발송시는 (html) escape 처리함
+				bean.setLicenseType(CoCodeManager.getCodeString(CoConstDef.CD_LICENSE_TYPE, avoidNull(getValue(dataMap, "OSS_LICENSE_TYPE"))));
+				bean.setObligation(CoCodeManager.getCodeString(CoConstDef.CD_OBLIGATION_TYPE, avoidNull(getValue(dataMap, "OSS_OBLIGATION_TYPE"))));
+				bean.setOssNickname(avoidNull(getValue(dataMap, "OSS_NICKNAME")));
+				if (!isEmpty(avoidNull(getValue(dataMap, "CREATED_DATE")))) {
+					bean.setCreatedDate(DateUtil.dateFormatConvert(getValue(dataMap, "CREATED_DATE"), DateUtil.TIMESTAMP_PATTERN, DateUtil.DATE_PATTERN_DASH));
 				}
 				
-				if (!isEmpty((String) dataMap.get("CREATOR"))) {
-					bean.setCreator(CoMailManager.getInstance().makeUserNameFormat((String) dataMap.get("CREATOR")));
+				if (!isEmpty(avoidNull(getValue(dataMap, "CREATOR")))) {
+					bean.setCreator(CoMailManager.getInstance().makeUserNameFormat(getValue(dataMap, "CREATOR")));
 				}
 				
 				if (!isEmpty(bean.getOssId()) && CoCodeManager.OSS_INFO_BY_ID.containsKey(bean.getOssId())) {
 					bean.setMultiLicenseFlag(CoCodeManager.OSS_INFO_BY_ID.get(bean.getOssId()).getLicenseDiv());
 				}
 				
-				if (!isEmpty((String) dataMap.get("INCLUDE_CPE"))) {
-					bean.setIncludeCpe(((String) dataMap.get("INCLUDE_CPE")).replaceAll(",", "<br>"));
+				if (!isEmpty(avoidNull(getValue(dataMap, "INCLUDE_CPE")))) {
+					bean.setIncludeCpe(getValue(dataMap, "INCLUDE_CPE").replaceAll(",", "<br>"));
 				}
 				
-				if (!isEmpty((String) dataMap.get("EXCLUDE_CPE"))) {
-					bean.setExcludeCpe(((String) dataMap.get("EXCLUDE_CPE")).replaceAll(",", "<br>"));
+				if (!isEmpty(avoidNull(getValue(dataMap, "EXCLUDE_CPE")))) {
+					bean.setExcludeCpe(getValue(dataMap, "EXCLUDE_CPE").replaceAll(",", "<br>"));
 				}
 				
-				if (!isEmpty((String) dataMap.get("OSS_VERSION_ALIAS"))) {
-					bean.setOssVersionAlias(((String) dataMap.get("OSS_VERSION_ALIAS")).replaceAll(",", "<br>"));
+				if (!isEmpty(avoidNull(getValue(dataMap, "OSS_VERSION_ALIAS")))) {
+					bean.setOssVersionAlias(getValue(dataMap, "OSS_VERSION_ALIAS").replaceAll(",", "<br>"));
 				}
 				
-				String detectedLicenses = dataMap.containsKey("DETECTED_LICENSE") ? (String) dataMap.get("DETECTED_LICENSE") : "";
+				String detectedLicenses = dataMap.containsKey("DETECTED_LICENSE") ? avoidNull(getValue(dataMap, "DETECTED_LICENSE")) : "";
 				bean.setDetectedLicense(detectedLicenses);
 			}
 			if (dataMap.containsKey("LICENSE_ID")) {
 				license = new OssLicense();
-				license.setLicenseId((String) dataMap.get("LICENSE_ID"));
-				license.setOssLicenseIdx((String) dataMap.get("OSS_LICENSE_IDX"));
-				license.setOssLicenseComb((String) dataMap.get("OSS_LICENSE_COMB"));
-				license.setOssCopyright(CommonFunction.htmlEscape(avoidNull((String) dataMap.get("OSS_COPYRIGHT"))));
-				license.setOssLicenseText((String) dataMap.get("OSS_LICENSE_TEXT"));
-				license.setLicenseName((String) dataMap.get("LICENSE_NAME"));
-				license.setLicenseType(CoCodeManager.getCodeString(CoConstDef.CD_LICENSE_TYPE, avoidNull((String) dataMap.get("LICENSE_TYPE"))));
+				license.setLicenseId(getValue(dataMap, "LICENSE_ID"));
+				license.setOssLicenseIdx(getValue(dataMap, "OSS_LICENSE_IDX"));
+				license.setOssLicenseComb(getValue(dataMap, "OSS_LICENSE_COMB"));
+				license.setOssCopyright(CommonFunction.htmlEscape(avoidNull(getValue(dataMap, "OSS_COPYRIGHT"))));
+				license.setOssLicenseText(getValue(dataMap, "OSS_LICENSE_TEXT"));
+				license.setLicenseName(getValue(dataMap, "LICENSE_NAME"));
+				license.setLicenseType(CoCodeManager.getCodeString(CoConstDef.CD_LICENSE_TYPE, avoidNull(getValue(dataMap, "LICENSE_TYPE"))));
 				bean.addOssLicense(license);
 			}
-			
+			if (dataMap.containsKey("RESTRICTION")) {
+				String restriction = avoidNull(getValue(dataMap, "RESTRICTION"));
+				if (!isEmpty(restriction)) {
+					String restrictionStr = "";
+					List<String> restrictionList = Arrays.asList(restriction.split(","));
+					for (String resNo : restrictionList) {
+						String resStr = CoCodeManager.getCodeString(CoConstDef.CD_LICENSE_RESTRICTION, resNo.trim().toUpperCase());
+						if (!isEmpty(resStr)) {
+							restrictionStr += resStr + ","; 
+						}
+					}
+					if (!isEmpty(restrictionStr)) {
+						restrictionStr = restrictionStr.substring(0, restrictionStr.length()-1);
+						bean.setRestriction(restrictionStr.replaceAll(",", "<br>"));
+					}
+				}
+			}
 			isFirst = false;
 		}
 		if (bean != null && bean.getOssLicenses() != null && !bean.getOssLicenses().isEmpty()) {
@@ -3809,6 +4214,11 @@ public class CoMailManager extends CoTopComponent {
 		return bean;
 	}
 
+	private String getValue(Map<String, Object> map, String key) {
+	    Object val = map.get(key);
+	    return (val == null) ? "" : String.valueOf(val);
+	}
+	
 	/**
 	 * Sets the basic info.
 	 *
@@ -3969,12 +4379,6 @@ public class CoMailManager extends CoTopComponent {
 				_replyToId = "PN"+coMail.getParamPartnerId();
 			}
 			
-			if (!isEmpty(_replyToId)) {
-				_replyToId = "<OSC." +_replyToId + "@fosslight.org>";
-				message.setHeader("In-Reply-To", _replyToId);
-				message.setHeader("References", _replyToId);
-			}
-			
 			MimeMessageHelper helper = new MimeMessageHelper(message, true);
 			
 			String userId = coMail.getLoginUserName();
@@ -4011,6 +4415,13 @@ public class CoMailManager extends CoTopComponent {
 				helper.setFrom(from);
 			}
 			else if (!isEmpty(userId) && !isEmpty(userName)) {
+				if (CoConstDef.CD_MAIL_PROJECT_APPROVE_PERMISSION.equals(coMail.getMsgType())
+						|| CoConstDef.CD_MAIL_PROJECT_REJECT_PERMISSION.equals(coMail.getMsgType())
+						|| CoConstDef.CD_MAIL_PARTNER_APPROVE_PERMISSION.equals(coMail.getMsgType())
+						|| CoConstDef.CD_MAIL_PARTNER_REJECT_PERMISSION.equals(coMail.getMsgType())) {
+					userId = coMail.getParamUserId();
+					userName = coMail.getReviewer();
+				}
 				if (userName.length() > 15 && userName.contains("/") && userName.split("/").length > 1) {
 					userName = userName.substring(0, userName.lastIndexOf("/"));
 				}
@@ -4023,16 +4434,25 @@ public class CoMailManager extends CoTopComponent {
             if (!isEmpty(DEFAULT_BCC)) {
             	String[] _bcc = coMail.getBccIds() == null ? new String[]{} : coMail.getBccIds();
             	List<String> _bccList = new ArrayList<>(Arrays.asList(_bcc));
-            	if (_bccList == null || _bccList.isEmpty()) {
+            	if (CollectionUtils.isEmpty(_bccList)) {
             		_bccList = new ArrayList<>();
             	}
-            	_bccList.add(DEFAULT_BCC);
+            	if (!_bccList.contains(DEFAULT_BCC)) {
+            		_bccList.add(DEFAULT_BCC);
+            	}
             	coMail.setBccIds(_bccList.toArray(new String[_bccList.size()]));
             }
             
             helper.setTo(coMail.getToIds());
 			helper.setCc(coMail.getCcIds() != null ? coMail.getCcIds() : new String[]{});
 			helper.setBcc(coMail.getBccIds() != null ? coMail.getBccIds() : new String[]{});
+			
+			if (!isEmpty(_replyToId)) {
+				_replyToId = "<OSC." +_replyToId + "@fosslight.org>";
+				message.setHeader("In-Reply-To", _replyToId);
+				message.setHeader("References", _replyToId);
+			}
+			
 			helper.setSubject(coMail.getEmlTitle());
 			
 			// emlMessage base64 to cid
@@ -4055,6 +4475,21 @@ public class CoMailManager extends CoTopComponent {
 					helper.addAttachment(new String(fileName.getBytes("UTF-8"),"UTF-8"), dataSource);
 				}catch(Exception e){
 					// Don't Exist Pdf
+					log.debug(e.getMessage(), e);
+				}
+			} else if (CoConstDef.CD_MAIL_TYPE_PROJECT_IDENTIFICATION_CONFIRMED_VULNERABILITY_SUMMARY.equals(coMail.getMsgType())) {
+				try {
+					Map<String, Object> paramMap = coMail.getParamMap();
+					if (MapUtils.isNotEmpty(paramMap) && paramMap.containsKey("attachFile")) {
+						T2File attachFile = (T2File) paramMap.get("attachFile");
+						if (attachFile != null) {
+							String fileName = attachFile.getOrigNm();
+							String filePath = attachFile.getLogiPath() + attachFile.getLogiNm();
+							DataSource dataSource = new FileDataSource(filePath);
+							helper.addAttachment(new String(fileName.getBytes("UTF-8"),"UTF-8"), dataSource);
+						}
+					}
+				} catch (Exception e) {
 					log.debug(e.getMessage(), e);
 				}
 			}
@@ -4131,23 +4566,30 @@ public class CoMailManager extends CoTopComponent {
 			}
 
 			if(CoConstDef.CD_MAIL_TYPE_PROJECT_PACKAGING_COREVIEWER_FINISHED.equals(coMail.getMsgType())) {
-				String VERIFY_PATH_OUTPUT = CommonFunction.emptyCheckProperty("verify.output.path", "/verify/output");
-				String banned = VERIFY_PATH_OUTPUT + "/" + coMail.getParamPrjId() + "/proprietaryCheckList.txt";
-				File file = new File(banned);
-				if(file.exists()) {
-					DataSource dataSource = new FileDataSource(banned);
-					helper.addAttachment(MimeUtility.encodeText(file.getName(), "UTF-8", "B"), dataSource);
+				String verifyBasePath = CommonFunction.emptyCheckProperty("verify.output.path", "/verify/output");
+				Path outputDir = Path.of(verifyBasePath, coMail.getParamPrjId());
+
+				for (String fileName : new String[]{"proprietaryCheckList.txt", "binary.txt"}) {
+					Path filePath = outputDir.resolve(fileName);
+
+					if (Files.exists(filePath)) {
+						DataSource dataSource = new FileDataSource(filePath.toFile());
+						helper.addAttachment(MimeUtility.encodeText(filePath.getFileName().toString(), "UTF-8", "B"), dataSource);
+					}
 				}
 			}
 
-			if(CoConstDef.CD_MAIL_TYPE_PROJECT_DELETED.equals(coMail.getMsgType()) ||
-					CoConstDef.CD_MAIL_TYPE_PARTER_DELETED.equals(coMail.getMsgType())) {
+			if(CoConstDef.CD_MAIL_TYPE_PROJECT_DELETED.equals(coMail.getMsgType()) || CoConstDef.CD_MAIL_TYPE_PARTER_DELETED.equals(coMail.getMsgType())) {
 				String type = "";
 				String id = "";
 				ProjectIdentification prjBean = new ProjectIdentification();
 				Project prjDetail = new Project();
-				prjDetail.setPrjId(coMail.getParamPrjId());
-				prjDetail = projectService.getProjectDetail(prjDetail);
+				if (coMail.getParamPrjInfo() != null) {
+					prjDetail = coMail.getParamPrjInfo();
+				} else {
+					prjDetail.setPrjId(coMail.getParamPrjId());
+					prjDetail = projectService.getProjectDetail(prjDetail);
+				}
 				Boolean isAttached = true;
 				String refDiv = "";
 
@@ -4180,9 +4622,13 @@ public class CoMailManager extends CoTopComponent {
 					}
 				}
 
-				if(isAttached) {
+				if (isAttached) {
 					String downloadId = "";
-					downloadId = ExcelDownLoadUtil.getExcelDownloadId(type, id, CommonFunction.emptyCheckProperty("export.template.path", "/template"));
+					if (CoConstDef.CD_MAIL_TYPE_PROJECT_DELETED.equals(coMail.getMsgType())) {
+						downloadId = ExcelDownLoadUtil.getExcelDownloadId(type, id, CommonFunction.emptyCheckProperty("export.template.path", "/template"), null, prjDetail);
+					} else {
+						downloadId = ExcelDownLoadUtil.getExcelDownloadId(type, id, CommonFunction.emptyCheckProperty("export.template.path", "/template"), null, coMail.getParamPartnerInfo());
+					}
 					if (!isEmpty(downloadId)) {
 						T2File fileInfo = fileService.selectFileInfo(downloadId);
 						String filePath = fileInfo.getLogiPath();
@@ -4198,6 +4644,27 @@ public class CoMailManager extends CoTopComponent {
 				}
 			}
 
+			if (CoConstDef.CD_MAIL_TYPE_PROJECT_IDENTIFICATION_BOM_COMPARE.equals(coMail.getMsgType()) || CoConstDef.CD_MAIL_TYPE_PARTNER_IDENTIFICATION_BOM_COMPARE.equals(coMail.getMsgType())) {
+				String downloadPath = CommonFunction.emptyCheckProperty("export.template.path", "");
+				if (!isEmpty(downloadPath) && !isEmpty(coMail.getAttachmentFileName())) {
+					String targetFilePath = downloadPath + "/download/" + coMail.getAttachmentFileName();
+					File file = new File(targetFilePath);
+					if (file.exists()) {
+						 FileSystemResource fileResource = new FileSystemResource(file);
+				         try {
+				        	 helper.addAttachment(file.getName(), fileResource);
+				         } catch (Exception e) {
+				        	 log.error(e.getMessage(), e);
+				         }
+					}
+				} else {
+					if (CoConstDef.CD_MAIL_TYPE_PROJECT_IDENTIFICATION_BOM_COMPARE.equals(coMail.getMsgType())) {
+						log.info("[PRJ-{}] there is no bom compare report file", coMail.getParamPrjId());
+					} else {
+						log.info("[3RD-{}] there is no bom compare report file", coMail.getParamPartnerId());
+					}
+				}
+			}
 
 			// Email Send
 			mailSender.send(message);
@@ -4256,5 +4723,3 @@ public class CoMailManager extends CoTopComponent {
 		}
 	}
 }
-
-

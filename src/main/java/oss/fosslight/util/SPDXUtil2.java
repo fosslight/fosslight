@@ -6,17 +6,36 @@
 package oss.fosslight.util;
 
 import java.io.File;
+import java.io.FileInputStream;
+import java.io.IOException;
+import java.io.InputStream;
 import java.nio.file.Paths;
+import java.security.Permission;
 
+import org.apache.poi.ss.usermodel.Workbook;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.spdx.tools.SpdxConverter;
 
+import oss.fosslight.common.CommonFunction;
+
 public class SPDXUtil2 {
 	static final Logger logger = LoggerFactory.getLogger("DEFAULT_LOG");
+	public static final String SPREADSHEET_TEMPLATE = "SPDXRdf_2.3.xlsx";
+	public static final String SPREADSHEET_CONTENT_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+
+	public static Workbook openSpreadsheetTemplate() throws IOException {
+		return openSpreadsheetTemplate(CommonFunction.emptyCheckProperty("export.template.path", "/template"));
+	}
+
+	public static Workbook openSpreadsheetTemplate(String templatePath) throws IOException {
+		try (InputStream input = new FileInputStream(new File(templatePath, SPREADSHEET_TEMPLATE))) {
+			return new XSSFWorkbook(input);
+		}
+	}
 
 	public static void convert(String prjId, String inputFilePath, String outputFilePath) throws Exception {
-		// 기존 파일 변환 결과 파일이 존재하는 경우 삭제
 		File inputFile = Paths.get(outputFilePath).toFile();
 		inputFile.deleteOnExit();
 
@@ -28,4 +47,45 @@ public class SPDXUtil2 {
 			throw e;
 		}
 	}
+	
+	@SuppressWarnings("removal")
+	public static void convert2(String prjId, String inputFilePath, String outputFilePath) throws Exception {
+        File outputFile = Paths.get(outputFilePath).toFile();
+        if (outputFile.exists()) {
+            outputFile.delete();
+        }
+
+        logger.debug("SPDX format convert (" + prjId + ") :" + inputFilePath + " => " + outputFilePath);
+
+        SecurityManager originalSecurityManager = System.getSecurityManager();
+        
+        try {
+            System.setSecurityManager(new SecurityManager() {
+                @Override
+                public void checkPermission(Permission perm) {
+                    // Allow all other permissions.
+                }
+                @Override
+                public void checkExit(int status) {
+                    // Throws an intentional SecurityException when tools-java calls System.exit to intercept and block the JVM shutdown, keeping Tomcat running.
+                    throw new SecurityException("Intercepted System.exit(" + status + ") from SPDX Library.");
+                }
+            });
+
+            String[] args = new String[]{"Convert", inputFilePath, outputFilePath};
+            org.spdx.tools.Main.main(args);
+        } catch (SecurityException se) {
+            logger.warn("[SPDX-Bypass] System.exit blocked successfully. Tomcat is safe. Reason: " + se.getMessage());
+        } catch (Exception e) {
+            logger.error("Standard SPDX Error: " + e.getMessage());
+        } finally {
+            System.setSecurityManager(originalSecurityManager);
+        }
+
+        if (outputFile.exists() && outputFile.length() > 0) {
+            logger.info("SPDX Custom Conversion Successfully Generated Excel File: " + outputFilePath);
+        } else {
+            throw new Exception("Error converting SPDX file: Output file was not generated due to formatting issues.");
+        }
+    }
 }

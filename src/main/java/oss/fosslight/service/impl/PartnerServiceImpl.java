@@ -7,6 +7,7 @@ package oss.fosslight.service.impl;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -45,6 +46,7 @@ import oss.fosslight.domain.Project;
 import oss.fosslight.domain.ProjectIdentification;
 import oss.fosslight.domain.T2File;
 import oss.fosslight.domain.T2Users;
+import oss.fosslight.domain.Vulnerability;
 import oss.fosslight.validation.custom.T2CoProjectValidator;
 import oss.fosslight.repository.CommentMapper;
 import oss.fosslight.repository.FileMapper;
@@ -116,6 +118,14 @@ public class PartnerServiceImpl extends CoTopComponent implements PartnerService
 					result.setOssFile(ossFileList);
 				}
 			}
+			
+			String partnerId = "3rd_" + result.getPartnerId();
+			int resultCnt = partnerMapper.getOssAnalysisDataCnt(partnerId);
+			if (resultCnt > 0) {
+				PartnerMaster analysisStatus = partnerMapper.getOssAnalysisData(partnerId);
+				result.setAnalysisStartDate(analysisStatus.getAnalysisStartDate());
+				result.setOssAnalysisStatus(analysisStatus.getOssAnalysisStatus());
+			}
 		}
 		
 		//파트너 와쳐
@@ -141,15 +151,6 @@ public class PartnerServiceImpl extends CoTopComponent implements PartnerService
 					}
 				}
 				result.setPartnerWatcher(watcher);
-			}
-			String partnerId = "3rd_" + result.getPartnerId();
-			int resultCnt = partnerMapper.getOssAnalysisDataCnt(partnerId);
-			
-			if (resultCnt > 0) {
-				PartnerMaster analysisStatus = partnerMapper.getOssAnalysisData(partnerId);
-				
-				result.setAnalysisStartDate(analysisStatus.getAnalysisStartDate());
-				result.setOssAnalysisStatus(analysisStatus.getOssAnalysisStatus());
 			}
 			
 			List<String> reqPerUserIds = projectMapper.selectRequestProjectPermissionList("3rd_" + partnerMaster.getPartnerId(), CoConstDef.CD_DTL_IDENTIFICATION_STATUS_REQUEST);
@@ -675,18 +676,18 @@ public class PartnerServiceImpl extends CoTopComponent implements PartnerService
 		projectMapper.updateComponentsLicenseInfo(project);
 		
 		// 상태 변경
-		changeStatus(partnerMaster, false);	
+		changeStatus(partnerMaster);
 	}
 	
 	@Override
 	@CacheEvict(value="autocompletePartnerCache", allEntries=true)
-	public void changeStatus(PartnerMaster partnerMaster, boolean isCoReviewer) {
+	public void changeStatus(PartnerMaster partnerMaster) {
 		CoMail mailBean = null;
 		
 
 		if (CoConstDef.CD_DTL_IDENTIFICATION_STATUS_REVIEW.equals(partnerMaster.getStatus())) {
 			PartnerMaster orgPartnerMaster = partnerMapper.selectPartnerMaster(partnerMaster);
-			if (isEmpty(orgPartnerMaster.getReviewer()) && !isCoReviewer) {
+			if (isEmpty(orgPartnerMaster.getReviewer())) {
 				partnerMaster.setReviewer(partnerMaster.getLoginUserName());
 				mailBean = new CoMail(CoConstDef.CD_MAIL_TYPE_PARTER_REVIEWER_CHANGED);
 				mailBean.setToIds(new String[] {partnerMaster.getLoginUserName()});
@@ -1342,13 +1343,14 @@ public class PartnerServiceImpl extends CoTopComponent implements PartnerService
 				bean.setLicenseText(CommonFunction.lineReplaceToBR(StringEscapeUtils.escapeHtml4(avoidNull(bean.getLicenseText()))));
 				bean.setOssAttribution(CommonFunction.lineReplaceToBR(StringEscapeUtils.escapeHtml4(avoidNull(bean.getOssAttribution()))));
 			}
-
 			if (!isEmpty(bean.getOssAttribution()) && !ossAttributionMap.containsKey(avoidNull(bean.getOssName()) + "_" + avoidNull(bean.getOssVersion()))) {
 				ossAttributionMap.put(avoidNull(bean.getOssName()) + "_" + avoidNull(bean.getOssVersion()), avoidNull(bean.getOssName(), "") + "__" + bean.getOssAttribution());
 			}
-			
 			if (!isEmpty(bean.getOssName())) {
 				bean.setOssName(StringUtil.replaceHtmlEscape(bean.getOssName()));
+			}
+			if (isEmpty(bean.getPackageUrl())) {
+				bean.setPackageUrl(CommonFunction.configurePackageUrl(bean));
 			}
 			
 			noticeList.add(bean);
@@ -1373,14 +1375,14 @@ public class PartnerServiceImpl extends CoTopComponent implements PartnerService
 				bean.setLicenseText(CommonFunction.lineReplaceToBR(StringEscapeUtils.escapeHtml4(avoidNull(bean.getLicenseText()))));
 				bean.setOssAttribution(CommonFunction.lineReplaceToBR(StringEscapeUtils.escapeHtml4(avoidNull(bean.getOssAttribution()))));
 			}
-			
-
 			if (!isEmpty(bean.getOssAttribution()) && !ossAttributionMap.containsKey(avoidNull(bean.getOssName()) + "_" + avoidNull(bean.getOssVersion()))) {
 				ossAttributionMap.put(avoidNull(bean.getOssName()) + "_" + avoidNull(bean.getOssVersion()), avoidNull(bean.getOssName(), "") + "__" + bean.getOssAttribution());
 			}
-			
 			if (!isEmpty(bean.getOssName())) {
 				bean.setOssName(StringUtil.replaceHtmlEscape(bean.getOssName()));
+			}
+			if (isEmpty(bean.getPackageUrl())) {
+				bean.setPackageUrl(CommonFunction.configurePackageUrl(bean));
 			}
 			
 			srcList.add(bean);
@@ -1405,13 +1407,14 @@ public class PartnerServiceImpl extends CoTopComponent implements PartnerService
 				bean.setLicenseText(CommonFunction.lineReplaceToBR(StringEscapeUtils.escapeHtml4(avoidNull(bean.getLicenseText()))));
 				bean.setOssAttribution(CommonFunction.lineReplaceToBR(StringEscapeUtils.escapeHtml4(avoidNull(bean.getOssAttribution()))));
 			}
-
 			if (!isEmpty(bean.getOssAttribution()) && !ossAttributionMap.containsKey(avoidNull(bean.getOssName()) + "_" + avoidNull(bean.getOssVersion()))) {
 				ossAttributionMap.put(avoidNull(bean.getOssName()) + "_" + avoidNull(bean.getOssVersion()), avoidNull(bean.getOssName(), "") + "__" + bean.getOssAttribution());
 			}
-			
 			if (!isEmpty(bean.getOssName())) {
 				bean.setOssName(StringUtil.replaceHtmlEscape(bean.getOssName()));
+			}
+			if (isEmpty(bean.getPackageUrl())) {
+				bean.setPackageUrl(CommonFunction.configurePackageUrl(bean));
 			}
 			
 			notObligationList.add(bean);
@@ -1505,7 +1508,8 @@ public class PartnerServiceImpl extends CoTopComponent implements PartnerService
 		String vulnerabilityLink = "";
 		int gridIdx = 1;
 		
-		List<ProjectIdentification> list = projectMapper.selectSecurityListForProject(identification);
+		identification.setSkipVulnerabilityResolution(CoConstDef.FLAG_YES);
+		List<Vulnerability> list = projectMapper.selectSecurityListForProject(identification);
 		Map<String, List<Map<String, Object>>> cpeInfoMap = new HashMap<>();
 		Map<String, String> patchLinkMap = new HashMap<>();
 		
@@ -1531,7 +1535,7 @@ public class PartnerServiceImpl extends CoTopComponent implements PartnerService
 			}
 		}
 		
-		for (ProjectIdentification pi : list) {
+		for (Vulnerability pi : list) {
 			activateFlag = false;
 			if (isEmpty(pi.getOssVersion())) {
 				activateFlag = true;
@@ -1789,6 +1793,23 @@ public class PartnerServiceImpl extends CoTopComponent implements PartnerService
 			}
 		} else {
 			log.info("No inactive 3rd found (not modified for 6 months)");
+		}
+	}
+
+	@Override
+	public void saveRejectSnapshot(ProjectIdentification identification, List<ProjectIdentification> bomList) {
+		if (CollectionUtils.isNotEmpty(bomList)) {
+			List<ProjectIdentification> groupBomList = bomList.stream().collect(Collectors.collectingAndThen(Collectors.toMap(p -> Arrays.asList(p.getOssName(), p.getOssVersion(), p.getLicenseName()), p -> p, (existing, replacement) -> existing), dataMap -> new ArrayList<>(dataMap.values())));
+			projectMapper.deleteOssComponentsSnapshot(identification);
+			
+			int batchSize = 1000; 
+	        int totalSize = groupBomList.size();
+
+	        for (int i = 0; i < totalSize; i += batchSize) {
+	            int end = Math.min(i + batchSize, totalSize);
+	            List<ProjectIdentification> batchList = groupBomList.subList(i, end);
+	            projectMapper.insertOssComponentsSnapshot(batchList);
+	        }
 		}
 	}
 }

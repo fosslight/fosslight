@@ -47,9 +47,11 @@ public class ListOssDto {
         private String modifiedTo;
 
 
+        private String cveId;
+
         @Builder.Default
         @Setter(AccessLevel.NONE)
-        private Boolean searchFlag = true;
+        private Boolean searchFlag = false;
         @Setter(AccessLevel.NONE)
         private String cvssScore;
         private Boolean versionCheck;
@@ -58,6 +60,10 @@ public class ListOssDto {
             url = url
                     .replaceFirst("^((http|https)://)?(www\\.)?", "")
                     .replaceFirst("/$", "");
+        }
+
+        public void setSearchFlag(Boolean searchFlag) {
+            this.searchFlag = searchFlag;
         }
 
         public void setDeactivate(List<String> flagList) {
@@ -133,6 +139,7 @@ public class ListOssDto {
             ossMaster.setmEndDate(modifiedTo);
             ossMaster.setCreator(creator);
             ossMaster.setModifier(modifier);
+            ossMaster.setCveId(cveId);
 
             return ossMaster;
         }

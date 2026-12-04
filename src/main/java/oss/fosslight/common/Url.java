@@ -130,6 +130,7 @@ public final class Url {
 		public static final String COMMENT_LIST = PATH + "/getCommentList";
 		public static final String COMMENT_ALL_LIST = PATH + "/getCommentAllList";
 		public static final String CUS_COMMENT_LIST = PATH + "/getCusCommentList";
+		public static final String DASHBOARD_COMMENT_LIST = PATH + "/getDashboardCommentList";
 		
 		public static final String MORE_COMMENT_LIST = PATH + "/getMoreCommentList";
 		public static final String COMMENT_LIST_JSP = TILES_ROOT + PATH + "/list";
@@ -225,6 +226,7 @@ public final class Url {
 		public static final String SAVE_OSS_URL_NICKNAME = PATH + "/saveOssURLNickName";
 
 		public static final String CHECK_OSS_LICENSE = PATH + "/checkOssLicense";
+		public static final String CHECK_OSS_INFO = PATH + "/checkOssInfo";
 
 		public static final String SELECT_OSS_POPUP = PATH + "/ossSelectPopup";
 
@@ -266,6 +268,11 @@ public final class Url {
 		public static final String CHECK_OSS_VERSION_DIFF = PATH + "/checkOssVersionDiff";
 		public static final String CHECK_OSS_NAME_DIFF = PATH + "/checkOssNameDiff";
 		public static final String SHARE_URL = PATH + "/shareUrl/{ossId}";
+		
+		public static final String FETCH_OSS_DETAIL = PATH + "/fetchOssDetail";
+		public static final String CHECK_OSS_ANALYSIS_STATUS = PATH + "/checkOssAnalysisStatus";
+		
+		public static final String OSS_VULNERABILITY_AJAX = PATH + "/getVulnerabilityGridAjax";
 	}
 	
 	public static final class PROJECT {
@@ -422,15 +429,17 @@ public final class Url {
 		public static final String SHARE_URL = PATH + "/shareUrl/{prjId}";
 		public static final String CHANGE_PROJECT_STATUS = PATH + "/changeProjectStatus";
 		public static final String DEPENDENCY_TREE_POPUP = PATH + "/dependencyTreePopup";
+		public static final String DEPENDENCY_EXPORT = PATH + "/dependency/export";
 		public static final String CHECK_COMPONENTS_LOADED = PATH + "/checkComponentLoaded";
 		
 		public static final String INIT_AUTO_REVIEW = PATH + "/initAutoReview";
-		public static final String AI_VIEW = PATH + "/ai";
 		public static final String REVIEW_REPORT = PATH + "/reviewReport";
 		
 		public static final String REQUEST_PERMISSION = PATH + "/requestPermission";
 		public static final String CANCEL_REQUEST_PERMISSION = PATH + "/cancelRequestPermission";
 		public static final String SET_PROEJCT_PERMISSION = PATH + "/setProjectPermission";
+		
+		public static final String VALIDATE_ANALYSIS_PROGRESS = PATH + "/validateAnalysisProgress";
 	}
 	
 	public static final class VERIFICATION {
@@ -624,6 +633,10 @@ public final class Url {
 		public static final String VULN_POPUP_JSP = TILES_ROOT + PATH + "/vulnpopup";
 		
 		public static final String VULN_LIST = PATH + "/getVulnList";
+		
+		public static final String LIST_TEST = PATH + "/listTest";
+		public static final String LIST_TEST_JSP = TILES_ROOT + PATH + "/listTest";
+		public static final String LIST_AJAX_TEST = PATH + "/listAjaxTest";
 	}
 	
 	public static final class SELF_CHECK {
@@ -699,6 +712,7 @@ public final class Url {
 		
 		public static final String PAGE = PATH + "/external";
 		public static final String PAGE_JSP = TILES_ROOT + PATH + "/external";
+		public static final String MAKE_DISTRIBUTION_SITE = PATH + "/makeDistributeSiteUrl";
 		
 		public static final String REQUEST_FL_SCAN = PATH + "/request-fl-scan";
 		public static final String REQUEST_FL_SCAN_FILE = PATH + "/request-fl-scan-file";
@@ -819,6 +833,7 @@ public final class Url {
 		public static final String UPDATED_CHART = PATH + "/updatedChart";
 		public static final String TRDPARTY_RELATED_CHART = PATH + "/trdPartyRelatedChart";
 		public static final String USER_RELATED_CHART = PATH + "/userRelatedChart";
+		public static final String USER_DIVISION_CHART = PATH + "/userDivisionChart";
 		
 		public static final String STATISTICS_POPUP = PATH + "/statisticspopup";
 		public static final String STATISTICS_POPUP_JSP = TILES_ROOT + PATH + "/statisticspopup";
@@ -1048,6 +1063,9 @@ public final class Url {
 			/** API Project BOM Tab Export JSON*/
 			public static final String FOSSLIGHT_API_PROJECT_BOM_JSON	    = "/projects/{id}/sbom/json-data";
 
+			/** API Project Supplement Notice Download */
+			public static final String FOSSLIGHT_API_PROJECT_SUPPLEMENT_NOTICE = "/projects/{id}/platform/supplement-notice";
+
 			/** API BOM COMPARE */
 			public static final String FOSSLIGHT_API_PROJECT_BOM_COMPARE		= "/projects/{id}/sbom/compare-with/{compareId}";
 
@@ -1062,12 +1080,13 @@ public final class Url {
 
 			public static final String FOSSLIGHT_API_IDENTIFICATION_RESET = "/projects/{id}/{tab_name}/reset";
 
-			/** API OSS Report upload */
-			public static final String FOSSLIGHT_API_OSS_REPORT = "/projects/{id}/{tab_name}/reports";
+			/** API OSS Report upload (multi-sheet: one file loads dep/src/bin tabs at once) */
+			public static final String FOSSLIGHT_API_UPLOAD_OSS_REPORT = "/projects/{id}/reports";
 
 			public static final String FOSSLIGHT_API_OSS_REPORT_SRC			= "/projects/{id}/src";
 			public static final String FOSSLIGHT_API_OSS_REPORT_BIN			= "/projects/{id}/bin";
-			public static final String FOSSLIGHT_API_OSS_REPORT_ANDROID		= "/projects/{id}/report-android";
+			public static final String FOSSLIGHT_API_OSS_REPORT_PLATFORM_GENERATED = "/projects/{id}/platform/reports";
+			public static final String FOSSLIGHT_API_PLATFORM_GENERATED_RESET = "/projects/{id}/platform/reset";
 
 			/** API Verification Packaging Upload */
 			public static final String FOSSLIGHT_API_PACKAGE_UPLOAD			= "/projects/{id}/packages";
@@ -1076,8 +1095,11 @@ public final class Url {
 
 
 			public static final String FOSSLIGHT_API_PROJECT_SECURITY_EXPORT_JSON	    = "/projects/{id}/security/json-data";
+			public static final String FOSSLIGHT_API_PROJECT_SECURITY_EXPORT_FILE      = "/projects/{id}/security/file";
 
       		public static final String FOSSLIGHT_API_OSS_LOAD 				= "/projects/{id}/{tab_name}/oss-load";
+
+  			public static final String FOSSLIGHT_API_REVIEW_REQUEST 				= "/projects/{id}/{step}/review-request";
 
     
 		/** VULNABILITY */
@@ -1086,6 +1108,9 @@ public final class Url {
 
 			/** vulnerability max score info search */
 			public static final String FOSSLIGHT_API_VULNERABILITY_MAX_DATA	= "/max-vulnerabilities";
+
+			/** discovered CVE IDs by email send date */
+			public static final String FOSSLIGHT_API_VULNERABILITY_DISCOVERED_CVE = "/discovered-cves";
 
 
 		/** SELFCHECK */
@@ -1112,6 +1137,16 @@ public final class Url {
 		/** CODE */
 			/** Code 조회 */
 			public static final String FOSSLIGHT_API_CODE_SEARCH				="/codes";
+
+			public static final String FOSSLIGHT_API_COMMON_MERGE_DIVISION = "/common/division/merge";
+
+			public static final String FOSSLIGHT_API_COMMON_DIVISION = "/common/division";
+
+			public static final String FOSSLIGHT_API_COMMON_UPDATE_DIVISION = "/common/division/update";
+
+			public static final String FOSSLIGHT_API_COMMON_USERS = "/common/users";
+
+			public static final String FOSSLIGHT_API_COMMON_USER_DIVISION = "/common/user/division";
 	}
 
 	public static final class API_LITE {
@@ -1133,4 +1168,3 @@ public final class Url {
 	}
 
 }
-

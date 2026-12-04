@@ -14,6 +14,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.stream.Collectors;
 
@@ -29,8 +30,6 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.client.HttpServerErrorException;
 import org.springframework.web.reactive.function.client.WebClient;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.JsonMappingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 import io.netty.channel.ChannelOption;
@@ -74,7 +73,11 @@ public class AutoFillOssInfoServiceImpl extends CoTopComponent implements AutoFi
 	@Autowired ProjectMapper projectMapper;
 	@Autowired SelfCheckMapper selfCheckMapper;
 	@Autowired PartnerMapper partnerMapper;
-
+	
+	HttpClient httpClient = HttpClient.create().option(ChannelOption.CONNECT_TIMEOUT_MILLIS, 5000).responseTimeout(Duration.ofSeconds(30))
+    	    					.doOnConnected(conn -> conn.addHandlerLast(new ReadTimeoutHandler(30, TimeUnit.SECONDS)).addHandlerLast(new WriteTimeoutHandler(30, TimeUnit.SECONDS)));
+	private final WebClient clearlyDefinedWebClient = WebClient.builder().clientConnector(new ReactorClientHttpConnector(httpClient)).build();
+	
     @Override
 	public List<ProjectIdentification> checkOssLicenseData(List<ProjectIdentification> componentData, Map<String, String> validMap, Map<String, String> diffMap){
 		List<ProjectIdentification> resultData = new ArrayList<ProjectIdentification>();
@@ -114,7 +117,7 @@ public class AutoFillOssInfoServiceImpl extends CoTopComponent implements AutoFi
 		return resultData;
 	}
 
-	@SuppressWarnings("unused")
+	@SuppressWarnings({ "unused", "unchecked" })
 	@Override
 	public Map<String, Object> checkOssLicense(List<ProjectIdentification> ossList){
 		Map<String, Object> resMap = new HashMap<>();
@@ -141,12 +144,20 @@ public class AutoFillOssInfoServiceImpl extends CoTopComponent implements AutoFi
 			isGitHubApiHealth = isGitHubApiHealth();
 		} catch (HttpServerErrorException e) {
 			errors.add(e.getStatusText());
+			isGitHubApiHealth = false;
+		} catch (Exception e) {
+		    log.error("isGitHubApiHealth error: {}", e.getMessage());
+		    isGitHubApiHealth = false;
 		}
 
 		try {
 			isClearlyDefinedApiHealth = isClearlyDefinedApiHealth();
 		} catch (HttpServerErrorException e) {
 			errors.add(e.getStatusText());
+			isClearlyDefinedApiHealth = false;
+		} catch (Exception e) {
+		    log.error("isClearlyDefinedApiHealth error: {}", e.getMessage());
+		    isClearlyDefinedApiHealth = false;
 		}
 
 		List<String> checkedLicenseList;
@@ -208,12 +219,7 @@ public class AutoFillOssInfoServiceImpl extends CoTopComponent implements AutoFi
 				checkedLicense2 = combineOssLicenses(prjOssLicenses, currentLicense);
 
 				// Search Priority 3. find by oss download location
-				prjOssLicenses = projectMapper.getOssFindByDownloadLocation(oss).stream()
-						.filter(CommonFunction.distinctByKeys(
-								ProjectIdentification::getOssName,
-								ProjectIdentification::getLicenseName
-						))
-						.collect(Collectors.toList());
+				prjOssLicenses = projectMapper.getOssFindByDownloadLocation(oss).stream().filter(CommonFunction.distinctByKeys(ProjectIdentification::getOssName, ProjectIdentification::getLicenseName)).collect(Collectors.toList());
 				checkedLicense3 = combineOssLicenses(prjOssLicenses, currentLicense);
 			}
 
@@ -412,7 +418,11 @@ public class AutoFillOssInfoServiceImpl extends CoTopComponent implements AutoFi
 			Map<String, Object> ossInfo = requestClearlyDefinedLicense(requestUri);
 			if (ossInfo != null && ossInfo.containsKey("licensed")) {
 				Map<String, String> licenseInfo = (Map<String, String>) ossInfo.get("licensed");
-				checkedLicense = licenseInfo.get("declared");
+				if (licenseInfo != null) {
+					checkedLicense = licenseInfo.get("declared");
+				} else {
+					checkedLicense = "NONE";
+				}
 			}
 		} catch (Exception e) {
 			log.error("Clearly Defined -> " + requestUri + " : " + e.getMessage());
@@ -443,49 +453,39 @@ public class AutoFillOssInfoServiceImpl extends CoTopComponent implements AutoFi
 		return "Y".equalsIgnoreCase(CommonFunction.getProperty("external.service.useflag"));
 	}
 
-	private boolean isGitHubApiHealth() throws HttpServerErrorException {
+	private boolean isGitHubApiHealth() {
 		try {
 			requestGithubLicense("https://api.github.com/").block();
-		} catch(HttpServerErrorException e) {
+			return true;
+		} catch (Exception e) {
+			log.error("GitHub API Health Check Failed: {}", e.getMessage());
 			String message = "GitHub ";
-			if (e.getStatusCode().equals(HttpStatus.UNAUTHORIZED)) {
-				message += getMessage("api.token.invalid");
-				throw new HttpServerErrorException(e.getStatusCode(), message);
-			}
-			if (e.getStatusCode().equals(HttpStatus.FORBIDDEN)) {
-				message += getMessage("api.server.connect.limit");
-				throw new HttpServerErrorException(e.getStatusCode(), message);
-			}
-			if (e.getStatusCode().equals(HttpStatus.NOT_FOUND)) {
-				message += getMessage("api.server.connect.fail");
-				throw new HttpServerErrorException(e.getStatusCode(), message);
-			}
+			
+			if (e instanceof HttpServerErrorException) {
+	            HttpServerErrorException se = (HttpServerErrorException) e;
+	            if (se.getStatusCode().equals(HttpStatus.UNAUTHORIZED)) {
+	            	log.error(message + getMessage("api.token.invalid"));
+				}
+				if (se.getStatusCode().equals(HttpStatus.FORBIDDEN)) {
+					log.error(message + getMessage("api.server.connect.limit"));
+				}
+				if (se.getStatusCode().equals(HttpStatus.NOT_FOUND)) {
+					log.error(message + getMessage("api.server.connect.fail"));
+				}
+	        }
+			return false;
 		}
-		return true;
 	}
 
 	private boolean isClearlyDefinedApiHealth() throws HttpServerErrorException {
 		Map<String, Object> res = new HashMap<>();
-
 		try {
 			res = requestClearlyDefinedLicense("https://api.clearlydefined.io/");
-		} catch (HttpServerErrorException e) {
-			res = null;
-			String message = "ClearlyDefined ";
-			if (e.getStatusCode().equals(HttpStatus.FORBIDDEN)) {
-				message += getMessage("api.server.connect.limit");
-			}
-			if (e.getStatusCode().equals(HttpStatus.NOT_FOUND)) {
-				message += getMessage("api.server.connect.fail");
-			}
-			log.error(message, e);
-		}
-		
-		if (res != null) {
-			return res.get("status").equals("OK");
-		} else {
-			return false;
-		}
+			return res != null && "OK".equalsIgnoreCase(String.valueOf(res.getOrDefault("status", "")));
+		} catch (Exception e) {
+	        log.error("An error occurred during isClearlyDefinedApiHealth: {}", e.getMessage());
+	        return false;
+	    }
 	}
 
 	private String combineOssLicenses(List<ProjectIdentification> prjOssMasters, String currentLicense) {
@@ -529,22 +529,23 @@ public class AutoFillOssInfoServiceImpl extends CoTopComponent implements AutoFi
 	@Override
 	public Mono<Object> requestGithubLicense(String location) {
 		String githubToken = CommonFunction.getProperty("external.service.github.token");
-
 		return webClient.get()
-			.uri(location)
-			.header("Authorization", "token " + githubToken)
-			.exchange()
-			.flatMap(response -> {
-				HttpStatus statusCode = response.statusCode();
-				if (statusCode.is4xxClientError()) {
-					return Mono.error(new HttpServerErrorException(statusCode));
-				}else if (statusCode.is5xxServerError()) {
-					return Mono.error(new HttpServerErrorException(statusCode));
-				}
-				return Mono.just(response);
-			})
-			.retry (1)
-			.flatMap(response -> response.bodyToMono(Object.class));
+				.uri(location)
+				.header("Authorization", "token " + githubToken)
+				.exchange()
+				.flatMap(response -> {
+					HttpStatus statusCode = response.statusCode();
+					if (statusCode.is4xxClientError()) {
+						return Mono.error(new HttpServerErrorException(statusCode));
+					} else if (statusCode.is5xxServerError()) {
+						return Mono.error(new HttpServerErrorException(statusCode));
+					}
+					return response.bodyToMono(Object.class);
+				})
+				.retry(1)
+				.onErrorResume(e -> {
+					return Mono.just(new HashMap<String, Object>());
+				});
 	}
 
 //	@Override
@@ -558,14 +559,9 @@ public class AutoFillOssInfoServiceImpl extends CoTopComponent implements AutoFi
 	@SuppressWarnings("unchecked")
 	@Override
 	public Map<String, Object> requestClearlyDefinedLicense(String location) {
-		HttpClient httpClient = HttpClient.create()
-								    .option(ChannelOption.CONNECT_TIMEOUT_MILLIS, 5000)
-								    .responseTimeout(Duration.ofSeconds(30))
-								    .doOnConnected(conn -> conn.addHandlerLast(new ReadTimeoutHandler(30)).addHandlerLast(new WriteTimeoutHandler(30)));
-		
-		WebClient webClient = WebClient.builder().clientConnector(new ReactorClientHttpConnector(httpClient)).build();
-
-		String responseString = webClient.get()
+		String responseString = "";
+		try {
+			responseString = clearlyDefinedWebClient.get()
 							        .uri(location)
 							        .exchangeToMono(response -> {
 							            if (response.statusCode().isError()) {
@@ -575,36 +571,27 @@ public class AutoFillOssInfoServiceImpl extends CoTopComponent implements AutoFi
 							        })
 							        .retryWhen(Retry.backoff(3, Duration.ofSeconds(2)).filter(ex -> ex instanceof ReadTimeoutException))
 							        .block();
+		} catch (Exception e) {
+			log.error("requestClearlyDefinedLicense error: {}", e.getMessage());
+			responseString = "";
+		}
 		
-//		String responseString = webClient.get().uri(location).exchange()
-//			    				.flatMap(response -> {
-//			    					HttpStatus statusCode = response.statusCode();
-//			    					if (statusCode.is4xxClientError()) {
-//			    						return Mono.error(new HttpServerErrorException(statusCode));
-//			    					} else if (statusCode.is5xxServerError()) {
-//			    						return Mono.error(new HttpServerErrorException(statusCode));
-//			    					}
-//			    					return Mono.just(response);
-//			    				})
-//			    				.block()
-//			    				.bodyToMono(String.class)
-//			    				.retry(5)
-//			    				.block();
-		
-		Map<String, Object> returnMap = null;
+		Map<String, Object> returnMap = new HashMap<>();
 		ObjectMapper mapper = new ObjectMapper();
         
+		if (isEmpty(responseString)) {
+	        return returnMap;
+	    }
+		
 		if (!isEmpty(responseString) && (responseString.startsWith("{") && !responseString.endsWith("}"))) {
 			responseString += "}";
 		}
 		
 		try {
 			returnMap = mapper.readValue(responseString, Map.class);
-		} catch (JsonMappingException e) {
-			log.error(e.getMessage(), e);
-		} catch (JsonProcessingException e) {
-			log.error(e.getMessage(), e);
-		}
+		} catch (Exception e) {
+	        log.error("requestClearlyDefinedLicense parsing error: {}", e.getMessage());
+	    }
 		
 		return returnMap;
 	}
@@ -695,27 +682,21 @@ public class AutoFillOssInfoServiceImpl extends CoTopComponent implements AutoFi
 							boolean isHighlight = false;
 							String beforeLicenseType = "";
 							String afterLicenseType = "";
-							String beforeLicense = avoidNull(paramBean.getLicenseName(), "N/A");
+							String beforeLicense = avoidNull(paramBean.getLicenseName(), "");
 							String afterLicense = paramBean.getCheckLicense();
 							List<String> licenseTypeList = new ArrayList<>();
 							
-							// license type 이 다른 경우 or 이전 license 중 등록되지 않은 license 가 있는 경우
+							// license type 이 다른 경우
 							for (String license : beforeLicense.split(",")) {
-								if (!license.equals("N/A")) {
+								if (!isEmpty(license)) {
 									if (CoCodeManager.LICENSE_INFO_UPPER.containsKey(license.toUpperCase())) {
 										licenseTypeList.add(CoCodeManager.LICENSE_INFO_UPPER.get(license.toUpperCase()).getLicenseType());
 									}
 								}
 							}
 							
-							// 이전 license 중 등록되지 않은 license 가 있는 경우
 							if (CollectionUtils.isNotEmpty(licenseTypeList)) {
 								beforeLicenseType = getLicensePermissive(licenseTypeList);
-								if (beforeLicense.split(",").length != licenseTypeList.size()) {
-									isHighlight = true;
-								}
-							} else {
-								isHighlight = true;
 							}
 							
 							if (!isEmpty(afterLicense)) {
@@ -731,14 +712,44 @@ public class AutoFillOssInfoServiceImpl extends CoTopComponent implements AutoFi
 								afterLicenseType = getLicensePermissive(licenseTypeList);
 							}
 							
-							// license type 이 다른 경우
-							if (!isEmpty(beforeLicenseType) && !isEmpty(afterLicenseType) && !beforeLicenseType.equalsIgnoreCase(afterLicenseType)) {
+							if (!isEmpty(beforeLicenseType) && !isEmpty(afterLicenseType)) {
 								isHighlight = true;
 							}
 							
 							if (isHighlight) {
-								beforeLicense = "<span style=\"background-color:yellow\">" + beforeLicense + "</span>";
-								afterLicense = "<span style=\"background-color:yellow\">" + afterLicense + "</span>";
+								if (!beforeLicense.contains(",")) {
+									if (!beforeLicenseType.equalsIgnoreCase(afterLicenseType)) {
+										beforeLicense = "<span style=\"background-color:yellow\">" + beforeLicense + "</span>";
+										afterLicense = "<span style=\"background-color:yellow\">" + afterLicense + "</span>";
+									}
+								} else {
+									String beforeLicenseStr = "";
+									boolean isEquals = false;
+									
+									for (String license : beforeLicense.split(",")) {
+										if (CoCodeManager.LICENSE_INFO_UPPER.containsKey(license.toUpperCase())) {
+											String individualLicenseType = CoCodeManager.LICENSE_INFO_UPPER.get(license.toUpperCase()).getLicenseType();
+											if (individualLicenseType.equalsIgnoreCase(afterLicenseType)) {
+												isEquals = true;
+												beforeLicenseStr += license;
+											} else {
+												if (highlightValidator(individualLicenseType, afterLicenseType)) {
+													beforeLicenseStr += "<span style=\"background-color:yellow\">" + license + "</span>";
+												} else {
+													beforeLicenseStr += license;
+												}
+											}
+										} else {
+											beforeLicenseStr += license;
+										}
+										beforeLicenseStr += ",";
+									}
+									if (!isEquals) {
+										afterLicense = "<span style=\"background-color:yellow\">" + afterLicense + "</span>";
+									}
+									
+									beforeLicense = beforeLicenseStr.substring(0, beforeLicenseStr.length()-1);
+								}
 							}
 							
 							changeOssLicenseInfo += "|" + beforeLicense + "|" + afterLicense;
@@ -844,6 +855,43 @@ public class AutoFillOssInfoServiceImpl extends CoTopComponent implements AutoFi
 		}
 
 		return map;
+	}
+
+	private boolean highlightValidator(String individualLicenseType, String afterLicenseType) {
+		int individualLicenseTypeNum = 0;
+		int afterLicenseTypeNum = 0;
+		
+		String[] licenseTypes = new String[] {individualLicenseType, afterLicenseType};
+		int idx = 0;
+		for (String licenseType : licenseTypes) {
+			int licenseTypeNum = 0;
+			
+			switch (licenseType) {
+				case CoConstDef.CD_LICENSE_TYPE_NA: licenseTypeNum = 5;
+					break;
+				case CoConstDef.CD_LICENSE_TYPE_PF: licenseTypeNum = 4;
+					break;
+				case CoConstDef.CD_LICENSE_TYPE_CP: licenseTypeNum = 3;
+					break;
+				case CoConstDef.CD_LICENSE_TYPE_WCP: licenseTypeNum = 2;
+					break;
+				case CoConstDef.CD_LICENSE_TYPE_PMS: licenseTypeNum = 1;
+					break;
+			}
+			
+			if (idx == 0) {
+				individualLicenseTypeNum = licenseTypeNum;
+			} else {
+				afterLicenseTypeNum = licenseTypeNum;
+			}
+			idx++;
+		}
+		
+		if (individualLicenseTypeNum > afterLicenseTypeNum) {
+			return true;
+		} else {
+			return false;
+		}
 	}
 
 	private String getLicensePermissive(List<String> licenseTypeList) {

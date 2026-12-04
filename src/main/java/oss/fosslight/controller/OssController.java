@@ -16,6 +16,7 @@ import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
 
 import org.apache.commons.beanutils.BeanUtils;
+import org.apache.commons.collections.MapUtils;
 import org.springframework.util.CollectionUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
@@ -75,7 +76,7 @@ public class OssController extends CoTopComponent{
 	private final String SESSION_KEY_SEARCH = "SESSION_KEY_OSS_LIST";
 	
 	@GetMapping(value={OSS.LIST}, produces = "text/html; charset=utf-8")
-	public String list(HttpServletRequest req, HttpServletResponse res, Model model){
+	public String list(HttpServletRequest req, HttpServletResponse res, Model model) {
 		OssMaster searchBean = null;
 		
 		if (!CoConstDef.FLAG_YES.equals(req.getParameter("gnbF")) || getSessionObject(SESSION_KEY_SEARCH) == null) {
@@ -120,6 +121,10 @@ public class OssController extends CoTopComponent{
 			deleteSession("defaultLoadYn");
 		}
 		
+		if (req.getParameter("refresh") != null) {
+			model.addAttribute("refresh", CoConstDef.FLAG_YES);
+		}
+		
 		model.addAttribute("searchBean", searchBean);
 		
 		return "oss/list";
@@ -151,12 +156,7 @@ public class OssController extends CoTopComponent{
 	}
 	
 	@GetMapping(value=OSS.LIST_AJAX)
-	public @ResponseBody ResponseEntity<Object> listAjax(
-			OssMaster ossMaster
-			, HttpServletRequest req
-			, HttpServletResponse res
-			, Model model){
-		
+	public @ResponseBody ResponseEntity<Object> listAjax(OssMaster ossMaster, HttpServletRequest req, HttpServletResponse res, Model model){
 		Map<String, Object> map = null;
 		
 		if ("Y".equals(req.getParameter("ignoreSearchFlag"))) {
@@ -206,11 +206,7 @@ public class OssController extends CoTopComponent{
 	}
 	
 	@GetMapping(value=OSS.AUTOCOMPLETE_AJAX)
-	public @ResponseBody ResponseEntity<Object> autoCompleteAjax(
-			OssMaster ossMaster
-			, HttpServletRequest req
-			, HttpServletResponse res
-			, Model model) {
+	public @ResponseBody ResponseEntity<Object> autoCompleteAjax(OssMaster ossMaster, HttpServletRequest req, HttpServletResponse res, Model model) {
 		List<Map<String, String>> list = ossService.getOssNameList();
 		CustomXssFilter.nameFilter(list);
 		return makeJsonResponseHeader(list);
@@ -284,11 +280,18 @@ public class OssController extends CoTopComponent{
 			model.addAttribute("downloadLocationList", downloadLocationList.toArray(new String[downloadLocationList.size()]));
 		}
 		
+		String jobSeq = req.getParameter("jobSeq");
+		if (!isEmpty(jobSeq)) {
+			model.addAttribute("jobSeq", jobSeq);
+		}
+		
 		return CommonFunction.isAdmin() ? "oss/edit" : "oss/view";
 	}
 
 	@GetMapping(value={OSS.EDIT_ID}, produces = "text/html; charset=utf-8")
 	public String edit(@PathVariable String ossId, HttpServletRequest req, HttpServletResponse res, Model model) throws Exception{
+		String initTab = req.getParameter("initTab");
+		
 		OssMaster ossMaster = new OssMaster(ossId);
 		Map<String, Object> map = ossService.getOssLicenseList(ossMaster);
 		ossMaster = ossService.getOssMasterOne(ossMaster);
@@ -300,7 +303,7 @@ public class OssController extends CoTopComponent{
 			ossMaster.setOssVersion("");
 		}
 		//getDetectedLicenses()는 detectedLicenses가 null이면 비어있는 ArrayList객체를 생성해서 반환함.
-		if (!ossMaster.getDetectedLicenses().get(0).isEmpty()) {
+		if (!CollectionUtils.isEmpty(ossMaster.getDetectedLicenses()) && !ossMaster.getDetectedLicenses().get(0).isEmpty()) {
 			List<String> detectedLicenseNames = ossMaster.getDetectedLicenses();
 			Map<String, String> detectedLicenseIdByName = new HashMap<>();
 			for (String name : detectedLicenseNames) {
@@ -341,21 +344,16 @@ public class OssController extends CoTopComponent{
 		
 		model.addAttribute("projectListFlag", projectListFlag);
 		
-		List<Vulnerability> vulnInfoList = ossService.getOssVulnerabilityList2(ossMaster);
-		
-		if (vulnInfoList != null && !vulnInfoList.isEmpty()) {
-			if (vulnInfoList.size() == 5) {
-				model.addAttribute("vulnListMore", "vulnListMore");
-			}
-			model.addAttribute("vulnInfoList", vulnInfoList);
-		}
-		
 		List<String> nickList = new ArrayList<>();
 		model.addAttribute("ossNickList", nickList.toArray(new String[nickList.size()]));
 		
 		List<String> downloadLocationList = new ArrayList<>();
 		model.addAttribute("downloadLocationList", downloadLocationList.toArray(new String[downloadLocationList.size()]));
 
+		if (!isEmpty(initTab)) {
+			model.addAttribute("initTab", initTab);
+		}
+		
 		return CommonFunction.isAdmin() ? "oss/edit" : "oss/view";
 	}
 	
@@ -380,7 +378,9 @@ public class OssController extends CoTopComponent{
 	@GetMapping(value={OSS.COPY_ID}, produces = "text/html; charset=utf-8")
 	public String copy(@PathVariable String ossId, HttpServletRequest req, HttpServletResponse res, Model model) throws Exception{
 		OssMaster ossMaster = new OssMaster(ossId);
+		ossMaster.setOssCopyFlag(CoConstDef.FLAG_YES);
 		String _version = req.getParameter("ossVersion");
+		String jobSeq = req.getParameter("jobSeq");
 		boolean isVersionup = false;
 		
 		if (_version != null) {
@@ -406,6 +406,9 @@ public class OssController extends CoTopComponent{
 		List<String> downloadLocationList = new ArrayList<>();
 		model.addAttribute("downloadLocationList", downloadLocationList.toArray(new String[downloadLocationList.size()]));
 		
+		if (!isEmpty(jobSeq)) {
+			model.addAttribute("jobSeq", jobSeq);
+		}
 		return "oss/edit";
 	}
 	
@@ -416,6 +419,7 @@ public class OssController extends CoTopComponent{
 		try {
 			resMap = ossService.saveOss(ossMaster);
 			resMap = ossService.sendMailForSaveOss(resMap);
+			ossService.updateOssVulnerabilityAndSendMail(resMap);
 		} catch (Exception e) {
 			resMap.put("resCd", "00");
 			log.error(e.getMessage(), e);
@@ -472,11 +476,7 @@ public class OssController extends CoTopComponent{
 	}
 	
 	@PostMapping(value={OSS.MULTI_DEL_AJAX})
-	public @ResponseBody ResponseEntity<Object> multiDelAjax(
-			@ModelAttribute OssMaster ossMaster
-			, HttpServletRequest req
-			, HttpServletResponse res
-			, Model model){
+	public @ResponseBody ResponseEntity<Object> multiDelAjax(@ModelAttribute OssMaster ossMaster, HttpServletRequest req, HttpServletResponse res, Model model){
 		String resCd="00";
 		HashMap<String, Object> resMap = new HashMap<>();
 		String[] delOssIds = ossMaster.getOssIds();
@@ -546,16 +546,12 @@ public class OssController extends CoTopComponent{
 	}
 	
 	@PostMapping(value=OSS.DEL_OSS_VERSION_MERGE_AJAX)
-	public @ResponseBody ResponseEntity<Object> delOssWithVersionMeregeAjax(
-			@ModelAttribute OssMaster ossMaster
-			, HttpServletRequest req
-			, HttpServletResponse res
-			, Model model){
+	public @ResponseBody ResponseEntity<Object> delOssWithVersionMeregeAjax(@ModelAttribute OssMaster ossMaster, HttpServletRequest req, HttpServletResponse res, Model model){
 		String resCd="00";
 		HashMap<String, Object> resMap = new HashMap<>();
 
 		try {
-			ossService.deleteOssWithVersionMerege(ossMaster);
+			ossService.preProcessOssWithVersionMerege(ossMaster);
 			resCd = "10";
 			
 			putSessionObject("defaultLoadYn", true); // 화면 로드 시 default로 리스트 조회 여부 flag
@@ -628,8 +624,58 @@ public class OssController extends CoTopComponent{
 					// null을 반환하지는 않는다.
 					if (_mergeNicknames.length > 0) {
 						Map<String, List<String>> diffMap = new HashMap<>();
-						diffMap.put("addNickArr", Arrays.asList(_mergeNicknames));
-						return makeJsonResponseHeader(false, "hasDelNick", diffMap);
+						if (ossMaster.getOssNicknames() != null && ossMaster.getOssNicknames().length > 0) {
+							Set<String> dbNickSet = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+							for (String nick : _mergeNicknames) {
+						        if (!isEmpty(nick)) {
+						        	dbNickSet.add(nick.trim());
+						        }
+						    }
+							
+							Set<String> ossNickSet = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+					        for (String nick : ossMaster.getOssNicknames()) {
+					            if (!isEmpty(nick)) {
+					                ossNickSet.add(nick.trim());
+					            }
+					        }
+					        
+					        if (!ossNickSet.equals(dbNickSet)) {
+					        	Set<String> mergedNickSet = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+					            mergedNickSet.addAll(ossNickSet);
+					            mergedNickSet.addAll(dbNickSet);
+
+					            diffMap.put("addNickArr", new ArrayList<>(mergedNickSet)); 
+					            return makeJsonResponseHeader(false, "hasDelNick", diffMap);
+					        }
+						} else {
+							diffMap.put("addNickArr", Arrays.asList(_mergeNicknames));
+							return makeJsonResponseHeader(false, "hasDelNick", diffMap);
+						}
+					}
+					
+					Set<String> checkedNicks = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+					List<String> delNickList = new ArrayList<>();
+					boolean hasDuplicate = false;
+
+					if (ossMaster.getOssNicknames() != null) {
+					    for (String nick : ossMaster.getOssNicknames()) {
+					        if (!isEmpty(nick)) {
+					            if (!checkedNicks.add(nick)) {
+					                hasDuplicate = true;
+					                delNickList.add(nick);
+					            }
+					        }
+					    }
+					}
+					
+					if (hasDuplicate) {
+					    Map<String, List<String>> diffMap = new HashMap<>();
+					    
+					    List<String> uniqueNickList = new ArrayList<>(checkedNicks);
+					    diffMap.put("addNickArr", uniqueNickList);
+					    diffMap.put("delNickArr", delNickList);
+					    
+					    return makeJsonResponseHeader(false, "hasDelNick", diffMap);
 					}
 					
 					if (checkOssInfo != null) {
@@ -672,7 +718,11 @@ public class OssController extends CoTopComponent{
 								diffMap.put("addExcludeCpe", excludeCpe);
 							}
 						}
-						return makeJsonResponseHeader(false, "hasExists", diffMap);
+						if (MapUtils.isNotEmpty(diffMap)) {
+							return makeJsonResponseHeader(false, "hasExists", diffMap);
+						} else {
+							return makeJsonResponseHeader();
+						}
 					}
 				}
 			} else {
@@ -716,20 +766,29 @@ public class OssController extends CoTopComponent{
 					String[] orgNicks = ossService.getOssNickNameListByOssName(ossMaster.getOssName());
 					
 					if (orgNicks != null && orgNicks.length > 0) {
+						Set<String> uniqueOrgNicks = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
 						for (String s : orgNicks) {
-							orgNickList.add(s);
-						}
+					        if (!isEmpty(s)) {
+					            uniqueOrgNicks.add(s);
+					        }
+					    }
+						orgNickList.addAll(uniqueOrgNicks);
 					}
 					
 					// 기존 oss name에 물려있는 nick name이 존재하는 경우, nick name은 무시됨
 					// 변경 후 oss name에 nick name이 존재하는 경우 이관됨
 					if (ossMaster.getOssNicknames() != null) {
+						Set<String> uniqueNicks = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
 						for (String _nick : ossMaster.getOssNicknames()) {
-							if (!isEmpty(_nick)) {
-								// 삭제되는 oss
-								if (orgNickList.isEmpty() || !orgNickList.contains(_nick)) {
-									delNickList.add(_nick);
-								}
+					        if (!isEmpty(_nick)) {
+					            uniqueNicks.add(_nick);
+					        }
+					    }
+						
+						for (String _nick : uniqueNicks) {
+							// 삭제되는 oss
+							if (orgNickList.isEmpty() || !orgNickList.contains(_nick)) {
+								delNickList.add(_nick);
 							}
 						}
 					}
@@ -779,15 +838,13 @@ public class OssController extends CoTopComponent{
 	}
 	
 	@GetMapping(value = OSS.CHECK_EXIST_OSS_CONF)
-	public @ResponseBody String checkExistOssConf(HttpServletRequest req, HttpServletResponse res,
-			Model model, @RequestParam(value="ossId", required=true)String ossId) {
+	public @ResponseBody String checkExistOssConf(HttpServletRequest req, HttpServletResponse res, Model model, @RequestParam(value="ossId", required=true)String ossId) {
 		return ossService.checkExistOssConf(ossId);
 	}
 	
 	@SuppressWarnings("unchecked")
 	@PostMapping(value = OSS.CHECK_VD_DIFF)
-	public @ResponseBody ResponseEntity<Object> checkVdiff(@RequestBody HashMap<String, Object> map, HttpServletRequest req, HttpServletResponse res,
-			Model model) {
+	public @ResponseBody ResponseEntity<Object> checkVdiff(@RequestBody HashMap<String, Object> map, HttpServletRequest req, HttpServletResponse res, Model model) {
 		Map<String, Object> reqMap = new HashMap<>();
 		reqMap.put("ossId", (String) map.get("ossId"));
 		reqMap.put("ossName", (String) map.get("ossName"));
@@ -805,8 +862,7 @@ public class OssController extends CoTopComponent{
 	}
 	
 	@PostMapping(value = OSS.SAVE_COMMENT)
-	public @ResponseBody ResponseEntity<Object> saveComment(@ModelAttribute CommentsHistory commentsHistory,
-			HttpServletRequest req, HttpServletResponse res, Model model) {
+	public @ResponseBody ResponseEntity<Object> saveComment(@ModelAttribute CommentsHistory commentsHistory, HttpServletRequest req, HttpServletResponse res, Model model) {
 		T2CoValidationResult vResult = null;
 		
 		try {
@@ -832,8 +888,7 @@ public class OssController extends CoTopComponent{
 	}
 	
 	@PostMapping(value =OSS.SEND_COMMENT)
-	public @ResponseBody ResponseEntity<Object> sendComment(@ModelAttribute CommentsHistory commentsHistory,
-			HttpServletRequest req, HttpServletResponse res, Model model) {
+	public @ResponseBody ResponseEntity<Object> sendComment(@ModelAttribute CommentsHistory commentsHistory, HttpServletRequest req, HttpServletResponse res, Model model) {
 		commentService.registComment(commentsHistory);
 		
 		CoMail mailBean = new CoMail(CoConstDef.CD_MAIL_TYPE_OSS_ADDED_COMMENT);
@@ -847,11 +902,7 @@ public class OssController extends CoTopComponent{
 	}
 	
 	@PostMapping(value=OSS.DELETE_COMMENT)
-	public @ResponseBody ResponseEntity<Object> deleteComment(
-			@ModelAttribute CommentsHistory commentsHistory
-			, HttpServletRequest req
-			, HttpServletResponse res
-			, Model model){
+	public @ResponseBody ResponseEntity<Object> deleteComment(@ModelAttribute CommentsHistory commentsHistory, HttpServletRequest req, HttpServletResponse res, Model model){
 		T2CoValidationResult vResult = null;
 		
 		try {
@@ -882,11 +933,7 @@ public class OssController extends CoTopComponent{
 	}
 	
 	@PostMapping(value=OSS.URL_DUPLICATE_VALIDATION)
-	public @ResponseBody ResponseEntity<Object> urlDuplicateValidation(
-			@ModelAttribute OssMaster ossMaster
-			, HttpServletRequest req
-			, HttpServletResponse res
-			, Model model){
+	public @ResponseBody ResponseEntity<Object> urlDuplicateValidation(@ModelAttribute OssMaster ossMaster, HttpServletRequest req, HttpServletResponse res, Model model){
 		// validator
 		T2CoOssValidator validator = new T2CoOssValidator();
 		validator.setAppendix("ossMaster", ossMaster);
@@ -902,21 +949,15 @@ public class OssController extends CoTopComponent{
 		
 		T2CoValidationResult vr = validator.validateObject(ossMaster);
 		
-		String purl = ossService.getPurlByDownloadLocation(ossMaster);
-		
 		if (!vr.isDiff()) {
-			return makeJsonResponseHeader(true, null, purl, null, vr.getDiffMessageMap());
+			return makeJsonResponseHeader(true, null, null, null, vr.getDiffMessageMap());
 		}
 		
-		return makeJsonResponseHeader(true, null, purl);
+		return makeJsonResponseHeader(true, null, null);
 	}
 	
 	@PostMapping(value=OSS.SAVE_SESSION_OSS_INFO)
-	public @ResponseBody ResponseEntity<Object> saveSessionOssInfo(
-			@ModelAttribute OssMaster ossMaster
-			, HttpServletRequest req
-			, HttpServletResponse res
-			, Model model){
+	public @ResponseBody ResponseEntity<Object> saveSessionOssInfo(@ModelAttribute OssMaster ossMaster, HttpServletRequest req, HttpServletResponse res, Model model){
 		OssMaster orgMaster = null;
 		
 		if (!isEmpty(ossMaster.getOssName())) {
@@ -945,8 +986,7 @@ public class OssController extends CoTopComponent{
 	}
 	
 	@GetMapping(value = OSS.OSS_LIST_BY_NAME)
-	public @ResponseBody ResponseEntity<Object> getOssIdCheck(
-			@ModelAttribute OssMaster bean, Model model) {
+	public @ResponseBody ResponseEntity<Object> getOssIdCheck(@ModelAttribute OssMaster bean, Model model) {
 		Map<String, List<OssMaster>> resultMap = new HashMap<>();
 		resultMap.put("ossList", ossService.getOssListByName(bean));
 		
@@ -1104,12 +1144,7 @@ public class OssController extends CoTopComponent{
 	}
 
 	@PostMapping(value = OSS.BULK_REG_AJAX)
-	public @ResponseBody
-	ResponseEntity<Object> saveAjaxJson(
-			@RequestBody List<OssMaster> ossMasters
-			, HttpServletRequest req
-			, HttpServletResponse res
-			, Model model) {
+	public @ResponseBody ResponseEntity<Object> saveAjaxJson(@RequestBody List<OssMaster> ossMasters, HttpServletRequest req, HttpServletResponse res, Model model) {
 		List<Map<String, Object>> ossDataMapList = new ArrayList<>();
 		Map<String, Object> resMap = new HashMap<>();
 
@@ -1149,26 +1184,14 @@ public class OssController extends CoTopComponent{
 			OssMaster ossBean = ossService.getOssInfo(null, oss.getOssName(), true);
 			if (ossBean != null) {
 				List<String> downloadLocationList = new ArrayList<>();
-				List<String> purls = new ArrayList<>();
 				if (ossBean.getDownloadLocation() != null) {
-					OssMaster param = new OssMaster();
 					for (String location : ossBean.getDownloadLocation().split(",")) {
 						downloadLocationList.add(location);
-						param.setDownloadLocation(location);
-						String purl = ossService.getPurlByDownloadLocation(param);
-						if (!isEmpty(purl)) {
-							purls.add(purl);
-						}
 					}
 				}
 				if (downloadLocation != null) {
-					OssMaster param = new OssMaster();
 					for (String location : downloadLocation.split(",")) {
-						param.setDownloadLocation(location);
-						String purl = ossService.getPurlByDownloadLocation(param);
-						if (!purls.contains(purl)) {
-							downloadLocationList.add(location);
-						}
+						downloadLocationList.add(location);
 					}
 				}
 				if (!downloadLocationList.isEmpty()) {
@@ -1299,8 +1322,7 @@ public class OssController extends CoTopComponent{
 	}
 
 	@PostMapping(value=Url.OSS.BULK_VALIDATION)
-	public @ResponseBody ResponseEntity<Object> bulkValidation(
-			@RequestBody List<OssMaster> ossMasters){
+	public @ResponseBody ResponseEntity<Object> bulkValidation(@RequestBody List<OssMaster> ossMasters){
 		Map<String, Object> resMap = new HashMap<>();
 
 		T2CoOssValidator validator = new T2CoOssValidator();
@@ -1313,11 +1335,7 @@ public class OssController extends CoTopComponent{
 	}
 
 	@PostMapping(value=OSS.SAVE_OSS_BULK_REG)
-	public @ResponseBody ResponseEntity<Object> saveOssBulkReg(
-			@RequestBody OssMaster ossMaster
-			, HttpServletRequest req
-			, HttpServletResponse res
-			, Model model){
+	public @ResponseBody ResponseEntity<Object> saveOssBulkReg(@RequestBody OssMaster ossMaster, HttpServletRequest req, HttpServletResponse res, Model model){
 		// 이미등록되어 있는 OSS의 경우 Skip한다.
 		if (CoCodeManager.OSS_INFO_UPPER.containsKey( (ossMaster.getOssName() + "_" + avoidNull(ossMaster.getOssVersion())).toUpperCase() )) {
 			return makeJsonResponseHeader(true, "Skip");
@@ -1420,7 +1438,7 @@ public class OssController extends CoTopComponent{
 		}
 		
 		if (!isEmpty(resultOssId)) {
-			CoCodeManager.getInstance().refreshOssInfoByOssId(resultOssId);
+			CoCodeManager.getInstance().refreshOssInfo();
 		}
 		
 		History h = ossService.work(ossMaster);
@@ -1471,8 +1489,7 @@ public class OssController extends CoTopComponent{
 	}
 	
 	@GetMapping(value = OSS.CHECK_EXISTS_OSS_BY_NAME)
-	public @ResponseBody ResponseEntity<Object> checkExistsOssByname(
-			@ModelAttribute OssMaster bean, Model model) {
+	public @ResponseBody ResponseEntity<Object> checkExistsOssByname(@ModelAttribute OssMaster bean, Model model) {
 		return makeJsonResponseHeader(ossService.checkExistsOssByname(bean) > 0, "unconfirmed oss");
 	}
 
@@ -1491,11 +1508,18 @@ public class OssController extends CoTopComponent{
 	public String checkOssLicense(HttpServletRequest req, HttpServletResponse res, @ModelAttribute Project bean, Model model){
 		model.addAttribute("projectInfo", bean);
 		model.addAttribute("isNext", req.getParameter("isNext"));
-
-
 		return "oss/checkOssLicensePopup";
 	}
 
+	@GetMapping(value = OSS.CHECK_OSS_INFO)
+	public @ResponseBody boolean checkOssInfo(@ModelAttribute OssMaster bean) {
+		if (MapUtils.isEmpty(CoCodeManager.OSS_INFO_UPPER)) {
+	        return false;
+	    }
+	    String key = (bean.getOssName() + "_" + avoidNull(bean.getOssVersion())).toUpperCase();
+	    return CoCodeManager.OSS_INFO_UPPER.containsKey(key);
+	}
+	
 	@SuppressWarnings("unchecked")
 	@GetMapping(value = OSS.CHECK_OSS_LICENSE_AJAX, produces = "text/html; charset=utf-8")
 	public @ResponseBody ResponseEntity<Object> getCheckOssLicenseAjax(
@@ -1579,12 +1603,7 @@ public class OssController extends CoTopComponent{
 	}
 	
 	@GetMapping(value = OSS.CHECK_OSS_NAME_AJAX, produces = "text/html; charset=utf-8")
-	public @ResponseBody ResponseEntity<Object> getCheckOssNameAjax(
-			HttpServletRequest req, 
-			HttpServletResponse res,
-			@ModelAttribute ProjectIdentification paramBean, 
-			Model model,
-			@PathVariable String targetName) {
+	public @ResponseBody ResponseEntity<Object> getCheckOssNameAjax(HttpServletRequest req, HttpServletResponse res, @ModelAttribute ProjectIdentification paramBean, Model model, @PathVariable String targetName) {
 		Map<String, Object> resMap = new HashMap<>();
 		resMap = ossService.getCheckOssNameAjax(paramBean, targetName);
 /*		Map<String, Object> map = null;
@@ -1742,12 +1761,7 @@ public class OssController extends CoTopComponent{
 	}
 	
 	@PostMapping(value=OSS.SAVE_OSS_ANALYSIS_LIST)
-	public @ResponseBody ResponseEntity<Object> saveOssAnalysisList(
-			@RequestBody OssMaster ossBean
-			, HttpServletRequest req
-			, HttpServletResponse res
-			, Model model
-			, @PathVariable String targetName){
+	public @ResponseBody ResponseEntity<Object> saveOssAnalysisList(@RequestBody OssMaster ossBean, HttpServletRequest req, HttpServletResponse res, Model model, @PathVariable String targetName){
 		Map<String, Object> map = ossService.saveOssAnalysisList(ossBean, targetName.toUpperCase());
 		
 		return makeJsonResponseHeader((boolean) map.get("isValid"), (String) map.get("returnType"));
@@ -1762,22 +1776,14 @@ public class OssController extends CoTopComponent{
 	}
 	
 	@GetMapping(value=OSS.AUTO_ANALYSIS_LIST)
-	public @ResponseBody ResponseEntity<Object> getAutoAnalysisList(
-			HttpServletRequest req, 
-			HttpServletResponse res,
-			@ModelAttribute OssMaster ossBean, 
-			Model model) {
+	public @ResponseBody ResponseEntity<Object> getAutoAnalysisList(HttpServletRequest req, HttpServletResponse res, @ModelAttribute OssMaster ossBean, Model model) {
 		Map<String, Object> result = ossService.getOssAnalysisList(ossBean);
 		
 		return makeJsonResponseHeader(result);
 	}
 	
 	@PostMapping(value=OSS.START_ANALYSIS)
-	public @ResponseBody ResponseEntity<Object> startAnalysis(
-			@RequestBody OssMaster ossBean
-			, HttpServletRequest req
-			, HttpServletResponse res
-			, Model model){
+	public @ResponseBody ResponseEntity<Object> startAnalysis(@RequestBody OssMaster ossBean, HttpServletRequest req, HttpServletResponse res, Model model){
 		String downloadId = null;
 		Map<String, Object> result = null;
 		
@@ -1802,11 +1808,7 @@ public class OssController extends CoTopComponent{
 	
 	@SuppressWarnings("unchecked")
 	@GetMapping(value=OSS.ANALYSIS_RESULT_LIST)
-	public @ResponseBody ResponseEntity<Object> getAnalysisResultList(
-			HttpServletRequest req, 
-			HttpServletResponse res,
-			@ModelAttribute OssMaster ossMaster, 
-			Model model) {
+	public @ResponseBody ResponseEntity<Object> getAnalysisResultList(HttpServletRequest req, HttpServletResponse res, @ModelAttribute OssMaster ossMaster, Model model) {
 		int page = Integer.parseInt(req.getParameter("page"));
 		int rows = Integer.parseInt(req.getParameter("rows"));
 		String sidx = req.getParameter("sidx");
@@ -1858,11 +1860,7 @@ public class OssController extends CoTopComponent{
 	
 	@SuppressWarnings("unchecked")
 	@PostMapping(value=OSS.SET_SESSION_ANALYSIS_RESULT_DATA)
-	public @ResponseBody ResponseEntity<Object> setSessionAnalysisResultData(
-			HttpServletRequest req, 
-			HttpServletResponse res, 
-			@RequestBody HashMap<String, Object> map, 
-			Model model){
+	public @ResponseBody ResponseEntity<Object> setSessionAnalysisResultData(HttpServletRequest req, HttpServletResponse res, @RequestBody HashMap<String, Object> map, Model model){
 		// oss list (oss name으로만)
 		String groupId = (String) map.get("groupId");
 		String dataString = (String) map.get("dataString");
@@ -1870,6 +1868,16 @@ public class OssController extends CoTopComponent{
 		List<OssAnalysis> analysisResultData = new ArrayList<OssAnalysis>();
 		analysisResultData = (List<OssAnalysis>) fromJson(dataString, typeAnalysis);
 		for (OssAnalysis oa : analysisResultData) {
+			if (!isEmpty(oa.getDownloadLocation())) {
+				Set<String> uniqueLocations = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+				String cleanedLocation = Arrays.stream(oa.getDownloadLocation().split(","))
+									            .map(String::trim)
+									            .filter(s -> !isEmpty(s))
+									            .filter(url -> uniqueLocations.add(url.replaceFirst("^[^:]+://", "")))
+									            .collect(Collectors.joining(","));
+			    oa.setDownloadLocation(cleanedLocation);
+			}
+			
 			if (oa.getTitle().contains("최신 등록 정보")) {
 				OssMaster bean = ossService.getOssInfo(null, oa.getOssName(), false);
 				if (bean != null) {
@@ -1899,62 +1907,54 @@ public class OssController extends CoTopComponent{
 	
 	@SuppressWarnings("unchecked")
 	@PostMapping(value=OSS.SESSION_ANALYSIS_RESULT_DATA)
-	public @ResponseBody ResponseEntity<Object> getSessionAnalysisResultData(
-			HttpServletRequest req, 
-			HttpServletResponse res, 
-			@RequestBody OssAnalysis analysisBean, 
-			Model model){
+	public @ResponseBody ResponseEntity<Object> getSessionAnalysisResultData(HttpServletRequest req, HttpServletResponse res, @RequestBody OssAnalysis analysisBean, Model model){
 		Map<String, Object> result = new HashMap<String, Object>();
 		
 		String sessionKey = CommonFunction.makeSessionKey(loginUserName(), CoConstDef.SESSION_KEY_ANALYSIS_RESULT_DATA, analysisBean.getGroupId());
 		List<OssAnalysis> detailData = (List<OssAnalysis>) getSessionObject(sessionKey);
 		
 		if (detailData != null) {
-			OssMaster bean = new OssMaster();
 			for (OssAnalysis oa : detailData) {
 				if (ossService.checkOssTypeForAnalysisResult(oa)) {
 					oa.setOssType("V");
 				}
-				if (!isEmpty(oa.getDownloadLocation())) {
-					StringBuilder sb = new StringBuilder();
-					if (oa.getDownloadLocation().contains(",")) {
-						for (String downloadLocation : oa.getDownloadLocation().split("[,]")) {
-							bean.setDownloadLocation(downloadLocation);
-							String purl = ossService.getPurlByDownloadLocation(bean);
-							if (!isEmpty(purl)) {
-								sb.append(downloadLocation + "|" + purl).append(",");
-							} else {
-								sb.append(downloadLocation);
-							}
-						}
-					} else {
-						bean.setDownloadLocation(oa.getDownloadLocation());
-						String purl = ossService.getPurlByDownloadLocation(bean);
-						if (!isEmpty(purl)) {
-							sb.append(oa.getDownloadLocation() + "|" + purl);
-						} else {
-							sb.append(oa.getDownloadLocation());
-						}
-					}
-					
-					oa.setDownloadLocation(sb.toString());
-				}
-				
 				String key = (oa.getOssName() + "_" + avoidNull(oa.getOssVersion())).toUpperCase();
 				if (CoCodeManager.OSS_INFO_UPPER.containsKey(key)) {
-					OssMaster param = new OssMaster();
-					param.setOssId(CoCodeManager.OSS_INFO_UPPER.get(key).getOssId());
-					param.setOssCommonId(CoCodeManager.OSS_INFO_UPPER.get(key).getOssCommonId());
-					param.setOssName(oa.getOssName());
-					param.setOssVersion(oa.getOssVersion());
-					if (oa.getTitle().contains("최신 등록 정보")) {
-						param.setOssVersionAliases(CoCodeManager.OSS_INFO_UPPER.get(key).getOssVersionAliases());
+					OssMaster ossInfo = CoCodeManager.OSS_INFO_UPPER.get(key);
+					if (ossInfo != null && oa.getTitle().contains("최신 등록 정보")) {
+						oa.setOssCommonId(ossInfo.getOssCommonId());
+						oa.setOssId(ossInfo.getOssId());
+						oa.setOssVersionAliases(ossInfo.getOssVersionAliases());
 					}
 				}
+				
+				if (!isEmpty(oa.getDownloadLocation())) {
+					Set<String> uniqueLocations = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+					String cleanedLocation = Arrays.stream(oa.getDownloadLocation().split(","))
+										            .map(String::trim)
+										            .filter(s -> !isEmpty(s))
+										            .filter(url -> uniqueLocations.add(url.replaceFirst("^[^:]+://", "")))
+										            .collect(Collectors.joining(","));
+				    oa.setDownloadLocation(cleanedLocation);
+				}
+				
 				OssMaster ossBean = ossService.getOssInfo(null, oa.getOssName(), true);
 				if (ossBean != null && oa.getTitle().contains("최신 등록 정보")) {
 					oa.setIncludeCpes(ossBean.getIncludeCpe() != null ? ossBean.getIncludeCpe().split(",") : null);
 					oa.setExcludeCpes(ossBean.getExcludeCpe() != null ? ossBean.getExcludeCpe().split(",") : null);
+					if (!isEmpty(oa.getDownloadLocation())) {
+						List<String> downloadLocationList = Arrays.asList(oa.getDownloadLocation().split(","));
+						if (ossBean.getDownloadLocations() != null) {
+							Set<String> uniqueLocations = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+							List<String> downloadLocations = Arrays.asList(ossBean.getDownloadLocations());
+							String mergeDownloadLocation = Stream.concat(downloadLocationList.stream(), downloadLocations.stream())
+														            .map(String::trim)
+														            .filter(s -> !isEmpty(s))
+														            .filter(url -> uniqueLocations.add(url.replaceFirst("^[^:]+://", "")))
+														            .collect(Collectors.joining(","));
+							oa.setDownloadLocation(mergeDownloadLocation);
+						}
+					}
 				}
 			}
 			
@@ -1970,16 +1970,37 @@ public class OssController extends CoTopComponent{
 		return makeJsonResponseHeader(result);
 	}
 	
+	@SuppressWarnings("unchecked")
 	@PostMapping(value=OSS.UPDATE_ANALYSIS_COMPLETE)
-	public @ResponseBody ResponseEntity<Object> updateAnalysisComplete(
-			HttpServletRequest req, 
-			HttpServletResponse res, 
-			@RequestBody OssAnalysis analysisBean, 
-			Model model){
+	public @ResponseBody ResponseEntity<Object> updateAnalysisComplete(HttpServletRequest req, HttpServletResponse res, @RequestBody OssAnalysis analysisBean, Model model){
 		Map<String, Object> result = null;
-		
 		try {
 			result = ossService.updateAnalysisComplete(analysisBean);
+
+			String ossCommonId = analysisBean.getOssCommonId();
+			String ossId = analysisBean.getReferenceOssId();
+			if (isEmpty(ossCommonId)) {
+				ossCommonId = CoCodeManager.OSS_INFO_BY_ID.get(ossId).getOssCommonId();
+			}
+			String sessionKey = CommonFunction.makeSessionKey(loginUserName(), CoConstDef.SESSION_KEY_ANALYSIS_RESULT_DATA, analysisBean.getComponentId());
+			List<OssAnalysis> detailData = (List<OssAnalysis>) getSessionObject(sessionKey);
+			if (detailData != null) {
+				OssAnalysis saveBean = new OssAnalysis();
+				saveBean.setOssCommonId(ossCommonId);
+				saveBean.setReferenceOssId(ossId);
+				for (OssAnalysis oa : detailData) {
+					if (!isEmpty(oa.getAskalonoLicense())) {
+						saveBean.setAskalonoLicense(oa.getAskalonoLicense());
+					}
+					if (!isEmpty(oa.getScancodeLicense())) {
+						saveBean.setScancodeLicense(oa.getScancodeLicense());
+					}
+					if (!isEmpty(oa.getNeedReviewLicenseScanode())) {
+						saveBean.setNeedReviewLicenseAskalono(oa.getNeedReviewLicenseScanode());
+					}
+				}
+				ossService.saveLicenseScanResult(saveBean, loginUserName());
+			}
 		} catch (Exception e) {
 			log.error(e.getMessage(), e);
 			
@@ -1991,11 +2012,7 @@ public class OssController extends CoTopComponent{
 	}
 	
 	@PostMapping(value=OSS.SAVE_OSS_ANALYSIS_DATA)
-	public @ResponseBody ResponseEntity<Object> saveOssAnalysisData(
-			@RequestBody OssAnalysis analysisBean
-			, HttpServletRequest req
-			, HttpServletResponse res
-			, Model model){
+	public @ResponseBody ResponseEntity<Object> saveOssAnalysisData(@RequestBody OssAnalysis analysisBean, HttpServletRequest req, HttpServletResponse res, Model model){
 		// 이미등록되어 있는 OSS의 경우 Skip한다.
 		if (CoCodeManager.OSS_INFO_UPPER.containsKey( (analysisBean.getOssName() + "_" + avoidNull(analysisBean.getOssVersion())).toUpperCase() )) {
 			return makeJsonResponseHeader(false, "Skip");
@@ -2014,13 +2031,49 @@ public class OssController extends CoTopComponent{
 		
 		// 기존에 동일한 이름으로 등록되어 있는 OSS Name인 지 확인
 		boolean isNewVersion = CoCodeManager.OSS_INFO_UPPER_NAMES.containsKey(analysisBean.getOssName().toUpperCase());
+		Set<String> downloadLocationSet = new LinkedHashSet<>();
+		boolean isRefined = false;
+		
 		if (isNewVersion) {
 			resultData.setExistOssNickNames(ossService.getOssNickNameListByOssName(resultData.getOssName()));
 			OssMaster ossBean = ossService.getOssInfo(null, analysisBean.getOssName(), true);
 			if (ossBean != null) {
 				resultData.setIncludeCpes(ossBean.getIncludeCpe() != null ? ossBean.getIncludeCpe().split(",") : null);
 				resultData.setExcludeCpes(ossBean.getExcludeCpe() != null ? ossBean.getExcludeCpe().split(",") : null);
+				
+				if (ossBean.getDownloadLocations() != null && !isEmpty(analysisBean.getDownloadLocation())) {
+					isRefined = true;
+					for (String dl : ossBean.getDownloadLocations()) {
+						String trimmed = dl.trim();
+		                if (!isEmpty(trimmed)) {
+		                	downloadLocationSet.add(trimmed);
+		                }
+					}
+					String[] splitData = analysisBean.getDownloadLocation().split(",");
+		            for (String s : splitData) {
+		                String trimmed = s.trim();
+		                if (!isEmpty(trimmed)) {
+		                	downloadLocationSet.add(trimmed);
+		                }
+		            }
+		            if (!downloadLocationSet.isEmpty()) {
+		            	analysisBean.setDownloadLocation(String.join(",", downloadLocationSet));
+		            }
+				}
 			}
+		}
+		
+		if (!isRefined && !isEmpty(analysisBean.getDownloadLocation())) {
+			String[] splitData = analysisBean.getDownloadLocation().split(",");
+            for (String s : splitData) {
+                String trimmed = s.trim();
+                if (!isEmpty(trimmed)) {
+                	downloadLocationSet.add(trimmed);
+                }
+            }
+            if (!downloadLocationSet.isEmpty()) {
+            	analysisBean.setDownloadLocation(String.join(",", downloadLocationSet));
+            }
 		}
 		
 		resultData.setGridId(analysisBean.getGridId());
@@ -2087,17 +2140,9 @@ public class OssController extends CoTopComponent{
 		}
 		
 		if (!isEmpty(analysisBean.getDownloadLocation())){
-			String result = "";
-			
-			for (String url : analysisBean.getDownloadLocation().split(",")) {
-				if (!isEmpty(result)) {
-					result += ",";
-				}
-				result += url;
-			}
-			
-			resultData.setDownloadLocations(result.split(","));
-			resultData.setDownloadLocation(result);
+			String[] downloadLocations = analysisBean.getDownloadLocation().split(",");
+			resultData.setDownloadLocation(downloadLocations[0]);
+			resultData.setDownloadLocations(downloadLocations);
 		} else {
 			resultData.setDownloadLocation("");
 		}
@@ -2153,7 +2198,7 @@ public class OssController extends CoTopComponent{
 		}
 		
 		if (!isEmpty(resultOssId)) {
-			CoCodeManager.getInstance().refreshOssInfoByOssId(resultOssId); // 등록된 oss info 갱신
+			CoCodeManager.getInstance().refreshOssInfo(); // 등록된 oss info 갱신
 		}
 		
 		History h = ossService.work(resultData);
@@ -2480,5 +2525,62 @@ public class OssController extends CoTopComponent{
 		} else {
 			ResponseUtil.DefaultAlertAndGo(res, getMessage("msg.common.cannot.access.page"), req.getContextPath() + "/index");
 		}
+	}
+	
+	@GetMapping(value = OSS.FETCH_OSS_DETAIL)
+	public ResponseEntity<Object> fetchOssDetail(@ModelAttribute OssMaster ossMaster, HttpServletRequest req, HttpServletResponse res, Model model) {
+		Map<String, Object> resMap = new HashMap<>();
+		if (CoCodeManager.OSS_INFO_UPPER_NAMES.containsKey(ossMaster.getOssName().toUpperCase())) {
+			OssMaster ossInfo = ossService.getOssInfo(null, ossMaster.getOssName(), false);
+			if (ossInfo != null) {
+				resMap.put("fetchOssInfo", ossInfo);
+			}
+		}
+		return makeJsonResponseHeader(resMap);
+	}
+	
+	@PostMapping(value = OSS.CHECK_OSS_ANALYSIS_STATUS)
+	public @ResponseBody ResponseEntity<Object> checkOssAnalysisStatus(@RequestBody Map<String, Object> map, HttpServletResponse response) {
+		String prjId = String.valueOf(map.getOrDefault("prjId", ""));
+		if (isEmpty(prjId)) {
+			return makeJsonResponseHeader(true, null);
+		}
+		
+		String status = ossService.getOssAnalysisStatus(prjId);
+		if (!isEmpty(status) && status.equalsIgnoreCase("CONFIRM")) {
+			return makeJsonResponseHeader(true, null);
+		}
+		
+		return makeJsonResponseHeader(false, null);
+	}
+	
+	@PostMapping(value = OSS.OSS_VULNERABILITY_AJAX)
+	public @ResponseBody ResponseEntity<Object> ossVulnerabilityAjax(@RequestBody OssMaster ossMaster, HttpServletResponse response) {
+		Map<String, Object> resMap = new HashMap<>();
+		
+		OssMaster bean = null;
+		if (!isEmpty(ossMaster.getOssId())) {
+			bean = new OssMaster(ossMaster.getOssId());
+			bean = ossService.getOssMasterOne(bean);
+		} else if (!isEmpty(ossMaster.getOssName())) {
+			String ossName = ossMaster.getOssName();
+			String ossVersion = avoidNull(ossMaster.getOssVersion());
+			
+			bean = CoCodeManager.OSS_INFO_UPPER.get((ossName + "_" + ossVersion).toUpperCase());
+			if (bean == null) {
+				ossName  = ossName.replaceAll("_", " ");
+				bean = CoCodeManager.OSS_INFO_UPPER.get((ossName + "_" + ossVersion).toUpperCase());
+			}
+			if (bean == null) {
+				bean = new OssMaster();
+				bean.setOssName(ossMaster.getOssName());
+				bean.setOssVersion(ossMaster.getOssVersion());
+			}
+		}
+		
+		List<Vulnerability> vulnInfoList = ossService.getMergedVulnerabilityList(bean);
+		resMap.put("vulnList", CollectionUtils.isEmpty(vulnInfoList) ? Collections.EMPTY_LIST : vulnInfoList);
+		
+		return makeJsonResponseHeader(resMap);
 	}
 }

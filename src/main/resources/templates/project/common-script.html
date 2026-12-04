@@ -97,138 +97,6 @@ var com_evt = {
 			}
 		}
 		
-		// bomConfirm button
-		$('#bomConfirm').click(function(e){
-			if (com_fn.checkStatus()){
-				e.preventDefault();
-				
-				if (!isAndroidModel) {
-					// 머지 체크
-					if ("Y" != $("#mergeYn").val()) {
-						alertify.alert([[#{msg.project.required.bomSave}]], function(){});
-						$("#tabMenuBom").trigger("click");
-						return false;
-					}
-				}
-				
-				if (typeof alertify.bomConfirmDialog === 'undefined') {
-					commonAlertifyDialog('bomConfirmDialog');
-	        	}
-				
-				var innerHtml 	= [[${@CommonFunction.getCustomMessage('msg.common.enter.comment.save', 'msg.common.enter.comment.field.confirm', true)}]];
-	       		innerHtml 		+= '<br><textarea id="bomConfirmEditor"></textarea>';
-				
-	       		alertify.bomConfirmDialog()
-	       		.set('onok', function(e) {
-	       			var editorVal = $("#bomConfirmEditor").summernote('code');
-	       			if ("" != $(editorVal).text().trim() || $(editorVal).find('img').length > 0) {
-	   				} else {
-	   					editorVal = "";
-	   				}
-	       			
-	   				if (isAndroidModel) {
-						if ("undefined" !== typeof binAndroidValidMsgData.isValid && "false" == binAndroidValidMsgData.isValid) {
-							alertify.alert([[#{msg.project.validation.error}]]);
-							
-							return false;
-						}
-						
-						var data = {"prjId" : [[${project.prjId}]], "identificationStatus" : "CONF", "userComment" : editorVal};
-    					
-    					if ($("#ignoreBinaryDbFlag")) {
-    	 					data["ignoreBinaryDbFlag"] = $("#ignoreBinaryDbFlag").val();
-    					}
-                        loading.show();
-    	 				com_fn.checkSave(data, "CONF");
-					} else {
-						if ("undefined" !== typeof bomValidMsgData.isValid && "false" == bomValidMsgData.isValid) {
-							var customKeys = [];
-							var keys = Object.keys(bomValidMsgData);
-							var unconfirmedLicenseCnt = 0;
-							
-							keys.forEach(function(obj){
-								var warningMsg = bomValidMsgData[obj];
-								if ("New license" == warningMsg) {
-									unconfirmedLicenseCnt++;
-									return false;
-								}
-								
-								if (obj.indexOf(".") > -1) {
-									var key = obj.split(".")[1];
-									if (!customKeys.includes(key)) customKeys.push(key);
-								}
-							});
-							
-							if (unconfirmedLicenseCnt > 0) {
-								alertify.alert([[#{msg.project.validation.error}]]);
-								
-								return false;
-							}
-							
-							var adminCheckList = $("#bomList").jqGrid('getGridParam','data').filter(function(element, index) {
-								var adminCheckYn = element.adminCheckYn;
-								return "Y" == adminCheckYn;
-							});
-			
-							if (adminCheckList.length > 0) {
-								var includeIds = adminCheckList.filter(function(cur) {
-									return customKeys.includes(cur.componentId);
-								});
-				
-								if (includeIds.length != customKeys.length) {
-									alertify.alert([[#{msg.project.validation.error}]]);
-					
-									return false;
-								}
-							} else {
-								alertify.alert([[#{msg.project.validation.error}]]);
-				
-								return false;
-							}
-						}
-						
-						if (Bom_Save_Flg){
-							if($('#bomList').jqGrid('getDataIDs').length == 0 && "Y"!= $("#mergeYn").val()) {
-								alertify.alert([[#{msg.project.required.bomSave}]], function(){});
-
-								return false;
-							}
-
-							// no opensource license를 선택한 경우 bom merge 쿼리에 포함하지 않기 때문에, 3rd, src, bin, binandroid 에 error message가 있는지 확인해야함
-							if (!com_fn.validBomChangeStatus(false)) {
-								return false;
-							}
-
-							var data = {"prjId" : [[${project.prjId}]], "identificationStatus" : "CONF", "userComment" : editorVal};
-	                    	if ($("#ignoreBinaryDbFlag")) {
-	                    		data["ignoreBinaryDbFlag"] = $("#ignoreBinaryDbFlag").val();
-	                    	}
-	                    
-	                    	loading.show();
-	 						com_fn.checkSave(data, "CONF");
-						} else {
-							alertify.alert([[#{msg.project.check.save}]], function(){});
-						}
-					}
-	       		})
-	       		.set('onshow', function(e){
-	       			$("#bomConfirmEditor").summernote({height: 180, minHeight: null, maxHeight: null, lang: "ko-KR"});
-	       			const parameter = {
-	                  	"referenceDiv" : [[${@CommonFunction.getCoConstDefVal('CD_DTL_COMMENT_IDENTIFICATION_USER')}]],
-	                   	"referenceId" : [[${project.prjId}]]
-	                }
-	                var draftUserComment = draftUserComments(parameter);
-	                if (typeof draftUserComment !== "undefined" && "" != draftUserComment) {
-	                  	$("#bomConfirmEditor").summernote('code', "<p>" + draftUserComment + "</p>");
-	                }
-	       		})
-	       		.set('title', 'Confirm').setContent(innerHtml)
-				.show();
-			} else {
-				alertify.alert([[#{msg.project.warn.project.status}]], function(){});
-			}
-		});
-		
 		// bomReject 버튼 
 		$('#bomReject').click(function(e){
 			if (com_fn.checkStatus()){
@@ -246,7 +114,7 @@ var com_evt = {
            			if (e) {
 						var editorVal = $("#bomRejectEditor").summernote('code');
 
-						if ("" != $(editorVal).text().trim() || $(editorVal).find('img').length > 0) {
+						if (hasEditorContent(editorVal)) {
 							var data = {"prjId": [[${project.prjId}]], "identificationStatus": "PROG", "userComment": editorVal};
 							com_fn.checkSave(data, "PROG");
 						} else {
@@ -417,6 +285,8 @@ var com_evt = {
 			}
 		});
 
+		com_fn.initSearchEvents();
+		
 		com_fn.saveFlagObject["DEP"] = false;
 		com_fn.saveFlagObject["SRC"] = false;
 		com_fn.saveFlagObject["BIN"] = false;
@@ -434,6 +304,174 @@ function resizeUploadAreaJqGrid() {
 
 //공통 함수
 var com_fn = {
+	isSecurityOnly : function () {
+		return [[${project.distributionType}]] == [[${@CommonFunction.getCoConstDefVal('CD_DTL_NOTICE_TYPE_SECURITYONLY')}]];
+	},
+	confirm : function () {
+		if (com_fn.checkStatus()){
+			if (!isAndroidModel) {
+				// 머지 체크
+				if ("Y" != $("#mergeYn").val()) {
+					alertify.alert([[#{msg.project.required.bomSave}]], function(){});
+					$("#tabMenuBom").trigger("click");
+					return false;
+				}
+			}
+			
+			if (typeof alertify.bomConfirmDialog === 'undefined') {
+				commonAlertifyDialog('bomConfirmDialog');
+        	}
+			
+			var restrictionNames = [];
+			var bomList = $("#bomList").jqGrid('getGridParam','data');
+			var validNames = [];
+			bomList.forEach(function(row) {
+			    if (row.restriction && row.restriction.indexOf('|') !== -1) {
+			        var parts = row.restriction.split('|');
+			        var name = parts[0].trim();
+			        var level = parseInt(parts[1], 10);
+			        
+			        if (level >= 4 && level != 99) {
+			        	name.split(/\r?\n/).forEach(function(item) {
+			                item = item.trim();
+			                if (item) {
+			                    validNames.push(item);
+			                }
+			            });
+			        }
+			    }
+			});
+			
+			$.each(validNames, function(index, element) {
+			    if ($.inArray(element, restrictionNames) === -1) {
+			    	restrictionNames.push(element);
+			    }
+			});
+			
+			var innerHtml 	= [[${@CommonFunction.getCustomMessage('msg.common.enter.comment.save', 'msg.common.enter.comment.field.confirm', true)}]];
+       		innerHtml 		+= '<br><textarea id="bomConfirmEditor"></textarea>';
+			
+       		if (restrictionNames.length > 0) {
+       			innerHtml += "<b style=\"color: #dc3545;\">Restrictions with level 4 or higher :<br>";
+       			for (var i in restrictionNames) {
+       				innerHtml += "<span class=\"ml-3\">• " + restrictionNames[i] + "</span>";
+       				if (i < restrictionNames.length-1) {
+       					innerHtml += "<br>";
+       				}
+       			}
+       			innerHtml += "</b>";
+       		}
+       		
+       		alertify.bomConfirmDialog()
+       		.set('onok', function(e) {
+       			var editorVal = $("#bomConfirmEditor").summernote('code');
+       			if (hasEditorContent(editorVal)) {
+   				} else {
+   					editorVal = "";
+   				}
+       			
+   				if (isAndroidModel) {
+					if (!com_fn.isSecurityOnly() && "undefined" !== typeof binAndroidValidMsgData.isValid && "false" == binAndroidValidMsgData.isValid) {
+						alertify.alert([[#{msg.project.validation.error}]]);
+						
+						return false;
+					}
+					
+					var data = {"prjId" : [[${project.prjId}]], "identificationStatus" : "CONF", "userComment" : editorVal};
+					
+					if ($("#ignoreBinaryDbFlag")) {
+	 					data["ignoreBinaryDbFlag"] = $("#ignoreBinaryDbFlag").val();
+					}
+                    loading.show();
+	 				com_fn.checkSave(data, "CONF");
+				} else {
+					if (!com_fn.isSecurityOnly() && "undefined" !== typeof bomValidMsgData.isValid && "false" == bomValidMsgData.isValid) {
+						var customKeys = [];
+						var keys = Object.keys(bomValidMsgData);
+						var unconfirmedLicenseCnt = 0;
+						
+						keys.forEach(function(obj){
+							var warningMsg = bomValidMsgData[obj];
+							if ("New license" == warningMsg) {
+								unconfirmedLicenseCnt++;
+								return false;
+							}
+							
+							if (obj.indexOf(".") > -1) {
+								var key = obj.split(".")[1];
+								if (!customKeys.includes(key)) customKeys.push(key);
+							}
+						});
+						
+						if (unconfirmedLicenseCnt > 0) {
+							alertify.alert([[#{msg.project.validation.error}]]);
+							
+							return false;
+						}
+						
+						var adminCheckList = $("#bomList").jqGrid('getGridParam','data').filter(function(element, index) {
+							var adminCheckYn = element.adminCheckYn;
+							return "Y" == adminCheckYn;
+						});
+		
+						if (adminCheckList.length > 0) {
+							var includeIds = adminCheckList.filter(function(cur) {
+								return customKeys.includes(cur.componentId);
+							});
+			
+							if (includeIds.length != customKeys.length) {
+								alertify.alert([[#{msg.project.validation.error}]]);
+				
+								return false;
+							}
+						} else {
+							alertify.alert([[#{msg.project.validation.error}]]);
+			
+							return false;
+						}
+					}
+					
+					if (Bom_Save_Flg){
+						if($('#bomList').jqGrid('getDataIDs').length == 0 && "Y"!= $("#mergeYn").val()) {
+							alertify.alert([[#{msg.project.required.bomSave}]], function(){});
+
+							return false;
+						}
+
+						// no opensource license를 선택한 경우 bom merge 쿼리에 포함하지 않기 때문에, 3rd, src, bin, binandroid 에 error message가 있는지 확인해야함
+						if (!com_fn.validBomChangeStatus(false)) {
+							return false;
+						}
+
+						var data = {"prjId" : [[${project.prjId}]], "identificationStatus" : "CONF", "userComment" : editorVal};
+                    	if ($("#ignoreBinaryDbFlag")) {
+                    		data["ignoreBinaryDbFlag"] = $("#ignoreBinaryDbFlag").val();
+                    	}
+                    
+                    	loading.show();
+ 						com_fn.checkSave(data, "CONF");
+					} else {
+						alertify.alert([[#{msg.project.check.save}]], function(){});
+					}
+				}
+       		})
+       		.set('onshow', function(e){
+       			$("#bomConfirmEditor").summernote({height: 180, minHeight: null, maxHeight: null, lang: "ko-KR"});
+       			const parameter = {
+                  	"referenceDiv" : [[${@CommonFunction.getCoConstDefVal('CD_DTL_COMMENT_IDENTIFICATION_USER')}]],
+                   	"referenceId" : [[${project.prjId}]]
+                }
+                var draftUserComment = draftUserComments(parameter);
+                if (typeof draftUserComment !== "undefined" && "" != draftUserComment) {
+                  	$("#bomConfirmEditor").summernote('code', "<p>" + draftUserComment + "</p>");
+                }
+       		})
+       		.set('title', 'Confirm').setContent(innerHtml)
+			.show();
+		} else {
+			alertify.alert([[#{msg.project.warn.project.status}]], function(){});
+		}
+	},
 	checkGridComplete : function (isAndroid) {
 		if (isAndroid) {
 			if (androidGridCompleteFlag) {
@@ -463,7 +501,6 @@ var com_fn = {
             $("#tabMenuBom").addClass("active");
             $("#menu-bom").addClass("active show");
 			$("#gridAreaBom").show();
-			$("#save").attr("title", "merge and save");
 			$("#reset").hide();
 		} else {
             $("#tabMenuBinAndroid").addClass("active");
@@ -1109,7 +1146,7 @@ var com_fn = {
 		 		}
 			}
 			
-			if (checkObligationFlag) {
+			if (checkObligationFlag && !com_fn.isSecurityOnly()) {
 				loading.hide();
 				alertify.alert([[#{msg.warn.include.needcheck.license}]]);
 				
@@ -1178,13 +1215,10 @@ var com_fn = {
     				finalData["binMainGrid"] = JSON.stringify(binMainGrid);
     				finalData["binSubGrid"] = "";
         		}
-        		
-        		checkFlag = com_fn.getCheckChangeData(finalData);
-        		if (checkFlag) {
-        			break;
-        		}
         	}
 			
+        	checkFlag = com_fn.getCheckChangeData(finalData);
+        	
         	if (!checkFlag) {
         		com_fn.exeProjectStatus(data, status);
         	}
@@ -1233,6 +1267,9 @@ var com_fn = {
 	// no opensource license를 선택한 경우 bom merge 쿼리에 포함하지 않기 때문에, 3rd, src, bin, binandroid 에 error message가 있는지 확인해야함
 	validBomChangeStatus : function(_androidBinFlag) {
 		var rtnFlag = true;
+		if (com_fn.isSecurityOnly()) {
+			return true;
+		}
 		
 		// android model인 경우
 		if(_androidBinFlag) {
@@ -1744,27 +1781,27 @@ var com_fn = {
 		}
     	
         var gridList;
-        var targetGird = "";
+        var targetGrid = "";
         
         switch(tab){
             case 'SRC' : 
-                gridList = $("#srcList"); targetGird = "srcList";
+                gridList = $("#srcList"); targetGrid = "srcList";
                 break;
             case 'DEP' : 
-                gridList = $("#depList"); targetGird = "depList";
+                gridList = $("#depList"); targetGrid = "depList";
                 break;
             case 'BIN' : 
-                gridList = $("#binList"); targetGird = "binList";
+                gridList = $("#binList"); targetGrid = "binList";
                 break;
             case 'BINANDROID' : 
-                gridList = $("#binAndroidList"); targetGird = "binAndroidList";
+                gridList = $("#binAndroidList"); targetGrid = "binAndroidList";
                 break;
         }
 
         var selarrrow = gridList.jqGrid("getGridParam", "selarrrow");
         var rowCheckedArr = [];
         for(var i=0; i<selarrrow.length; i++){
-			if($("input:checkbox[id='jqg_" + targetGird + "_" + selarrrow[i] + "']").is(":checked")){
+			if($("input:checkbox[id='jqg_" + targetGrid + "_" + selarrrow[i] + "']").is(":checked")){
 				rowCheckedArr.push(selarrrow[i]);
 			}
         }
@@ -1777,7 +1814,7 @@ var com_fn = {
             	_popup = window.open("", "bulkEditViewProjectPopup", "width=850, height=600, toolbar=no, location=no, left=100, top=100, resizable=yes");
 
             	$("#bulkEditForm > input[name=rowId]").val(rowCheckedArr);
-				$("#bulkEditForm > input[name=target]").val(targetGird);
+				$("#bulkEditForm > input[name=target]").val(targetGrid);
 				$("#bulkEditForm").submit();
 
                 if(!_popup || _popup.closed || typeof _popup.closed=='undefined') {
@@ -1788,7 +1825,7 @@ var com_fn = {
                 _popup = window.open("", "bulkEditViewProjectPopup", "width=850, height=600, toolbar=no, location=no, left=100, top=100, resizable=yes");
 
                 $("#bulkEditForm > input[name=rowId]").val(rowCheckedArr);
-				$("#bulkEditForm > input[name=target]").val(targetGird);
+				$("#bulkEditForm > input[name=target]").val(targetGrid);
 				$("#bulkEditForm").submit();
             }
         } else {
@@ -2153,7 +2190,7 @@ var com_fn = {
 					}
 					
 					var editorVal = $("#bomRequestEditor").summernote('code');
-       				if ("" != $(editorVal).text().trim() || $(editorVal).find('img').length > 0) {
+       				if (hasEditorContent(editorVal)) {
        				} else {
        					editorVal = "";
        				}
@@ -2263,10 +2300,10 @@ var com_fn = {
 					
 					switch (tabDiv) {
 						case "third" :
-							if (!resetFlag) {
-								$('#_list').jqGrid(party_evt.setParamParty1());
-								$('#_list2').jqGrid(party_evt.setParamParty2());
-							}
+// 							if (!resetFlag) {
+// 								$('#_list').jqGrid(party_evt.setParamParty1());
+// 								$('#_list2').jqGrid(party_evt.setParamParty2());
+// 							}
 							
 							if ("edit" == mode) {
 								$(".partyBtn").show();
@@ -2279,13 +2316,13 @@ var com_fn = {
 								if ("N" == $("input[name='identificationSubStatusPartner']").val()) {
 									com_fn.customCheckApplicable("partyBtn", "edit");
 								} else {
-									$('#_3rdAddList').jqGrid(party_evt.setParamParty3());
+//									$('#_3rdAddList').jqGrid(party_evt.setParamParty3());
 								}
 							} else {
 								if ("N" == $("input[name='identificationSubStatusPartner']").val()) {
 									com_fn.customCheckApplicable("partyBtn", "view");
 								} else {
-									$('#_3rdAddList').jqGrid(party_evt.setParamParty3());
+//									$('#_3rdAddList').jqGrid(party_evt.setParamParty3());
 								}
 							}
 							
@@ -2295,10 +2332,10 @@ var com_fn = {
 							
 							break;
 						case "dep" : 
-							if (!resetFlag) {
-								dep_fn.csvUploadFile();
-								$('#_depAddList').jqGrid(dep_fn.setParamProject3());
-							}
+// 							if (!resetFlag) {
+// 								dep_fn.csvUploadFile();
+// 								$('#_depAddList').jqGrid(dep_fn.setParamProject3());
+// 							}
 							
 							if ("edit" == mode) {
 								$(".depBtn").show();
@@ -2320,10 +2357,10 @@ var com_fn = {
 							
 							break;
 						case "src" : 
-							if (!resetFlag) {
-								src_fn.csvUploadFile();
-								$('#_srcAddList').jqGrid(src_fn.setParamProject3());
-							}
+// 							if (!resetFlag) {
+// 								src_fn.csvUploadFile();
+// 								$('#_srcAddList').jqGrid(src_fn.setParamProject3());
+// 							}
 							
 							if ("edit" == mode) {
 								$(".srcBtn").show();
@@ -2341,11 +2378,11 @@ var com_fn = {
 							
 							break;
 						case "bin" : 
-							if (!resetFlag) {
-								bin_fn.csvUploadFile();
+//							if (!resetFlag) {
+//								bin_fn.csvUploadFile();
 //								bin_fn.binaryUploadFile();
-								$('#_binAddList').jqGrid(bin_fn.setParamProject3());
-							}
+//								$('#_binAddList').jqGrid(bin_fn.setParamProject3());
+//							}
 							
 							if ("edit" == mode) {
 								$(".binBtn").show();
@@ -2526,7 +2563,7 @@ var com_fn = {
 		}
 	},
 	projectSearch : function () {
-		var postData = $('#commonSearchForm').serializeObject();
+		var postData = $('#projectSearchArea').serializeObject();
 		
 		$('#_searchProjectList1').jqGrid('setGridParam', {postData:postData}).trigger("reloadGrid");
 		$('.searchProject1').show();
@@ -2753,23 +2790,15 @@ var com_fn = {
 	    			
 	    			if (thirdCheck) {
         				$("#3rdCheck").prop('checked', true);
-        			} else {
-        				$("#3rdCheck").prop('disabled', true);
         			}
 					if (depCheck) {
 						$("#depCheck").prop('checked', true);
-        			} else {
-        				$("#depCheck").prop('disabled', true);
         			}
 					if (srcCheck) {
 						$("#srcCheck").prop('checked', true);
-					} else {
-						$("#srcCheck").prop('disabled', true);
 					}
 					if (binCheck) {
 						$("#binCheck").prop('checked', true);
-					} else {
-						$("#binCheck").prop('disabled', true);
 					}
 	            },
 	            error : function(xhr, ajaxOptions, thrownError){
@@ -2883,49 +2912,55 @@ var com_fn = {
 				
 				alertify.alert([[#{msg.common.exists.excludeYn}]], function() {
 					loadingIden.show();
-					com_fn.saveDataAfterSearch(selectTabs, searchedData);
+					com_fn.saveDataAfterSearch(referenceId, selectTabs, searchedData);
 				});
 			} else {
-				com_fn.saveDataAfterSearch(selectTabs, searchedData);
+				com_fn.saveDataAfterSearch(referenceId, selectTabs, searchedData);
 			}
 		}
 	},
-	saveDataAfterSearch : function (tabs, data) {
+	saveDataAfterSearch : function (targetPrjId, tabs, data) {
 		for (var i in tabs) {
 			if ([[${@CommonFunction.getCoConstDefVal('CD_DTL_COMPONENT_ID_PARTNER')}]] == tabs[i]) {
 	 			if (typeof data.thirdData !== "undefined") {
 	 				partyLoadSuccess = false;
-	 				party_evt.saveMakeData(data.thirdData);
+	 				party_evt.saveMakeData(data);
 	 			}
 	 		} else if ([[${@CommonFunction.getCoConstDefVal('CD_DTL_COMPONENT_ID_DEP')}]] == tabs[i]) {
+	 			depLoadSuccess = false;
+ 				com_fn.exitRow("depList");
+ 				fn_grid_com.totalGridSaveMode('depList');
 	 			if (typeof data.dep !== "undefined") {
-	 				depLoadSuccess = false;
-	 				com_fn.exitRow("depList");
-	 				fn_grid_com.totalGridSaveMode('depList');
 	 				dep_fn.saveMakeData(false, data.dep);
+	 			} else {
+	 				dep_fn.saveMakeData(false, null, targetPrjId);
 	 			}
 	 		} else if ([[${@CommonFunction.getCoConstDefVal('CD_DTL_COMPONENT_ID_SRC')}]] == tabs[i]) {
+	 			srcLoadSuccess = false;
+ 				com_fn.exitRow("srcList");
+ 				fn_grid_com.totalGridSaveMode('srcList');
 	 			if (typeof data.src !== "undefined") {
-	 				srcLoadSuccess = false;
-	 				com_fn.exitRow("srcList");
-	 				fn_grid_com.totalGridSaveMode('srcList');
 	 				src_fn.saveMakeData(false, data.src);
+	 			} else {
+	 				src_fn.saveMakeData(false, null, targetPrjId);
 	 			}
 	 		} else if ([[${@CommonFunction.getCoConstDefVal('CD_DTL_COMPONENT_ID_BIN')}]] == tabs[i]) {
+	 			binLoadSuccess = false;
+ 				com_fn.exitRow("binList");
+ 				fn_grid_com.totalGridSaveMode('binList');
 	 			if (typeof data.bin !== "undefined") {
-	 				binLoadSuccess = false;
-	 				com_fn.exitRow("binList");
-	 				fn_grid_com.totalGridSaveMode('binList');
 	 				bin_fn.saveMakeData(false, data.bin);
+	 			} else {
+	 				bin_fn.saveMakeData(false, null, targetPrjId);
 	 			}
 	 		}
 		}
 	},
 	partnerSearch : function () {
 		var searchText = $("#uploadSearchText").val();
-		$("#commonSearchForm input[name='partnerName']").val(searchText);
+		$("#partnerSearchForm input[name='partnerName']").val(searchText);
 		
-		var postData = $('#commonSearchForm').serializeObject();
+		var postData = $('#partnerSearchForm').serializeObject();
 		$('#_threeSearch1list').jqGrid('setGridParam', {postData:postData}).trigger('reloadGrid');
 		$('.threeSearch1Area').show();
 		$('.threeSearch2Area').hide();
@@ -3065,6 +3100,8 @@ var com_fn = {
 		});
 	},
 	partnerLoadToList : function () {
+		loadingIden.show();
+		
 		var data = $("#_threeSearch2list").jqGrid("getRowData");
 		var selrow = $('#_threeSearch1list').jqGrid('getGridParam', "selrow");
 		var listData = $('#_threeSearch1list').jqGrid('getRowData',selrow);
@@ -3111,10 +3148,12 @@ var com_fn = {
 				if (data) {
 					bom_fn.beforeSave(true);
 				} else {
+					loadingIden.hide();
 					alertify.error([[#{msg.common.valid2}]], 0);
 				}
 			},
 			error : function(){
+				loadingIden.hide();
 				alertify.error([[#{msg.common.valid2}]], 0);
 			}
 		});
@@ -3329,6 +3368,11 @@ var com_fn = {
 	    $('#' + pagerId).children().last().find('#' + pagerId+ '_right').html(message);
 	},
 	addUploadFunc : function (target, permission, referenceDiv) {
+		if ("CONF" == [[${project.identificationStatus}]]) {
+			alertify.alert([[${@CommonFunction.getCustomMessage('msg.common.not.edit.status', 'CONFIRM')}]], function(){});
+			return false
+		}
+		
 		const data = {
         	category: "project/fragments",
            	templateName: "edit",
@@ -3345,13 +3389,21 @@ var com_fn = {
 			
 			com_fn.identificationUploadFile(referenceDiv);
 			callAutoCompleteFnc("autoComProjectNmConf");
+			callAutoCompleteFnc("autoComConfParty");
 			
 			$('#_threeSearch1list').jqGrid(com_fn.setParamParty1());
 			$('#_searchProjectList1').jqGrid(com_fn.setParamProject1(referenceDiv));
 			$('#_searchProjectList2').jqGrid(com_fn.setParamProject2());
+			
+			com_fn.initSearchEvents();
        	});
 	},
 	delUploadFunc : function (target, permission, permission, referenceDiv) {
+		if ("CONF" == [[${project.identificationStatus}]]) {
+			alertify.alert([[${@CommonFunction.getCustomMessage('msg.common.not.edit.status', 'CONFIRM')}]], function(){});
+			return false
+		}
+		
 		var chk = $("#" + target).jqGrid("getGridParam", "selarrrow").length;
 		if (chk == 1) {
 			var selData = $("#" + target).jqGrid("getGridParam", "selarrrow");
@@ -3431,6 +3483,11 @@ var com_fn = {
 		}
 	},
 	resetUploadFunc : function (target, permission, permission, referenceDiv) {
+		if ("CONF" == [[${project.identificationStatus}]]) {
+			alertify.alert([[${@CommonFunction.getCustomMessage('msg.common.not.edit.status', 'CONFIRM')}]], function(){});
+			return false
+		}
+		
 		var rowIds = $("#" + target).jqGrid('getDataIDs');
 		var selectedRowIds = $("#" + target).jqGrid("getGridParam", "selarrrow");
 		var items = [];
@@ -3459,11 +3516,10 @@ var com_fn = {
 					async : false,
 					contentType : 'application/json',
 					success: function(data) {
-						loadingIden.hide();
-						
 						if (data.isValid) {
 							bom_fn.beforeSave(true);
 						} else {
+							loadingIden.hide();
 							alertify.error([[#{msg.common.valid}]], 0);
 						}
 					},
@@ -3516,11 +3572,10 @@ var com_fn = {
 			async : false,
 			contentType : 'application/json',
 			success: function(data) {
-				loadingIden.hide();
-				
 				if (data.isValid) {
 					bom_fn.beforeSave(true);
 				} else {
+					loadingIden.hide();
 					alertify.error([[#{msg.common.valid}]], 0);
 				}
 			},
@@ -3546,8 +3601,11 @@ var com_fn = {
 			var accept1 = '';
 			var fileAccept = [[${@CoCodeManager.getCodeDtls(@CommonFunction.getCoConstDefVal("CD_FILE_ACCEPT"))}]];
 			for (var i in fileAccept) {
-				if ('12' == fileAccept[i].cdDtlNo) {
-					accept1 = fileAccept[i].cdDtlExp;
+				if ('12' == fileAccept[i].cdDtlNo || "42" == fileAccept[i].cdDtlNo || "43" == fileAccept[i].cdDtlNo) {
+					if ("" != accept1) {
+						accept1 += ",";
+					}
+					accept1 += fileAccept[i].cdDtlExp;
 				}
 			}
 			
@@ -3557,6 +3615,15 @@ var com_fn = {
 				multiple:false,
 				dragDrop:true,
 				fileName:'myfile',
+				onSelect: function(files) {
+					for (var i = 0; i < files.length; i++) {
+						if (Number(files[i].size) === 0) {
+							alertify.alert([[#{msg.file.upload.size.zero}]], function(){});
+							return false;
+						}
+					}
+					return true;
+				},
 				allowedTypes:accept1,
 				sequential:true,
 				sequentialCount:1,
@@ -3577,7 +3644,7 @@ var com_fn = {
 						$('.ajax-file-upload-statusbar').fadeOut('slow');
 						$('.ajax-file-upload-statusbar').remove();
 					} else {
-						if (result[0] == "FILE_SIZE_LIMIT_OVER") {
+						if (typeof result[0] === "string" && typeof result[1] === "string" && typeof result[2] === "undefined") {
 							alertify.alert(result[1], function(){
 								$('.ajax-file-upload-statusbar').fadeOut('slow');
 								$('.ajax-file-upload-statusbar').remove();
@@ -3589,14 +3656,21 @@ var com_fn = {
 							$('#identificationCsvFileId').val(result[0][0].registFileId);
 							$('.ajax-file-upload-statusbar').fadeOut('slow');
 							$('.ajax-file-upload-statusbar').remove();
-						} else if (result[2] == "EXCEL_FILE") {
+						} else if (result[2] == "EXCEL_FILE" || result[2] == "SPDX_SPREADSHEET_FILE") {
+							var isExcel = (result[2] == "EXCEL_FILE") ? true : false;
+							var defaultTabNm = isExcel ? "SRC" : "DEP";
+							
 							var checkSheetNms = [];
 							var checkTabNms = [];
 							// bom 또는 android 일 경우
 							if ([[${@CommonFunction.getCoConstDefVal('CD_DTL_COMPONENT_ID_BOM')}]] == referenceDiv) {
 								$("#identification_android").hide();
 								$("#identification_bom").show();
-								checkSheetNms = ["3RD PARTY", "DEP", "SRC", "BIN", "SBOM"];
+								if (isExcel) {
+									checkSheetNms = ["3RD PARTY", "DEP", "SRC", "BIN", "SBOM"];
+								} else {
+									checkSheetNms = ["PACKAGE", "PER FILE"];
+								}
 								checkTabNms = ["DEP", "SRC", "BIN"];
 							} else {
 								$("#identification_bom").hide();
@@ -3611,6 +3685,7 @@ var com_fn = {
 									var sheetTr = "<tr>";
 									var checkFlag = false;
  									var sheetName = result[1][i].name.toUpperCase().trim();
+									var sheetDefaultTabNm = (!isExcel && sheetName.indexOf("PER FILE") > -1) ? "SRC" : defaultTabNm;
 									
  									for (var j = 0; j < checkSheetNms.length; j++) {
  										if (sheetName.toUpperCase().indexOf(checkSheetNms[j]) > -1) {
@@ -3622,20 +3697,33 @@ var com_fn = {
   									if (checkFlag) {
   										checkFlag = false;
  										sheetTr += '<td><input type="checkbox" class="sheetRowCheckBox mr-2" name="sheetCheck">' + sheetName + '</td>';
+
  										for (var j = 0; j < checkTabNms.length; j++) {
- 											if (sheetName.indexOf(checkTabNms[j]) > -1) {
- 												checkFlag = true;
-												sheetTr += '<td class="text-center"><input type="radio" name="sheetNameSelect' + result[1][i].no + '" value="' + result[1][i].no + '_' + checkTabNms[j] + '" id="sheet' + result[1][i].no + '" style="margin-left: -0.5rem !important;" class="form-check-input" checked></td>';
+ 											if (isExcel) {
+ 												if (sheetName.indexOf(checkTabNms[j]) > -1) {
+ 	 												checkFlag = true;
+ 	 												sheetTr += '<td class="text-center"><input type="radio" name="sheetNameSelect' + result[1][i].no + '" value="' + result[1][i].no + '_' + checkTabNms[j] + '" id="sheet' + result[1][i].no + '" style="margin-left: -0.5rem !important;" class="form-check-input" checked></td>';
+ 												} else {
+ 	 												sheetTr += '<td class="text-center"><input type="radio" name="sheetNameSelect' + result[1][i].no + '" value="' + result[1][i].no + '_' + checkTabNms[j] + '" id="sheet' + result[1][i].no + '" style="margin-left: -0.5rem !important;" class="form-check-input"></td>';
+ 												}
  											} else {
- 												sheetTr += '<td class="text-center"><input type="radio" name="sheetNameSelect' + result[1][i].no + '" value="' + result[1][i].no + '_' + checkTabNms[j] + '" id="sheet' + result[1][i].no + '" style="margin-left: -0.5rem !important;" class="form-check-input"></td>';
+												if (sheetDefaultTabNm == checkTabNms[j]) {
+ 	 												sheetTr += '<td class="text-center"><input type="radio" name="sheetNameSelect' + result[1][i].no + '" value="' + result[1][i].no + '_' + checkTabNms[j] + '" id="sheet' + result[1][i].no + '" style="margin-left: -0.5rem !important;" class="form-check-input" checked></td>';
+ 												} else {
+ 	 												sheetTr += '<td class="text-center"><input type="radio" name="sheetNameSelect' + result[1][i].no + '" value="' + result[1][i].no + '_' + checkTabNms[j] + '" id="sheet' + result[1][i].no + '" style="margin-left: -0.5rem !important;" class="form-check-input"></td>';
+ 												}
  											}
 										}
  										sheetTr += '</tr>';
- 										if (checkFlag) {
+ 										if (isExcel) {
+ 											if (checkFlag) {
+ 	 											sheetTr = sheetTr.replace('name="sheetCheck"', 'name="sheetCheck" checked');
+ 	 	 									} else {
+ 	 	 										sheetTr = sheetTr.replaceAll('class="form-check-input"', 'class="form-check-input" disabled');
+ 	 	 									}
+ 										} else {
  											sheetTr = sheetTr.replace('name="sheetCheck"', 'name="sheetCheck" checked');
- 	 									} else {
- 	 										sheetTr = sheetTr.replaceAll('class="form-check-input"', 'class="form-check-input" disabled');
- 	 									}
+ 										}
  										appendHtml += sheetTr;
 									}
 								}
@@ -3658,19 +3746,18 @@ var com_fn = {
 							
 	 						$('.ajax-file-upload-statusbar').fadeOut('slow');
 	 						$('.ajax-file-upload-statusbar').remove();
-						} else if (result[2] == "SPDX_SPREADSHEET_FILE") {
-							var sheetNums = ["1", "4"];
-							com_fn.getOtherSheetData(referenceDiv, result[0][0].registSeq, sheetNums);
-
-							$('#identificationCsvFileId').val(result[0][0].registFileId);
-							$('.ajax-file-upload-statusbar').fadeOut('slow');
-							$('.ajax-file-upload-statusbar').remove();
 						} else {
 							alertify.error([[#{msg.common.valid}]], 0);
 							$('.ajax-file-upload-statusbar').fadeOut('slow');
 							$('.ajax-file-upload-statusbar').remove();
 						}
 					}
+				},
+				onError: function(files, status, errMsg, pd) {
+					loadingIden.hide();
+					$('.ajax-file-upload-statusbar').fadeOut('slow');
+					$('.ajax-file-upload-statusbar').remove();
+					alertify.alert("An error occurred while uploading the file", function(){});
 				}
 			});
 		});
@@ -3829,12 +3916,24 @@ var com_fn = {
 							}, false, 'confirm');
 						}
 						alertify.hasExcludeYnAlert([[#{msg.common.exists.excludeYn}]], function(){
-							bom_fn.beforeSave(true);
 							com_fn.closeSelectSheet();
+							if (typeof alertify.uploadIdentification !== "undefined") {
+								var dlg = alertify.dialog('uploadIdentification');
+							    if (dlg) {
+							        dlg.close();
+							    }
+							}
+							bom_fn.beforeSave(true);
 						});
 					} else {
-						bom_fn.beforeSave(true);
 						com_fn.closeSelectSheet();
+						if (typeof alertify.uploadIdentification !== "undefined") {
+							var dlg = alertify.dialog('uploadIdentification');
+						    if (dlg) {
+						        dlg.close();
+						    }
+						}
+						bom_fn.beforeSave(true);
 					}
 				}
 			},
@@ -3854,6 +3953,27 @@ var com_fn = {
     },
     closeDeleteUpload : function () {
     	$("#dialog_deleteUpload_" + [[${project.prjId}]]).find(".ajs-close").trigger("click");
+    },
+    initSearchEvents : function () {
+    	$('#prjIdName').on('keydown', function(e) {
+    		var isActive = $(this).is(':visible') && !$(this).prop('disabled');
+	        if (isActive && e.keyCode === 13) {
+	            e.preventDefault();
+	            if ("" !== $(this).val().trim()) {
+	            	com_fn.projectSearch();
+	            }
+	        }
+	    });
+		
+		$('#uploadSearchText').on('keydown', function(e) {
+			var isActive = $(this).is(':visible') && !$(this).prop('disabled');
+	        if (isActive && e.keyCode === 13) {
+	            e.preventDefault();
+	            if ("" !== $(this).val().trim()) {
+	            	com_fn.partnerSearch();
+	            }
+	        }
+	    });
     }
 }
 

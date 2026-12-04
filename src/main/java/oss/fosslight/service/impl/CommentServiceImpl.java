@@ -5,10 +5,16 @@
 
 package oss.fosslight.service.impl;
 
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 
+import org.apache.commons.collections.CollectionUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -32,13 +38,62 @@ public class CommentServiceImpl implements CommentService {
 	
 	@Override
 	public List<CommentsHistory> getCommentListHis(CommentsHistory bean) {
-		List<CommentsHistory> commentsHistoryList = commentMapper.getCommentListHis(bean);
-		
-		for (CommentsHistory commentsHistory : commentsHistoryList) {
-			if (!StringUtils.isEmpty(bean.getRecentFlag())) {
-				commentsHistory.setRecentFlag(bean.getRecentFlag());
+		List<CommentsHistory> commentsHistoryList = new ArrayList<>();
+		if (bean.getReferenceIds() != null) {
+			for (String referenceId : bean.getReferenceIds()) {
+				String id = referenceId.split("-")[1];
+				String referenceDiv = "";
+				if (referenceId.startsWith("P")) {
+					referenceDiv = "prj";
+				} else {
+					referenceDiv = "3rd";
+				}
+				
+				bean.setReferenceId(id);
+				bean.setReferenceDiv(referenceDiv);
+				
+				List<CommentsHistory> list = commentMapper.getCommentListHis(bean);
+				if (CollectionUtils.isNotEmpty(list)) {
+					for (CommentsHistory commentsHistory : list) {
+						commentsHistory.setDashboardYn(CoConstDef.FLAG_YES);
+						String contents = commentsHistory.getContents();
+						if (!StringUtils.isEmpty(contents)) {
+						    contents = contents.replaceAll("<a(?![^>]*target=)", "<a target=\"_blank\"");
+						    commentsHistory.setContents(contents);
+						}
+					}
+					commentsHistoryList.addAll(list);
+				}
 			}
-			commentMapper.updateHistoryReadYn(commentsHistory);
+			
+			if (CollectionUtils.isNotEmpty(commentsHistoryList)) {
+				DateTimeFormatter formatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+				List<CommentsHistory> sortedList = commentsHistoryList.stream()
+													    .sorted(Comparator.comparing(
+													        ch -> {
+													            String dateStr = !StringUtils.isEmpty(ch.getModifiedDate()) ? ch.getModifiedDate() : ch.getCreatedDate();
+													            return (dateStr == null || dateStr.isEmpty()) ? null : LocalDateTime.parse(dateStr, formatter);
+													        },
+													        Comparator.nullsLast(Comparator.reverseOrder())
+													    ))
+													    .limit(20)
+													    .collect(Collectors.toList());
+				commentsHistoryList = sortedList;
+			}
+		} else {
+			commentsHistoryList = commentMapper.getCommentListHis(bean);
+		
+			for (CommentsHistory commentsHistory : commentsHistoryList) {
+				if (!StringUtils.isEmpty(bean.getRecentFlag())) {
+					commentsHistory.setRecentFlag(bean.getRecentFlag());
+				}
+				String contents = commentsHistory.getContents();
+				if (!StringUtils.isEmpty(contents)) {
+				    contents = contents.replaceAll("<a(?![^>]*target=)", "<a target=\"_blank\"");
+				    commentsHistory.setContents(contents);
+				}
+				commentMapper.updateHistoryReadYn(commentsHistory);
+			}
 		}
 		
 		return commentsHistoryList;
@@ -75,7 +130,8 @@ public class CommentServiceImpl implements CommentService {
 				|| CoConstDef.CD_DTL_COMMENT_PROJECT_HIS.equals(bean.getReferenceDiv())
 				|| CoConstDef.CD_DTL_COMMENT_SECURITY_HIS.equals(bean.getReferenceDiv())
 				|| CoConstDef.CD_DTL_COMMENT_LICENSE.equals(bean.getReferenceDiv())
-				|| CoConstDef.CD_DTL_COMMENT_OSS.equals(bean.getReferenceDiv()))) {
+				|| CoConstDef.CD_DTL_COMMENT_OSS.equals(bean.getReferenceDiv())
+				|| CoConstDef.CD_DTL_COMMENT_PARTNER_IDENTIFICATION_HIS.equals(bean.getReferenceDiv()))) {
 			boolean isDel = true;
 			switch (bean.getReferenceDiv()) {
 				case CoConstDef.CD_DTL_COMMENT_IDENTIFICAITON_HIS:
@@ -110,6 +166,10 @@ public class CommentServiceImpl implements CommentService {
 					bean.setReferenceDiv(CoConstDef.CD_DTL_COMMENT_OSS_USER);
 					
 					break;
+				case CoConstDef.CD_DTL_COMMENT_PARTNER_IDENTIFICATION_HIS:
+					bean.setReferenceDiv(CoConstDef.CD_DTL_COMMENT_PARTNER_IDENTIFICATION_USER);
+					
+					break;
 				default: isDel = false;
 					break;
 			}
@@ -120,6 +180,7 @@ public class CommentServiceImpl implements CommentService {
 		}
 		
 		if (CoConstDef.CD_MAIL_TYPE_PROJECT_IDENTIFICATION_ADDED_COMMENT.equals(bean.getMailType()) 
+			|| CoConstDef.CD_MAIL_TYPE_PROJECT_SECURITY_ADDED_COMMENT.equals(bean.getMailType())
 			|| CoConstDef.CD_MAIL_TYPE_PROJECT_PACKAGING_ADDED_COMMENT.equals(bean.getMailType())
 			|| CoConstDef.CD_MAIL_TYPE_PROJECT_DISTRIBUTE_ADDED_COMMENT.equals(bean.getMailType())
 			|| CoConstDef.CD_MAIL_TYPE_PARTER_ADDED_COMMENT.equals(bean.getMailType())
@@ -154,6 +215,8 @@ public class CommentServiceImpl implements CommentService {
 				mailBean.setStage("Packaging");
 			} else if (CoConstDef.CD_DTL_COMMENT_DISTRIBUTION_HIS.equals(bean.getReferenceDiv())) {
 				mailBean.setStage("Distribution");
+			} else if (CoConstDef.CD_DTL_COMMENT_SECURITY_HIS.equals(bean.getReferenceDiv())) {
+				mailBean.setStage("Security");
 			}
 			
 			mailBean.setReceiveFlag(bean.getMailSendType());
@@ -362,6 +425,11 @@ public class CommentServiceImpl implements CommentService {
 		map.put("info", commentsHistory);
 		
 		return map; 
+	}
+
+	@Override
+	public int checkStatusCommentsHistory(String referenceId, String referenceDiv, String status) {
+		return commentMapper.checkStatusCommentsHistory(referenceId, referenceDiv, status);
 	}
 
 }

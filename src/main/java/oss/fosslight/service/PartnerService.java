@@ -34,7 +34,7 @@ public interface PartnerService extends HistoryConfig{
 
 	public List<T2Users> getUserList(T2Users t2Users);
 
-	public void changeStatus(PartnerMaster partnerMaster, boolean isCoReviewer);
+	public void changeStatus(PartnerMaster partnerMaster);
 
 	public List<PartnerMaster> getPartnerSwNmList(PartnerMaster partnerMaster);
 
@@ -87,4 +87,6 @@ public interface PartnerService extends HistoryConfig{
 	public void updateSecurityDataForPartner(String partnerId);
 
 	public void sendMailInactivePartner();
+
+	public void saveRejectSnapshot(ProjectIdentification identification, List<ProjectIdentification> bomList);
 }

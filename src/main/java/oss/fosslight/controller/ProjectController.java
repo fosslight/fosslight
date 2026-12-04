@@ -7,15 +7,19 @@ package oss.fosslight.controller;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.PrintWriter;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Type;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.stream.Collectors;
 
 import javax.annotation.Resource;
 import javax.servlet.http.HttpServletRequest;
@@ -28,7 +32,6 @@ import org.apache.commons.io.FileUtils;
 import org.apache.commons.io.FilenameUtils;
 import org.quartz.SchedulerException;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.core.env.Environment;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Controller;
@@ -46,14 +49,19 @@ import org.springframework.web.bind.annotation.ResponseBody;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.multipart.MultipartHttpServletRequest;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.gson.reflect.TypeToken;
 
 import lombok.extern.slf4j.Slf4j;
 import oss.fosslight.CoTopComponent;
+import oss.fosslight.api.advice.CProjectNotFoundException;
+import oss.fosslight.api.advice.CSupplementNoticeGenerationException;
 import oss.fosslight.api.service.ResponseService;
 import oss.fosslight.common.CoCodeManager;
 import oss.fosslight.common.CoConstDef;
 import oss.fosslight.common.CommonFunction;
+import oss.fosslight.common.FileUploadErrorCode;
 import oss.fosslight.common.Url.PROJECT;
 import oss.fosslight.common.CustomXssFilter;
 import oss.fosslight.domain.*;
@@ -170,6 +178,10 @@ public class ProjectController extends CoTopComponent {
 			}
 		}
 
+		if (searchBean != null && !isEmpty(searchBean.getDistributionType())) {
+			searchBean.setDistributionTypes(searchBean.getDistributionType().split(","));
+		}
+		
 		model.addAttribute("searchBean", searchBean);
 		model.addAttribute("distributionFlag", CommonFunction.propertyFlagCheck("distribution.use.flag", CoConstDef.FLAG_YES));
 		model.addAttribute("partnerFlag", CommonFunction.propertyFlagCheck("menu.partner.use.flag", CoConstDef.FLAG_YES));
@@ -229,10 +241,8 @@ public class ProjectController extends CoTopComponent {
 	 * @return the response entity
 	 */
 	@GetMapping(value = PROJECT.AUTOCOMPLETE_DIVISION_AJAX)
-	public @ResponseBody ResponseEntity<Object> autoCompleteDivisonAjax(Project project, HttpServletRequest req,
-			HttpServletResponse res, Model model) {
+	public @ResponseBody ResponseEntity<Object> autoCompleteDivisonAjax(Project project, HttpServletRequest req, HttpServletResponse res, Model model) {
 		project.setCreator(CommonFunction.isAdmin() ? "ADMIN" : loginUserName());
-
 		return makeJsonResponseHeader(projectService.getProjectDivisionList(project));
 	}
 	/**
@@ -299,6 +309,10 @@ public class ProjectController extends CoTopComponent {
 				String[] arrStatuses = statuses.split(",");
 				project.setArrStatuses(arrStatuses);
 			}
+		}
+		
+		if (!isEmpty(project.getDistributionType())) {
+			project.setDistributionTypes(project.getDistributionType().split(","));
 		}
 		
 		project.setPublicYn(isEmpty(project.getPublicYn())?CoConstDef.FLAG_YES:project.getPublicYn());
@@ -677,129 +691,7 @@ public class ProjectController extends CoTopComponent {
 				}
 			}
 		} else if (CoConstDef.CD_DTL_COMPONENT_ID_ANDROID.equals(code) && map != null) {
-			List<String> noticeBinaryList = null;
-			List<String> existsBinaryName = null;
-			
-			if (!isEmpty(identification.getReferenceId())) {
-				// 다른 project에서 load하는 경우
-				if (CoConstDef.FLAG_YES.equals(identification.getLoadFromAndroidProjectFlag())) {
-					if (!isEmpty(identification.getAndroidNoticeFileId())) {
-						log.info("identification.getAndroidNoticeFileId() : OK");
-						noticeBinaryList = CommonFunction.getNoticeBinaryList(fileService.selectFileInfoById(identification.getAndroidNoticeFileId()));
-					}
-					
-					if (!isEmpty(identification.getAndroidResultFileId())) {
-						List<String> removedCheckList = null;
-						List<OssComponents> addCheckList = null;
-						log.info("identification.getAndroidResultFileId() : OK");
-						existsBinaryName = CommonFunction.getExistsBinaryNames(
-								fileService.selectFileInfoById(identification.getAndroidResultFileId()));
-
-						List<String> _checkExistsBinaryName = new ArrayList<>();
-						List<ProjectIdentification> _list = (List<ProjectIdentification>) map.get("mainData");
-						
-						for (ProjectIdentification bean : _list) {
-							if (!isEmpty(bean.getBinaryName())) {
-								_checkExistsBinaryName.add(bean.getBinaryName());
-							}
-						}
-						
-						T2File resultFileInfo = fileService.selectFileInfoById(identification.getAndroidResultFileId());
-						Map<String, Object> _resultFileInfoMap = CommonFunction.getAndroidResultFileInfo(resultFileInfo,
-								_checkExistsBinaryName);
-						
-						if (_resultFileInfoMap.containsKey("removedCheckList")) {
-							removedCheckList = (List<String>) _resultFileInfoMap.get("removedCheckList");
-						}
-						
-						if (_resultFileInfoMap.containsKey("addCheckList")) {
-							addCheckList = (List<OssComponents>) _resultFileInfoMap.get("addCheckList");
-						}
-
-						if (removedCheckList != null) {
-							for (ProjectIdentification bean : _list) {
-								if (removedCheckList.contains(bean.getBinaryName())) {
-									bean.setExcludeYn(CoConstDef.FLAG_YES);
-								}
-							}
-						}
-
-						if (addCheckList != null) {
-							// ossComponent에서 ProjectIdentification으로 변환
-							try {
-								OssComponentUtil.getInstance().makeOssComponent(addCheckList, true);
-							} catch (IllegalAccessException | InstantiationException | InvocationTargetException
-									| NoSuchMethodException e) {
-								log.error(e.getMessage());
-							}
-
-							for (OssComponents bean : addCheckList) {
-								ProjectIdentification _tempBean = new ProjectIdentification();
-								_tempBean.setBinaryName(bean.getBinaryName());
-								_tempBean.setFilePath(bean.getFilePath());
-								_tempBean.setBinaryNotice(bean.getBinaryNotice());
-								_tempBean.setOssName(bean.getOssName());
-								_tempBean.setOssVersion(bean.getOssVersion());
-								_tempBean.setLicenseName(bean.getLicenseName());
-								_tempBean.setDownloadLocation(bean.getDownloadLocation());
-								_tempBean.setHomepage(bean.getHomepage());
-								_tempBean.setCopyrightText(bean.getCopyrightText());
-								_tempBean.setExcludeYn(bean.getExcludeYn());
-								_tempBean.setEditable(CoConstDef.FLAG_YES);
-
-								_list.add(_tempBean);
-							}
-						}
-
-						map.replace("mainData", _list);
-					}
-				} else {
-					Project prjInfo = projectService.getProjectBasicInfo(identification.getReferenceId());
-					
-					if (prjInfo != null) {
-						if (!isEmpty(prjInfo.getSrcAndroidNoticeFileId())) {
-							noticeBinaryList = CommonFunction.getNoticeBinaryList(fileService.selectFileInfoById(prjInfo.getSrcAndroidNoticeFileId()));
-						}
-						
-						if (isEmpty(prjInfo.getSrcAndroidNoticeFileId()) && !isEmpty(prjInfo.getSrcAndroidNoticeXmlId())) {
-							noticeBinaryList = CommonFunction.getNoticeBinaryList(fileService.selectFileInfoById(prjInfo.getSrcAndroidNoticeXmlId()));
-						}
-						
-						if (!isEmpty(prjInfo.getSrcAndroidResultFileId())) {
-							existsBinaryName = CommonFunction.getExistsBinaryNames(fileService.selectFileInfoById(prjInfo.getSrcAndroidResultFileId()));
-						}
-					}
-				}
-			}
-
-			pv.setProcType(pv.PROC_TYPE_IDENTIFICATION_ANDROID);
-			pv.setAppendix("projectId", avoidNull(identification.getReferenceId()));
-			pv.setAppendix("mainList", (List<ProjectIdentification>) map.get("mainData"));
-			// sub grid
-			pv.setAppendix("subListMap", (Map<String, List<ProjectIdentification>>) map.get("subData"));
-
-			if (noticeBinaryList != null) {
-				pv.setAppendix("noticeBinaryList", noticeBinaryList);
-			}
-			
-			if (existsBinaryName != null) {
-				pv.setAppendix("existsResultBinaryName", existsBinaryName);
-			}
-			
-			T2CoValidationResult vr = pv.validate(new HashMap<>());
-			
-			if (!vr.isValid() || !vr.isDiff() || vr.hasInfo()) {
-				map.replace("mainData", CommonFunction.identificationSortByValidInfo((List<ProjectIdentification>) map.get("mainData"), vr.getValidMessageMap(), vr.getDiffMessageMap(), vr.getInfoMessageMap(), false, true));
-				if (!vr.isValid()) {
-					map.put("validData", vr.getValidMessageMap());
-				}
-				if (!vr.isDiff()) {
-					map.put("diffData", vr.getDiffMessageMap(true));
-				}
-				if (vr.hasInfo()) {
-					map.put("infoData", vr.getInfoMessageMap());
-				}
-			}
+			map = projectService.applyAndroidIdentificationGridData(identification, map);
 		} else if ((CoConstDef.CD_DTL_COMPONENT_ID_BAT.equals(code) || CoConstDef.CD_DTL_COMPONENT_BAT.equals(code) || CoConstDef.CD_DTL_COMPONENT_PARTNER_BAT.equals(code))
 				&& map != null) {
 			pv.setProcType(pv.PROC_TYPE_IDENTIFICATION_BAT);
@@ -1305,6 +1197,11 @@ public class ProjectController extends CoTopComponent {
 					diffDivisionComment = CommonFunction.getDiffItemComment(beforeBean, afterBean);
 				}
 				
+				boolean hasChanged = false;
+				if (CoConstDef.CD_MAIL_TYPE_PROJECT_CHANGED.equals(mailType)) {
+					hasChanged = CommonFunction.hasProjectChanged(beforeBean, afterBean);
+				}
+				
 				CoMail mailBean = new CoMail(mailType);
 				mailBean.setParamPrjId(project.getPrjId());
 				mailBean.setCompareDataBefore(beforeBean);
@@ -1316,23 +1213,27 @@ public class ProjectController extends CoTopComponent {
 //				}
 				mailBean.setComment(userComment);
 				
-				CoMailManager.getInstance().sendMail(mailBean);
-				
 				if (CoConstDef.CD_MAIL_TYPE_PROJECT_CHANGED.equals(mailType)){
-					String diffItemComment = CommonFunction.getDiffItemComment(beforeBean, afterBean, true);
-					
-					try {
-						if (!isEmpty(diffItemComment) || !isEmpty(diffDivisionComment)) {
-							diffItemComment += diffDivisionComment;
-							CommentsHistory commHisBean = new CommentsHistory();
-							commHisBean.setReferenceDiv(CoConstDef.CD_DTL_COMMENT_PROJECT_HIS);
-							commHisBean.setReferenceId(project.getPrjId());
-							commHisBean.setContents(diffItemComment);
-							commHisBean.setStatus("Changed");
-							commentService.registComment(commHisBean);
+					if (hasChanged) {
+						String diffItemComment = CommonFunction.getDiffItemComment(beforeBean, afterBean, true);
+						
+						try {
+							if (!isEmpty(diffItemComment) || !isEmpty(diffDivisionComment)) {
+								diffItemComment += diffDivisionComment;
+								CommentsHistory commHisBean = new CommentsHistory();
+								commHisBean.setReferenceDiv(CoConstDef.CD_DTL_COMMENT_PROJECT_HIS);
+								commHisBean.setReferenceId(project.getPrjId());
+								commHisBean.setContents(diffItemComment);
+								commHisBean.setStatus("Changed");
+								commentService.registComment(commHisBean);
+							}
+						} catch (Exception e) {
+							log.error(e.getMessage(), e);
 						}
-					} catch (Exception e) {
-						log.error(e.getMessage(), e);
+						
+						CoMailManager.getInstance().sendMail(mailBean);
+					} else {
+						log.info("No significant data changed in Project. Skip email. (PrjId: {})", project.getPrjId());
 					}
 				} else if (CoConstDef.CD_MAIL_TYPE_PROJECT_COPIED.equals(mailType)){
 					String linkUrl = CommonFunction.emptyCheckProperty("server.domain", "http://fosslight.org") + "/project/shareUrl/" + beforeBean.getPrjId();
@@ -1351,6 +1252,8 @@ public class ProjectController extends CoTopComponent {
 					commHisBean.setContents(initMessage);
 					commHisBean.setStatus("Copied");
 					commentService.registComment(commHisBean);
+					
+					CoMailManager.getInstance().sendMail(mailBean);
 				}
 			} catch (Exception e) {
 				log.error(e.getMessage(), e);
@@ -1496,6 +1399,7 @@ public class ProjectController extends CoTopComponent {
 					project.setReferenceDiv(CoConstDef.CD_DTL_COMPONENT_ID_ANDROID_BOM);
 				}
 				projectService.copyOssComponentList(project, true);
+				projectService.copySecurityDataForProject(project, beforeBean);
 			}
 			
 			if (!confirmStatusCopy.equals("false")) {
@@ -1790,6 +1694,7 @@ public class ProjectController extends CoTopComponent {
 		try {
 			CoMail mailBean = new CoMail(CoConstDef.CD_MAIL_TYPE_PROJECT_DELETED);
 			mailBean.setParamPrjId(project.getPrjId());
+			mailBean.setParamPrjInfo(projectInfo);
 			
 			if (!isEmpty(project.getUserComment())) {
 				mailBean.setComment(project.getUserComment());
@@ -1855,6 +1760,7 @@ public class ProjectController extends CoTopComponent {
 			try {
 				CoMail mailBean = new CoMail(CoConstDef.CD_MAIL_TYPE_PROJECT_DELETED);
 				mailBean.setParamPrjId(param.getPrjId());
+				mailBean.setParamPrjInfo(projectInfo);
 				
 				if (!isEmpty(param.getUserComment())) {
 					mailBean.setComment(param.getUserComment());
@@ -1954,7 +1860,8 @@ public class ProjectController extends CoTopComponent {
 		String identificationSubStatusPartner = (String) map.getOrDefault("identificationSubStatusPartner", "");
 		String mainGrid = (String) map.get("mainData");
 		String thirdPartyGrid = (String) map.get("thirdPartyData");
-		String resetFlag = (String) map.get("resetFlag");
+		String resetFlag = map.containsKey("resetFlag") ? (String) map.get("resetFlag") : CoConstDef.FLAG_NO;
+		boolean shouldReset = CoConstDef.FLAG_YES.equals(resetFlag) ? true : false;
 		
 		// 메인그리드
 		Type collectionType = new TypeToken<List<OssComponents>>() {}.getType();
@@ -1968,7 +1875,7 @@ public class ProjectController extends CoTopComponent {
 		Project project = new Project();
 		
 		// 서브그리드
-		projectService.registComponentsThird(prjId, identificationSubStatusPartner, ossComponents, thirdPartyList);
+		projectService.registComponentsThird(prjId, identificationSubStatusPartner, ossComponents, thirdPartyList, shouldReset);
 		
 		if (CoConstDef.FLAG_NO.equals(avoidNull(identificationSubStatusPartner))) {
 			project.setPrjId(prjId);
@@ -2033,8 +1940,7 @@ public class ProjectController extends CoTopComponent {
 	 */
 	@SuppressWarnings("unchecked")
 	@PostMapping(value = PROJECT.SAVE_BIN)
-	public @ResponseBody ResponseEntity<Object> saveBin(@RequestBody HashMap<String, Object> map,
-			HttpServletRequest req, HttpServletResponse res, Model model) {
+	public @ResponseBody ResponseEntity<Object> saveBin(@RequestBody HashMap<String, Object> map, HttpServletRequest req, HttpServletResponse res, Model model) {
 		try {
 			// default validation
 			boolean isValid = true;
@@ -2049,19 +1955,18 @@ public class ProjectController extends CoTopComponent {
 			String identificationSubStatusBin = (String) map.get("identificationSubStatusBin");
 			String mainDataString = (String) map.get("mainData");
 			String binAddListDataString = (String) map.get("binAddListData");
+			String resetFlag = map.containsKey("resetFlag") ? (String) map.get("resetFlag") : CoConstDef.FLAG_NO;
 			
 			Type collectionType = new TypeToken<List<T2File>>() {}.getType();
 			List<T2File> delFile = new ArrayList<T2File>(); delFile = (List<T2File>) fromJson(delFileString, collectionType);
 
-			Type collectionType2 = new TypeToken<List<ProjectIdentification>>() {
-			}.getType();
+			Type collectionType2 = new TypeToken<List<ProjectIdentification>>() {}.getType();
 			List<ProjectIdentification> ossComponents = new ArrayList<ProjectIdentification>();
 			ossComponents = (List<ProjectIdentification>) fromJson(mainDataString, collectionType2);
 			
 			List<List<ProjectIdentification>> ossComponentsLicense = CommonFunction.setOssComponentLicense(ossComponents);
 			
-			Type collectionType4 = new TypeToken<List<Project>>() {
-			}.getType();
+			Type collectionType4 = new TypeToken<List<Project>>() {}.getType();
 			List<Project> binAddList = new ArrayList<Project>();
 			binAddList = (List<Project>) fromJson(binAddListDataString, collectionType4);
 			
@@ -2122,6 +2027,8 @@ public class ProjectController extends CoTopComponent {
 
 				project.setCsvFile(delFile);
 				project.setIdentificationSubStatusBin(identificationSubStatusBin);
+				project.setPrjAddList(binAddList);
+				project.setResetFlag(resetFlag);
 				
 				Map<String, Object> remakeComponentsMap = CommonFunction.remakeMutiLicenseComponents(ossComponents, ossComponentsLicense);
 				ossComponents = (List<ProjectIdentification>) remakeComponentsMap.get("mainList");
@@ -2284,16 +2191,13 @@ public class ProjectController extends CoTopComponent {
 				}
 			}
 			
-			Project project = new Project();
-			project.setPrjId(prjId);
-//			project.setReferenceDiv(CoConstDef.CD_DTL_COMPONENT_ID_BIN);
-			projectService.existsAddList(binAddList);
-			projectService.insertAddList(binAddList);
-			
 			// session 삭제
 			deleteSession(CommonFunction.makeSessionKey(loginUserName(), CoConstDef.CD_DTL_COMPONENT_ID_BIN, prjId));
 			deleteSession(CommonFunction.makeSessionKey(loginUserName(), CoConstDef.SESSION_KEY_UPLOAD_REPORT_PROJECT_BIN, prjId));
 
+			Project project = new Project();
+			project.setPrjId(prjId);
+			
 			// success code set 10
 			resCd = "10";
 			resMap.put("isValid", String.valueOf(isValid));
@@ -2319,8 +2223,7 @@ public class ProjectController extends CoTopComponent {
 	 */
 	@SuppressWarnings("unchecked")
 	@PostMapping(value = PROJECT.SAVE_DEP)
-	public @ResponseBody ResponseEntity<Object> saveDep(@RequestBody HashMap<String, Object> map,
-			HttpServletRequest req, HttpServletResponse res, Model model) {
+	public @ResponseBody ResponseEntity<Object> saveDep(@RequestBody HashMap<String, Object> map, HttpServletRequest req, HttpServletResponse res, Model model) {
 		// default validation
 		boolean isValid = true;
 		// last response map
@@ -2334,6 +2237,7 @@ public class ProjectController extends CoTopComponent {
 		String identificationSubStatusDep = (String) map.get("identificationSubStatusDep");
 		String mainDataString = (String) map.get("mainData");
 		String depAddListDataString = (String) map.get("depAddListData");
+		String resetFlag = map.containsKey("resetFlag") ? (String) map.get("resetFlag") : CoConstDef.FLAG_NO;
 
 		Type collectionType = new TypeToken<List<T2File>>() {}.getType();
 		List<T2File> delFile = new ArrayList<T2File>();
@@ -2403,6 +2307,8 @@ public class ProjectController extends CoTopComponent {
 			project.setCsvFile(delFile);
 			project.setCsvFileSeq(addFile);
 			project.setIdentificationSubStatusDep(identificationSubStatusDep);
+			project.setPrjAddList(depAddList);
+			project.setResetFlag(resetFlag);
 
 			Map<String, Object> remakeComponentsMap = CommonFunction.remakeMutiLicenseComponents(ossComponents, ossComponentsLicense);
 			ossComponents = (List<ProjectIdentification>) remakeComponentsMap.get("mainList");
@@ -2466,16 +2372,13 @@ public class ProjectController extends CoTopComponent {
 			}
 		}
 
-		Project project = new Project();
-		project.setPrjId(prjId);
-//		project.setReferenceDiv(CoConstDef.CD_DTL_COMPONENT_ID_DEP);
-		projectService.existsAddList(depAddList);
-		projectService.insertAddList(depAddList);
-
 		// 정상처리된 경우 세션 삭제
 		deleteSession(CommonFunction.makeSessionKey(loginUserName(), CoConstDef.CD_DTL_COMPONENT_ID_DEP, prjId));
 		deleteSession(CommonFunction.makeSessionKey(loginUserName(), CoConstDef.SESSION_KEY_UPLOAD_REPORT_PROJECT_DEP, prjId));
 
+		Project project = new Project();
+		project.setPrjId(prjId);
+		
 		// success code set 10
 		resCd = "10";
 		resMap.put("isValid", String.valueOf(isValid));
@@ -2510,6 +2413,7 @@ public class ProjectController extends CoTopComponent {
 		String identificationSubStatusSrc = (String) map.get("identificationSubStatusSrc");
 		String mainDataString = (String) map.get("mainData");
 		String srcAddListDataString = (String) map.get("srcAddListData");
+		String resetFlag = map.containsKey("resetFlag") ? (String) map.get("resetFlag") : CoConstDef.FLAG_NO;
 		
 		Type collectionType = new TypeToken<List<T2File>>() {}.getType();
 		List<T2File> delFile = new ArrayList<T2File>();
@@ -2579,6 +2483,8 @@ public class ProjectController extends CoTopComponent {
 			project.setCsvFile(delFile);
 			project.setCsvFileSeq(addFile);
 			project.setIdentificationSubStatusSrc(identificationSubStatusSrc);
+			project.setPrjAddList(srcAddList);
+			project.setResetFlag(resetFlag);
 			
 			Map<String, Object> remakeComponentsMap = CommonFunction.remakeMutiLicenseComponents(ossComponents, ossComponentsLicense);
 			ossComponents = (List<ProjectIdentification>) remakeComponentsMap.get("mainList");
@@ -2662,16 +2568,13 @@ public class ProjectController extends CoTopComponent {
 			}
 		}
 		
-		Project project = new Project();
-		project.setPrjId(prjId);
-//		project.setReferenceDiv(CoConstDef.CD_DTL_COMPONENT_ID_SRC);
-		projectService.existsAddList(srcAddList);
-		projectService.insertAddList(srcAddList);
-		
 		// 정상처리된 경우 세션 삭제
 		deleteSession(CommonFunction.makeSessionKey(loginUserName(), CoConstDef.CD_DTL_COMPONENT_ID_SRC, prjId));
 		deleteSession(CommonFunction.makeSessionKey(loginUserName(), CoConstDef.SESSION_KEY_UPLOAD_REPORT_PROJECT_SRC, prjId));
 
+		Project project = new Project();
+		project.setPrjId(prjId);
+		
 		// success code set 10
 		resCd = "10";
 		resMap.put("isValid", String.valueOf(isValid));
@@ -2694,49 +2597,31 @@ public class ProjectController extends CoTopComponent {
 	@SuppressWarnings("unchecked")
 	@PostMapping(value = PROJECT.NICKNAME_CD)
 	public @ResponseBody ResponseEntity<Object> nickNameValid(@RequestBody HashMap<String, Object> map, HttpServletRequest req, HttpServletResponse res, Model model, @PathVariable String code) {
-		Map<String, List<String>> result = null;
-
 		String mainDataString = (String) map.get("mainData");
 		String prjId = (String) map.get("prjId");
+		String resultSb = "";
 
-		Type collectionType2 = new TypeToken<List<ProjectIdentification>>() {}.getType();
-		List<ProjectIdentification> ossComponent = new ArrayList<ProjectIdentification>();
-		ossComponent = (List<ProjectIdentification>) fromJson(mainDataString, collectionType2);
-		
-		List<List<ProjectIdentification>> ossComponentLicense = null;
-		if (code.equals(CoConstDef.CD_DTL_COMPONENT_ID_PARTNER)) {
-			ossComponentLicense = CommonFunction.setOssComponentLicense(ossComponent, true);
-		} else {
-			ossComponentLicense = CommonFunction.setOssComponentLicense(ossComponent, false, true);
-		}
-		
-		ossComponentLicense = CommonFunction.mergeGridAndSession(CommonFunction.makeSessionKey(loginUserName(), code, prjId), ossComponent, ossComponentLicense, CommonFunction.makeSessionReportKey(loginUserName(), code, prjId));
-		result = projectService.nickNameValid(prjId, ossComponent, ossComponentLicense);
-
-		StringBuffer resultSb = new StringBuffer();
-		if (result != null) {
-			boolean hasOssNick = false;
-			boolean hasLicenseNick = false;
-			List<String> ossNickList = result.get("OSS");
-			List<String> licenseNickList = result.get("LICENSE");
-
-			if (!CollectionUtils.isEmpty(ossNickList) || !CollectionUtils.isEmpty(licenseNickList)) {
-				resultSb.append("<p><b>" + getMessage("msg.oss.changed.by.system") + "</b></p>");
-				if (!CollectionUtils.isEmpty(ossNickList)) {
-					resultSb.append(CommonFunction.changeDataToTableFormat("oss", "", ossNickList));
-				}
-
-				if (!CollectionUtils.isEmpty(licenseNickList)) {
-					if (!CollectionUtils.isEmpty(ossNickList)) {
-						resultSb.append("<br>");
-					}
-					resultSb.append(CommonFunction.changeDataToTableFormat("license", "", licenseNickList));
-				}
-
-				putSessionObject(CommonFunction.makeSessionKey(loginUserName(), CoConstDef.SESSION_KEY_NICKNAME_CHANGED, prjId, code), resultSb.toString());
-
-				return makeJsonResponseHeader(true, resultSb.toString());
+		try {
+			Type collectionType2 = new TypeToken<List<ProjectIdentification>>() {}.getType();
+			List<ProjectIdentification> ossComponent = new ArrayList<ProjectIdentification>();
+			ossComponent = (List<ProjectIdentification>) fromJson(mainDataString, collectionType2);
+			
+			List<List<ProjectIdentification>> ossComponentLicense = null;
+			if (code.equals(CoConstDef.CD_DTL_COMPONENT_ID_PARTNER)) {
+				ossComponentLicense = CommonFunction.setOssComponentLicense(ossComponent, true);
+			} else {
+				ossComponentLicense = CommonFunction.setOssComponentLicense(ossComponent, false, true);
 			}
+			
+			ossComponentLicense = CommonFunction.mergeGridAndSession(CommonFunction.makeSessionKey(loginUserName(), code, prjId), ossComponent, ossComponentLicense, CommonFunction.makeSessionReportKey(loginUserName(), code, prjId));
+			resultSb = projectService.makeNickNameValidResult(prjId, ossComponent, ossComponentLicense);
+		} catch (Exception e) {
+			log.error(e.getMessage(), e);
+		}
+
+		if (!isEmpty(resultSb)) {
+			putSessionObject(CommonFunction.makeSessionKey(loginUserName(), CoConstDef.SESSION_KEY_NICKNAME_CHANGED, prjId, code), resultSb);
+			return makeJsonResponseHeader(true, resultSb);
 		}
 
 		return makeJsonResponseHeader();
@@ -2953,8 +2838,12 @@ public class ProjectController extends CoTopComponent {
 		projectIdentification = (List<ProjectIdentification>) fromJson(gridString, collectionType);
 		List<ProjectIdentification> checkGridBomList = new ArrayList<>();
 		checkGridBomList = (List<ProjectIdentification>) fromJson(checkGridString, collectionType);
-		projectService.registBom(prjId, merge, projectIdentification, checkGridBomList);
-		projectService.updateSecurityDataForProject(prjId);
+		try {
+			projectService.registBom(prjId, merge, projectIdentification, checkGridBomList);
+			projectService.updateSecurityDataForProject(prjId);
+		} catch (Exception e) {
+			log.info(e.getMessage(), e);
+		}
 		Map<String, String> resMap = new HashMap<>();
 		
 		try {
@@ -3108,7 +2997,7 @@ public class ProjectController extends CoTopComponent {
 		model.addAttribute("newPrjFlag", isEmpty(projectMaster.getIdentificationStatus()) ? CoConstDef.FLAG_YES : CoConstDef.FLAG_NO);
 		
 		Map<String, Object> btnShowMap = new HashMap<>();
-		CommonFunction.getDisplayIdentificationBtn(avoidNull(project.getIdentificationStatus()), avoidNull(project.getViewOnlyFlag()), btnShowMap);
+		CommonFunction.getDisplayIdentificationBtn(avoidNull(projectMaster.getIdentificationStatus()), avoidNull(projectMaster.getViewOnlyFlag()), btnShowMap);
 		model.addAttribute("display", btnShowMap);
 		
 		if (initDiv.equals("4")) {
@@ -3204,18 +3093,12 @@ public class ProjectController extends CoTopComponent {
 			@PathVariable String code) {
 		// session key 초기화
 		// referenceId에 해당하는 모든 report (분석결과서) 세션 정보를 초기화 한다.
-		deleteSession(CommonFunction.makeSessionKey(loginUserName(), CoConstDef.SESSION_KEY_UPLOAD_REPORT_PARTNER,
-				identification.getReferenceId()));
-		deleteSession(CommonFunction.makeSessionKey(loginUserName(), CoConstDef.SESSION_KEY_UPLOAD_REPORT_PROJECT_SRC,
-				identification.getReferenceId()));
-		deleteSession(CommonFunction.makeSessionKey(loginUserName(), CoConstDef.SESSION_KEY_UPLOAD_REPORT_PROJECT_BIN,
-				identification.getReferenceId()));
-		deleteSession(CommonFunction.makeSessionKey(loginUserName(), CoConstDef.SESSION_KEY_UPLOAD_REPORT_PROJECT_ANDROID,
-				identification.getReferenceId()));
-		deleteSession(CommonFunction.makeSessionKey(loginUserName(), CoConstDef.SESSION_KEY_UPLOAD_REPORT_PROJECT_BAT,
-				identification.getReferenceId()));
-		deleteSession(CommonFunction.makeSessionKey(loginUserName(), CoConstDef.SESSION_KEY_UPLOAD_REPORT_BAT,
-				identification.getReferenceId()));
+		deleteSession(CommonFunction.makeSessionKey(loginUserName(), CoConstDef.SESSION_KEY_UPLOAD_REPORT_PARTNER, identification.getReferenceId()));
+		deleteSession(CommonFunction.makeSessionKey(loginUserName(), CoConstDef.SESSION_KEY_UPLOAD_REPORT_PROJECT_SRC, identification.getReferenceId()));
+		deleteSession(CommonFunction.makeSessionKey(loginUserName(), CoConstDef.SESSION_KEY_UPLOAD_REPORT_PROJECT_BIN, identification.getReferenceId()));
+		deleteSession(CommonFunction.makeSessionKey(loginUserName(), CoConstDef.SESSION_KEY_UPLOAD_REPORT_PROJECT_ANDROID, identification.getReferenceId()));
+		deleteSession(CommonFunction.makeSessionKey(loginUserName(), CoConstDef.SESSION_KEY_UPLOAD_REPORT_PROJECT_BAT, identification.getReferenceId()));
+		deleteSession(CommonFunction.makeSessionKey(loginUserName(), CoConstDef.SESSION_KEY_UPLOAD_REPORT_BAT, identification.getReferenceId()));
 		
 		// 요청한 reference의 이전 정보도 삭제
 		deleteSession(CommonFunction.makeSessionKey(loginUserName(), identification.getReferenceDiv(),
@@ -3388,6 +3271,9 @@ public class ProjectController extends CoTopComponent {
 		Project project = new Project();
 		project.setPrjId(prjId);
 		project = projectService.getProjectDetail(project);
+		if (CoConstDef.CD_DTL_NOTICE_TYPE_SECURITYONLY.equals(project.getDistributionType())) {
+			return makeJsonResponseHeader();
+		}
 		if (CoConstDef.CD_NOTICE_TYPE_PLATFORM_GENERATED.equals(project.getNoticeType())) {
 			bom = CoConstDef.CD_DTL_COMPONENT_ID_ANDROID_BOM;
 			Type androidType = new TypeToken<List<ProjectIdentification>>() {}.getType();
@@ -3400,10 +3286,7 @@ public class ProjectController extends CoTopComponent {
 			List<List<ProjectIdentification>> androidSubData = CommonFunction.setOssComponentLicense(androidData);
 
 			if(androidSubData != null && !androidSubData.isEmpty()) {
-				androidSubData = CommonFunction.mergeGridAndSession(
-						CommonFunction.makeSessionKey(loginUserName(), CoConstDef.CD_DTL_COMPONENT_ID_ANDROID, prjId), androidData,
-						androidSubData,
-						CommonFunction.makeSessionKey(loginUserName(), CoConstDef.SESSION_KEY_UPLOAD_REPORT_PROJECT_ANDROID, prjId));
+				androidSubData = CommonFunction.mergeGridAndSession(CommonFunction.makeSessionKey(loginUserName(), CoConstDef.CD_DTL_COMPONENT_ID_ANDROID, prjId), androidData, androidSubData, CommonFunction.makeSessionKey(loginUserName(), CoConstDef.SESSION_KEY_UPLOAD_REPORT_PROJECT_ANDROID, prjId));
 			}
 			errMsg = projectService.checkChangedIdentification(prjId, androidData, androidSubData, (String) map.get("applicableAndroid"));
 		} else {
@@ -3432,10 +3315,7 @@ public class ProjectController extends CoTopComponent {
 				}
 				srcSubData = CommonFunction.setOssComponentLicense(srcData);
 				if (CollectionUtils.isNotEmpty(srcSubData)) {
-					srcSubData = CommonFunction.mergeGridAndSession(
-							CommonFunction.makeSessionKey(loginUserName(), CoConstDef.CD_DTL_COMPONENT_ID_SRC, prjId), srcData,
-							srcSubData,
-							CommonFunction.makeSessionKey(loginUserName(), CoConstDef.SESSION_KEY_UPLOAD_REPORT_PROJECT_SRC, prjId));
+					srcSubData = CommonFunction.mergeGridAndSession(CommonFunction.makeSessionKey(loginUserName(), CoConstDef.CD_DTL_COMPONENT_ID_SRC, prjId), srcData, srcSubData, CommonFunction.makeSessionKey(loginUserName(), CoConstDef.SESSION_KEY_UPLOAD_REPORT_PROJECT_SRC, prjId));
 				}
 			}
 			
@@ -3450,10 +3330,7 @@ public class ProjectController extends CoTopComponent {
 
 				depSubData = CommonFunction.setOssComponentLicense(depData);
 				if (CollectionUtils.isNotEmpty(depSubData)) {
-					depSubData = CommonFunction.mergeGridAndSession(
-							CommonFunction.makeSessionKey(loginUserName(), CoConstDef.CD_DTL_COMPONENT_ID_DEP, prjId), depData,
-							depSubData,
-							CommonFunction.makeSessionKey(loginUserName(), CoConstDef.SESSION_KEY_UPLOAD_REPORT_PROJECT_DEP, prjId));
+					depSubData = CommonFunction.mergeGridAndSession(CommonFunction.makeSessionKey(loginUserName(), CoConstDef.CD_DTL_COMPONENT_ID_DEP, prjId), depData, depSubData, CommonFunction.makeSessionKey(loginUserName(), CoConstDef.SESSION_KEY_UPLOAD_REPORT_PROJECT_DEP, prjId));
 				}
 			}
 
@@ -3468,10 +3345,7 @@ public class ProjectController extends CoTopComponent {
 				
 				binSubData = CommonFunction.setOssComponentLicense(binData);
 				if (CollectionUtils.isNotEmpty(binSubData)) {
-					binSubData = CommonFunction.mergeGridAndSession(
-							CommonFunction.makeSessionKey(loginUserName(), CoConstDef.CD_DTL_COMPONENT_ID_BIN, prjId), binData,
-							binSubData,
-							CommonFunction.makeSessionKey(loginUserName(), CoConstDef.SESSION_KEY_UPLOAD_REPORT_PROJECT_BIN, prjId));
+					binSubData = CommonFunction.mergeGridAndSession(CommonFunction.makeSessionKey(loginUserName(), CoConstDef.CD_DTL_COMPONENT_ID_BIN, prjId), binData, binSubData, CommonFunction.makeSessionKey(loginUserName(), CoConstDef.SESSION_KEY_UPLOAD_REPORT_PROJECT_BIN, prjId));
 				}
 			}
 
@@ -3590,7 +3464,6 @@ public class ProjectController extends CoTopComponent {
 	 */
 	@PostMapping(value = PROJECT.ADD_WATCHER)
 	public @ResponseBody ResponseEntity<Object> addWatcher(@RequestBody Project project, HttpServletRequest req, HttpServletResponse res, Model model) {
-		
 		Map<String, Object> resultMap = new HashMap<String, Object>();
 		
 		try {
@@ -3640,9 +3513,7 @@ public class ProjectController extends CoTopComponent {
 	 * @return the response entity
 	 */
 	@PostMapping(value = PROJECT.ADD_WATCHERS)
-	public @ResponseBody ResponseEntity<Object> addWatchers(@RequestBody Project project,
-			HttpServletRequest req, HttpServletResponse res, Model model) {
-		
+	public @ResponseBody ResponseEntity<Object> addWatchers(@RequestBody Project project, HttpServletRequest req, HttpServletResponse res, Model model) {
 		Map<String, Object> resultMap = new HashMap<String, Object>();
 		
 		try {
@@ -3694,8 +3565,7 @@ public class ProjectController extends CoTopComponent {
 	 * @return the response entity
 	 */
 	@PostMapping(value = PROJECT.REMOVE_WATCHER)
-	public @ResponseBody ResponseEntity<Object> removeWatcher(@RequestBody Project project,
-			HttpServletRequest req, HttpServletResponse res, Model model) {
+	public @ResponseBody ResponseEntity<Object> removeWatcher(@RequestBody Project project, HttpServletRequest req, HttpServletResponse res, Model model) {
 		try {
 			if (!isEmpty(project.getPrjUserId()) || !isEmpty(project.getPrjEmail())) {
 				projectService.removeWatcher(project);
@@ -3719,8 +3589,7 @@ public class ProjectController extends CoTopComponent {
 	 * @return the response entity
 	 */
 	@PostMapping(value = PROJECT.REMOVE_WATCHERS)
-	public @ResponseBody ResponseEntity<Object> removeWatchers(@RequestBody Project project,
-			HttpServletRequest req, HttpServletResponse res, Model model) {
+	public @ResponseBody ResponseEntity<Object> removeWatchers(@RequestBody Project project, HttpServletRequest req, HttpServletResponse res, Model model) {
 		Map<String, Object> resultMap = new HashMap<String, Object>();
 		
 		try {
@@ -3760,8 +3629,7 @@ public class ProjectController extends CoTopComponent {
 	 * @return the response entity
 	 */
 	@PostMapping(value = PROJECT.COPY_WATCHER)
-	public @ResponseBody ResponseEntity<Object> copyWatcher(@RequestBody Project project,
-			HttpServletRequest req, HttpServletResponse res, Model model) {
+	public @ResponseBody ResponseEntity<Object> copyWatcher(@RequestBody Project project, HttpServletRequest req, HttpServletResponse res, Model model) {
 		HashMap<String, Object> resMap = new HashMap<>();
 		
 		try {			
@@ -3909,17 +3777,44 @@ public class ProjectController extends CoTopComponent {
 		log.info("tabNm ==> " + req.getParameter("tabNm"));
 
 		Map<String, MultipartFile> fileMap = req.getFileMap();
-		String fileExtension = StringUtils.getFilenameExtension(fileMap.get("myfile").getOriginalFilename());
+		MultipartFile multipartFile = fileMap.get("myfile");
+		String fileExtension = multipartFile == null ? null
+				: StringUtils.getFilenameExtension(multipartFile.getOriginalFilename());
+
+		ArrayList<Object> uploadValidationResult = validateProjectReportUpload(multipartFile, fileExtension);
+		if (uploadValidationResult != null) {
+			return toJson(uploadValidationResult);
+		}
 		
 		// 파일 등록
 		try {
 			if (req.getContentType() != null && req.getContentType().toLowerCase().indexOf("multipart/form-data") > -1) {
 				file.setCreator(loginUserName());
+				
+				List<String> fileExtList = projectService.getAllowedProjectReportExtensions();
+				boolean fileExtCheck = projectService.isAllowedProjectReportExtension(fileExtension);
+				if (!fileExtCheck) {
+					resultList.add("UNSUPPORTED_FILE");
+					String msg = getMessage("msg.project.packaging.upload.fileextension" , new String[]{String.join(",", fileExtList)});
+					resultList.add(msg);
+					return toJson(resultList);
+				}
+				
 				if (fileId == null) {
 					list = fileService.uploadFile(req, file);
 				} else {
 					list = fileService.uploadFile(req, file, null, fileId);
 				}
+				
+				if (CollectionUtils.isNotEmpty(list) && !list.get(0).isUploadSucc()) {
+					resultList.add(StringUtil.isEmpty(list.get(0).getUploadErrorCode()) ? FileUploadErrorCode.FILE_CONVERSION_FAILED.getCode() : list.get(0).getUploadErrorCode());
+					resultList.add(list.get(0).getComments());
+					return toJson(resultList);
+				}
+			}
+
+			if (CollectionUtils.isEmpty(list)) {
+				return toJson(makeUploadError(FileUploadErrorCode.FILE_EMPTY, null));
 			}
 
 			if (fileExtension.equals("csv")) {
@@ -3932,7 +3827,8 @@ public class ProjectController extends CoTopComponent {
 				return toJson(resultList);
 			}
 		} catch (Exception e) {
-			log.error(e.getMessage());
+			log.error("Project report upload failed.", e);
+			return toJson(makeUploadError(FileUploadErrorCode.FILE_CONVERSION_FAILED, e.getMessage()));
 		}
 
 		if (fileExtension.equals("csv")) {
@@ -3948,6 +3844,10 @@ public class ProjectController extends CoTopComponent {
 				sheetNameList = ExcelUtil.getSheetNames(list, CommonFunction.emptyCheckProperty("upload.path", "/upload"));
 			} catch (Exception e) {
 				log.error(e.getMessage());
+			}
+
+			if (sheetNameList == null) {
+				return toJson(makeUploadError(FileUploadErrorCode.EXCEL_INVALID_FORMAT, null));
 			}
 
 			Boolean isSpdxSpreadsheet = false;
@@ -3996,7 +3896,14 @@ public class ProjectController extends CoTopComponent {
 		String fileId = req.getParameter("registFileId");
 
 		Map<String, MultipartFile> fileMap = req.getFileMap();
-		String fileExtension = StringUtils.getFilenameExtension(fileMap.get("myfile").getOriginalFilename());
+		MultipartFile multipartFile = fileMap.get("myfile");
+		String fileExtension = multipartFile == null ? null
+				: StringUtils.getFilenameExtension(multipartFile.getOriginalFilename());
+
+		ArrayList<Object> uploadValidationResult = validateProjectReportUpload(multipartFile, fileExtension);
+		if (uploadValidationResult != null) {
+			return toJson(uploadValidationResult);
+		}
 		
 		// 파일 등록
 		try {
@@ -4009,6 +3916,17 @@ public class ProjectController extends CoTopComponent {
 				}
 			}
 
+			if (CollectionUtils.isNotEmpty(list) && !list.get(0).isUploadSucc()) {
+				String errorCode = StringUtil.isEmpty(list.get(0).getUploadErrorCode())
+						? FileUploadErrorCode.FILE_CONVERSION_FAILED.getCode()
+						: list.get(0).getUploadErrorCode();
+				return toJson(makeUploadError(errorCode, list.get(0).getComments()));
+			}
+
+			if (CollectionUtils.isEmpty(list)) {
+				return toJson(makeUploadError(FileUploadErrorCode.FILE_EMPTY, null));
+			}
+
 			if (fileExtension.equals("csv")) {
 				resultList = CommonFunction.checkCsvFileLimit(list);
 			} else {
@@ -4019,7 +3937,8 @@ public class ProjectController extends CoTopComponent {
 				return toJson(resultList);
 			}
 		} catch (Exception e) {
-			log.error(e.getMessage());
+			log.error("Binary project report upload failed.", e);
+			return toJson(makeUploadError(FileUploadErrorCode.FILE_CONVERSION_FAILED, e.getMessage()));
 		}
 
 		if ("text".equals(fileType)) {
@@ -4043,7 +3962,11 @@ public class ProjectController extends CoTopComponent {
 			} catch (Exception e) {
 				log.error(e.getMessage());
 			}
-			
+
+			if (sheetNameList == null) {
+				return toJson(makeUploadError(FileUploadErrorCode.EXCEL_INVALID_FORMAT, null));
+			}
+
 			Boolean isSpdxSpreadsheet = false;
 			for (Object sheet : sheetNameList) {
 				String sheetName = sheet.toString();
@@ -4065,6 +3988,84 @@ public class ProjectController extends CoTopComponent {
 
 			return toJson(resultList);
 		}
+	}
+
+	private ArrayList<Object> validateProjectReportUpload(MultipartFile multipartFile, String fileExtension)
+			throws IOException {
+		if (multipartFile == null || isEmpty(multipartFile.getOriginalFilename())) {
+			return makeUploadError(FileUploadErrorCode.FILE_EMPTY, null);
+		}
+		if (multipartFile.getSize() <= 0) {
+			return makeUploadError(FileUploadErrorCode.FILE_SIZE_ZERO, null);
+		}
+		if (!isSbomTextExtension(fileExtension)) {
+			return null;
+		}
+
+		String content = new String(multipartFile.getBytes(), StandardCharsets.UTF_8).trim();
+		if (content.isEmpty()) {
+			return makeUploadError(FileUploadErrorCode.FILE_CONVERSION_FAILED,
+					"파일 내용이 비어 있습니다. SPDX 또는 CycloneDX 문서를 입력해 주세요.");
+		}
+
+		boolean isSpdx = content.contains("SPDXVersion:")
+				|| content.contains("\"spdxVersion\"")
+				|| content.contains("spdxVersion:")
+				|| content.contains("<spdx:SpdxDocument");
+		boolean isCycloneDx = (content.contains("\"bomFormat\"") && content.contains("\"CycloneDX\""))
+				|| (content.contains("<bom") && content.contains("cyclonedx"));
+
+		if (isSpdx || isCycloneDx) {
+			return null;
+		}
+
+		if ("json".equalsIgnoreCase(fileExtension)) {
+			try {
+				JsonNode rootNode = new ObjectMapper().readTree(content);
+				if (rootNode != null && rootNode.isObject() && rootNode.has("bomFormat")) {
+					return makeUploadError(FileUploadErrorCode.CDX_INVALID_FORMAT, null);
+				}
+				if (rootNode == null || !rootNode.isObject()) {
+					return makeUploadError(FileUploadErrorCode.FILE_CONVERSION_FAILED,
+							"JSON 문서가 객체 형식이 아닙니다. 중괄호와 JSON 구조를 확인해 주세요.");
+				}
+				return makeUploadError(FileUploadErrorCode.FILE_CONVERSION_FAILED,
+						"SPDX JSON은 spdxVersion, CycloneDX JSON은 bomFormat: CycloneDX 필드가 필요합니다.");
+			} catch (IOException | RuntimeException e) {
+				return makeUploadError(FileUploadErrorCode.FILE_CONVERSION_FAILED,
+						"JSON 문법이 올바르지 않습니다. 중괄호, 따옴표, 쉼표를 확인해 주세요.");
+			}
+		}
+
+		return makeUploadError(FileUploadErrorCode.FILE_CONVERSION_FAILED,
+				"파일에서 SPDX 또는 CycloneDX 형식을 확인할 수 없습니다. 지원되는 SBOM 형식으로 다시 생성해 주세요.");
+	}
+
+	private boolean isSbomTextExtension(String fileExtension) {
+		if (isEmpty(fileExtension)) {
+			return false;
+		}
+		return "json".equalsIgnoreCase(fileExtension)
+				|| "yaml".equalsIgnoreCase(fileExtension)
+				|| "yml".equalsIgnoreCase(fileExtension)
+				|| "xml".equalsIgnoreCase(fileExtension)
+				|| "rdf".equalsIgnoreCase(fileExtension)
+				|| "spdx".equalsIgnoreCase(fileExtension);
+	}
+
+	private ArrayList<Object> makeUploadError(FileUploadErrorCode errorCode, String detail) {
+		String message = getMessage(errorCode.getMessageKey());
+		if (!isEmpty(detail)) {
+			message += "<br/><br/>" + StringUtil.replaceHtmlEscape(detail);
+		}
+		return makeUploadError(errorCode.getCode(), message);
+	}
+
+	private ArrayList<Object> makeUploadError(String errorCode, String message) {
+		ArrayList<Object> result = new ArrayList<Object>();
+		result.add(errorCode);
+		result.add(isEmpty(message) ? getMessage("msg.common.upload.failed") : message);
+		return result;
 	}
 	
 	/**
@@ -4213,8 +4214,7 @@ public class ProjectController extends CoTopComponent {
 	 * @return the response entity
 	 */
 	@PostMapping(value =PROJECT.SEND_COMMENT)
-	public @ResponseBody ResponseEntity<Object> sendComment(@ModelAttribute CommentsHistory commentsHistory,
-			HttpServletRequest req, HttpServletResponse res, Model model) {
+	public @ResponseBody ResponseEntity<Object> sendComment(@ModelAttribute CommentsHistory commentsHistory, HttpServletRequest req, HttpServletResponse res, Model model) {
 		switch (avoidNull(commentsHistory.getReferenceDiv())) {
 			case CoConstDef.CD_DTL_COMMENT_PACKAGING_HIS:
 				commentsHistory.setMailType(CoConstDef.CD_MAIL_TYPE_PROJECT_PACKAGING_ADDED_COMMENT);
@@ -4223,8 +4223,10 @@ public class ProjectController extends CoTopComponent {
 				commentsHistory.setMailType(CoConstDef.CD_MAIL_TYPE_PROJECT_DISTRIBUTE_ADDED_COMMENT);
 				break;
 			case CoConstDef.CD_DTL_COMMENT_IDENTIFICAITON_HIS:
-			case CoConstDef.CD_DTL_COMMENT_SECURITY_HIS:
 				commentsHistory.setMailType(CoConstDef.CD_MAIL_TYPE_PROJECT_IDENTIFICATION_ADDED_COMMENT);
+				break;
+			case CoConstDef.CD_DTL_COMMENT_SECURITY_HIS:
+				commentsHistory.setMailType(CoConstDef.CD_MAIL_TYPE_PROJECT_SECURITY_ADDED_COMMENT);
 				break;
 			case CoConstDef.CD_DTL_COMMENT_PROJECT_HIS:
 				commentsHistory.setMailType(CoConstDef.CD_MAIL_TYPE_PROJECT_ADDED_COMMENT);
@@ -4647,8 +4649,7 @@ public class ProjectController extends CoTopComponent {
 	 * @return the response entity
 	 */
 	@PostMapping(value = PROJECT.COMMENTS_SAVE)
-	public @ResponseBody ResponseEntity<Object> commentsSave(@ModelAttribute CommentsHistory commentsHistory,
-			HttpServletRequest req, HttpServletResponse res, Model model) {
+	public @ResponseBody ResponseEntity<Object> commentsSave(@ModelAttribute CommentsHistory commentsHistory, HttpServletRequest req, HttpServletResponse res, Model model) {
 		String resCd = "";
 		String resMsg= "";
 		Project project = new Project();
@@ -4762,46 +4763,26 @@ public class ProjectController extends CoTopComponent {
 	@PostMapping(value = PROJECT.SUPPLEMENT_NOTICE_FILE)
 	public @ResponseBody ResponseEntity<Object> getSupplementNoticeFile(@RequestBody HashMap<String, Object> map,
 			HttpServletRequest req, HttpServletResponse res, Model model) {
-		String fileId = null;
 		String prjId = (String) map.get("referenceId");
 		String zipFlag = (String) map.get("zipFlag");
 		
 		try {
-			Project project = new Project();
-			project.setPrjId(prjId); 
-			Project projectDetail = projectService.getProjectDetail(project);
-			
-			ProjectIdentification identification = new ProjectIdentification();
-			identification.setReferenceId(prjId);
-			identification.setReferenceDiv(CoConstDef.CD_DTL_COMPONENT_ID_ANDROID);
-			Map<String, Object> result = getOssComponentDataInfo(identification, CoConstDef.CD_DTL_COMPONENT_ID_ANDROID);
-			
-			String validMsg = projectService.checkValidData(result);
-			
-			if (isEmpty(validMsg)) {
-				if (CoConstDef.FLAG_YES.equals(zipFlag)) {
-					fileId = projectService.makeZipFileId(result, projectDetail);
-				} else {
-					try {
-						String contents = projectService.makeNoticeFileContents(result);
-						fileId = projectService.makeSupplementFileId(contents, projectDetail);
-					} catch(Exception e) {
-						log.error(e.getMessage());
-					}
-				}
-			} else {
-				return makeJsonResponseHeader(false, validMsg);
-			}
-			
-			if (isEmpty(fileId)){
-				return makeJsonResponseHeader(false, "overflow");
-			}
+			// Authorization check: User must have view permission for the project (enforced by web security context)
+			String fileId = projectService.getSupplementNoticeFileId(prjId, zipFlag);
+			return makeJsonResponseHeader(fileId);
+		} catch (IllegalArgumentException e) {
+			// Validation error - message code 처리
+			String messageCode = e.getMessage();
+			String localizedMessage = getMessage(messageCode);
+			log.error("Validation failed for supplement notice: {}", messageCode);
+			return makeJsonResponseHeader(false, localizedMessage);
+		} catch (CProjectNotFoundException | CSupplementNoticeGenerationException e) {
+			log.error(e.getMessage(), e);
+			return makeJsonResponseHeader(false, e.getMessage());
 		} catch (Exception e) {
 			log.error(e.getMessage(), e);
 			return makeJsonResponseHeader(false, e.getMessage());
 		}
-
-		return makeJsonResponseHeader(fileId);
 	}
 	
 	// 20210715_BOM COMPARE FUNC MOVE (LgeProjectController > ProjectController) >>>
@@ -4942,8 +4923,7 @@ public class ProjectController extends CoTopComponent {
 	}
 	
 	@PostMapping(value=PROJECT.PROJECT_STATUS)
-	public @ResponseBody ResponseEntity<Object> getProjectStatus(@RequestBody Project project, HttpServletRequest req,
-			HttpServletResponse res, Model model) {
+	public @ResponseBody ResponseEntity<Object> getProjectStatus(@RequestBody Project project, HttpServletRequest req, HttpServletResponse res, Model model) {
 		Map<String, String> map = new HashMap<String, String>();
 		Project prjBean = projectService.getProjectDetail(project);
 		
@@ -5481,8 +5461,7 @@ public class ProjectController extends CoTopComponent {
 	}
 	
 	@PostMapping(value=PROJECT.CHANGE_PROJECT_STATUS)
-	public @ResponseBody ResponseEntity<Object> changeProjectStatus(@RequestBody Project project, HttpServletRequest req,
-			HttpServletResponse res, Model model) {
+	public @ResponseBody ResponseEntity<Object> changeProjectStatus(@RequestBody Project project, HttpServletRequest req, HttpServletResponse res, Model model) {
 		String resCd = "";
 		Map<String, Object> rtnMap = new HashMap<String, Object>();
 		Project prjBean = projectService.getProjectDetail(project);
@@ -5506,8 +5485,7 @@ public class ProjectController extends CoTopComponent {
 						}
 					}
 				} else if (changeCode.equals("2")) {
-					if (!dropFlag && !completeFlag) {
-					} else {
+					if (!dropFlag && !CommonFunction.isAdmin() && prjBean.getStatusPermission() == 0) {
 						notChangeFlag = true;
 						rtnMap.put("notChangePrjId", prjId);
 					}
@@ -5535,6 +5513,9 @@ public class ProjectController extends CoTopComponent {
 						case "1" :
 							param.setIdentificationStatus(CoConstDef.CD_DTL_IDENTIFICATION_STATUS_PROGRESS);
 							if (CommonFunction.isAdmin()) {
+								if (prjBean != null && CoConstDef.FLAG_YES.equals(avoidNull(prjBean.getStatusRequestYn()))) {
+									param.setStatusRequestYn(CoConstDef.FLAG_NO);
+								}
 								if (CoConstDef.CD_DTL_IDENTIFICATION_STATUS_CONFIRM.equals(avoidNull(prjBean.getIdentificationStatus()))) {
 									if (completeFlag) {
 										param.setCompleteYn(CoConstDef.FLAG_NO);
@@ -5615,26 +5596,26 @@ public class ProjectController extends CoTopComponent {
 
 	@PostMapping(value = PROJECT.INIT_AUTO_REVIEW)
     public @ResponseBody ResponseEntity<Object> initAutoReview(@RequestBody Project project, HttpServletRequest req, HttpServletResponse res, Model model) throws SchedulerException {
-        return makeJsonResponseHeader(projectService.initAutoReview(project.getPrjId()), null);
+        return makeJsonResponseHeader(projectService.initAutoReview(project.getPrjId(), null, null), null);
     }
 
 	@PostMapping(value = PROJECT.REVIEW_REPORT)
 	public @ResponseBody ResponseEntity<Object> reviewReport(@RequestBody Project project, HttpServletRequest req, HttpServletResponse res, Model model) throws SchedulerException, IOException {
 		Map<String, String> resMap = new HashMap<>();
-		verificationService.getReviewReportPdfFile(project.getPrjId());
-		resMap.put("isValid", "true");
+		boolean isExists = verificationService.getReviewReportPdfFile(project.getPrjId());
+		resMap.put("isValid", String.valueOf(isExists));
 		return makeJsonResponseHeader(resMap);
 	}
 	
 	@PostMapping(value = PROJECT.REQUEST_PERMISSION)
 	public @ResponseBody ResponseEntity<Object> requestPermission(@RequestBody Project project, HttpServletRequest req, HttpServletResponse res, Model model) {
-		Map<String, Object> map = projectService.requestProjectPermission(project.getPrjId(), loginUserName(), CoConstDef.CD_DTL_IDENTIFICATION_STATUS_REQUEST);
+		Map<String, Object> map = projectService.requestProjectPermission(project.getPrjId(), project.getComment(), loginUserName(), CoConstDef.CD_DTL_IDENTIFICATION_STATUS_REQUEST);
 		return makeJsonResponseHeader(true, null, map);
 	}
 	
 	@PostMapping(value = PROJECT.CANCEL_REQUEST_PERMISSION)
 	public @ResponseBody ResponseEntity<Object> cancelRequestPermission(@RequestBody Project project, HttpServletRequest req, HttpServletResponse res, Model model) {
-		Map<String, Object> map = projectService.requestProjectPermission(project.getPrjId(), loginUserName(), CoConstDef.ACTION_CODE_CANCELED);
+		Map<String, Object> map = projectService.requestProjectPermission(project.getPrjId(), project.getComment(), loginUserName(), CoConstDef.ACTION_CODE_CANCELED);
 		return makeJsonResponseHeader(true, null, map);
 	}
 	
@@ -5644,8 +5625,9 @@ public class ProjectController extends CoTopComponent {
 
 		if (isEmpty(project.getRejPerUserNm())) {
 			if (CollectionUtils.isNotEmpty(prjInfo.getReqPerUserIds())) {
+				String loginUserName = !isEmpty(project.getReviewer()) ? project.getReviewer() : loginUserName();
 				T2Users bean = new T2Users();
-				bean.setUserId(loginUserName());
+				bean.setUserId(loginUserName);
 				bean = userService.getUser(bean);
 				String reviewer = "";
 				if (bean != null) {
@@ -5656,19 +5638,23 @@ public class ProjectController extends CoTopComponent {
 					T2Users user = new T2Users();
 					user.setUserId(userId);
 					user = t2UserService.getUser(user);
-					// update permission status
-					projectService.updateRequestProjectPermission(project.getPrjId(), userId, project.getStatus(), null);
+					// 승인 시에는 권한 검증(addWatcher)이 통과한 뒤에 상태를 변경한다.
+					if (!"APP".equalsIgnoreCase(project.getStatus())) {
+						projectService.updateRequestProjectPermission(project.getPrjId(), userId, project.getStatus(), null);
+					}
 
 					CoMail mailBean = null;
 					reviewer = avoidNull(reviewer, "민경선/책임연구원/SW공학(연)Open Source TP(kyungsun.min)");
 					String en = "";
 					String ko = "";
+					String comment = avoidNull(project.getComment());
 					
 					if (project.getStatus().equalsIgnoreCase("APP")) {
 						// add watcher
 						project.setPrjUserId(userId);
 						project.setPrjDivision(user.getDivision());
 						projectService.addWatcher(project);
+						projectService.updateRequestProjectPermission(project.getPrjId(), userId, project.getStatus(), null);
 						
 						mailBean = new CoMail(CoConstDef.CD_MAIL_PROJECT_APPROVE_PERMISSION);
 						en = messageSource.getMessage("msg.common.approved.permission", null, Locale.ENGLISH);
@@ -5679,13 +5665,18 @@ public class ProjectController extends CoTopComponent {
 						en = messageSource.getMessage("msg.common.reject.permission", null, Locale.ENGLISH);
 						ko = messageSource.getMessage("msg.common.reject.permission", null, Locale.KOREAN);
 					}
-					en = en.replaceAll("Reviewer", reviewer);
-					ko = ko.replaceAll("Reviewer", reviewer);
+					en = en.replaceAll("User", user.getUserName()).replaceAll("Reviewer", reviewer);
+					ko = ko.replaceAll("User", user.getUserName()).replaceAll("Reviewer", reviewer);
+					if (!isEmpty(comment)) {
+						comment += "<br>";
+					}
+					comment += "<p>" + en + "<br>" + ko + "</p>";
 					
 					mailBean.setLoginUserName(userId);
 					mailBean.setParamPrjId(project.getPrjId());
+					mailBean.setParamUserId(loginUserName);
 					mailBean.setReviewer(reviewer);
-					mailBean.setComment("<p>" + en + "<br>" + ko + "</p>");
+					mailBean.setComment(comment);
 					
 					CoMailManager.getInstance().sendMail(mailBean);
 				}
@@ -5719,8 +5710,10 @@ public class ProjectController extends CoTopComponent {
 			String mainGrid = (String) param.get("mainData");
 			
 			Type collectionType = new TypeToken<List<OssComponents>>() {}.getType();
-			List<OssComponents> ossComponents = new ArrayList<>();
-			ossComponents = (List<OssComponents>) fromJson(mainGrid, collectionType);
+			List<OssComponents> ossComponents = (List<OssComponents>) fromJson(mainGrid, collectionType);
+		    if (ossComponents == null) {
+		        ossComponents = new ArrayList<>();
+		    }
 			
 			List<OssComponents> rows = null;
 			if (map.containsKey("rows")) {
@@ -5754,7 +5747,7 @@ public class ProjectController extends CoTopComponent {
 			}
 			
 			// save 3rd oss
-			projectService.registComponentsThird(prjId, identificationSubStatusPartner, ossComponents, thirdPartyList);
+			projectService.registComponentsThird(prjId, identificationSubStatusPartner, ossComponents, thirdPartyList, false);
 			
 			if (getSessionObject(CommonFunction.makeSessionKey(loginUserName(), CoConstDef.SESSION_KEY_NICKNAME_CHANGED, prjId, CoConstDef.CD_DTL_COMPONENT_ID_PARTNER)) != null) {
 				String changedLicenseName = (String) getSessionObject(CommonFunction.makeSessionKey(loginUserName(), CoConstDef.SESSION_KEY_NICKNAME_CHANGED, prjId, CoConstDef.CD_DTL_COMPONENT_ID_PARTNER), true);
@@ -5899,8 +5892,8 @@ public class ProjectController extends CoTopComponent {
 										if (CollectionUtils.isNotEmpty(reportData)) {
 											for (ProjectIdentification oc : reportData) {
 												String comments = oc.getComments();
-												if (!isEmpty(comments.trim())) {
-													comments = comments.trim() + "\n";
+												if (!isEmpty(comments)) {
+													comments = comments + "\n";
 												}
 												comments += "(From " + fileNm + ")";
 												oc.setComments(comments);
@@ -5925,8 +5918,8 @@ public class ProjectController extends CoTopComponent {
 										if (CollectionUtils.isNotEmpty(reportData)) {
 											for (ProjectIdentification oc : reportData) {
 												String comments = oc.getComments();
-												if (!isEmpty(comments.trim())) {
-													comments = comments.trim() + "\n";
+												if (!isEmpty(comments)) {
+													comments = comments + "\n";
 												}
 												comments += "(From " + fileNm + ")";
 												oc.setComments(comments);
@@ -5951,8 +5944,8 @@ public class ProjectController extends CoTopComponent {
 										if (CollectionUtils.isNotEmpty(reportData)) {
 											for (ProjectIdentification oc : reportData) {
 												String comments = oc.getComments();
-												if (!isEmpty(comments.trim())) {
-													comments = comments.trim() + "\n";
+												if (!isEmpty(comments)) {
+													comments = comments + "\n";
 												}
 												comments += "(From " + fileNm + ")";
 												oc.setComments(comments);
@@ -5991,21 +5984,24 @@ public class ProjectController extends CoTopComponent {
 							Map<String, Object> remakeComponentsMap = CommonFunction.remakeMutiLicenseComponents(depOssComponents, ossComponentsLicense);
 							depOssComponents = (List<ProjectIdentification>) remakeComponentsMap.get("mainList");
 							ossComponentsLicense = (List<List<ProjectIdentification>>) remakeComponentsMap.get("subList");
-							projectService.registDepOss(depOssComponents, ossComponentsLicense, project);
+							projectService.registCommentWithNickNameValid(prjId, depOssComponents, ossComponentsLicense, CoConstDef.CD_DTL_COMPONENT_ID_DEP);
+							projectService.registDepOss(depOssComponents, ossComponentsLicense, project, true);
 						}
 						if (isSrcLoaded) {
 							List<List<ProjectIdentification>> ossComponentsLicense = CommonFunction.setOssComponentLicense(srcOssComponents);
 							Map<String, Object> remakeComponentsMap = CommonFunction.remakeMutiLicenseComponents(srcOssComponents, ossComponentsLicense);
 							srcOssComponents = (List<ProjectIdentification>) remakeComponentsMap.get("mainList");
 							ossComponentsLicense = (List<List<ProjectIdentification>>) remakeComponentsMap.get("subList");
-							projectService.registSrcOss(srcOssComponents, ossComponentsLicense, project);
+							projectService.registCommentWithNickNameValid(prjId, srcOssComponents, ossComponentsLicense, CoConstDef.CD_DTL_COMPONENT_ID_SRC);
+							projectService.registSrcOss(srcOssComponents, ossComponentsLicense, project, CoConstDef.CD_DTL_COMPONENT_ID_SRC, true);
 						}
 						if (isBinLoaded) {
 							List<List<ProjectIdentification>> ossComponentsLicense = CommonFunction.setOssComponentLicense(binOssComponents);
 							Map<String, Object> remakeComponentsMap = CommonFunction.remakeMutiLicenseComponents(binOssComponents, ossComponentsLicense);
 							binOssComponents = (List<ProjectIdentification>) remakeComponentsMap.get("mainList");
 							ossComponentsLicense = (List<List<ProjectIdentification>>) remakeComponentsMap.get("subList");
-							projectService.registSrcOss(binOssComponents, ossComponentsLicense, project, CoConstDef.CD_DTL_COMPONENT_ID_BIN);
+							projectService.registCommentWithNickNameValid(prjId, binOssComponents, ossComponentsLicense, CoConstDef.CD_DTL_COMPONENT_ID_BIN);
+							projectService.registSrcOss(binOssComponents, ossComponentsLicense, project, CoConstDef.CD_DTL_COMPONENT_ID_BIN, true);
 						}
 						if (uploadFile != null) {
 							projectService.setFileAddList(uploadFile, project, readType, depComponentCount, srcComponentCount, binComponentCount, isDepLoaded, isSrcLoaded, isBinLoaded);
@@ -6049,5 +6045,38 @@ public class ProjectController extends CoTopComponent {
 			return makeJsonResponseHeader(false, null);
 		}
 		return makeJsonResponseHeader(true, null);
+	}
+	
+	@PostMapping(value = PROJECT.VALIDATE_ANALYSIS_PROGRESS)
+	public @ResponseBody ResponseEntity<Object> validateAnalysisProgress(@RequestBody Map<String, Object> map) {
+		Map<String, Object> rtnMap = projectService.validateAnalysisProgress(map);
+		return makeJsonResponseHeader(true, null, rtnMap);
+	}
+	
+	@SuppressWarnings("unchecked")
+	@PostMapping(value = PROJECT.DEPENDENCY_EXPORT)
+	public void dependencyExport(@RequestBody Map<String, Object> map, HttpServletResponse response) throws IOException {
+		String prjId = String.valueOf(map.getOrDefault("prjId", ""));
+		String mainDataString = String.valueOf(map.getOrDefault("rows", ""));
+		
+		if (isEmpty(mainDataString)) {
+	        return;
+	    }
+		
+		Type collectionType = new TypeToken<List<ProjectIdentification>>() {}.getType();
+	    List<ProjectIdentification> ossComponents = (List<ProjectIdentification>) fromJson(mainDataString, collectionType);
+
+	    String txtContent = projectService.exportDependencyTreeToTxt(prjId, ossComponents);
+
+	    response.setContentType("text/plain");
+	    response.setCharacterEncoding("UTF-8");
+
+	    String fileName = "dependency_tree.txt";
+	    response.setHeader("Content-Disposition", "attachment; filename=\"" + fileName + "\"");
+	    
+	    try (PrintWriter writer = response.getWriter()) {
+	        writer.write(txtContent);
+	        writer.flush();
+	    }
 	}
 }

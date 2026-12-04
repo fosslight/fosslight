@@ -24,8 +24,12 @@ public class CommentsHistory extends ComBean implements Serializable{
 	/** The reference id. */
 	private String referenceId;
 	
+	private String[] referenceIds;
+	
 	/** The reference div. */
 	private String referenceDiv;
+	
+	private String referenceDivFlag;
 	
 	/** The contents. */
 	private String contents;
@@ -81,6 +85,8 @@ public class CommentsHistory extends ComBean implements Serializable{
 	private String recentFlag;
 	
 	private String parameter;
+	
+	private String dashboardYn;
 	
 	/**
 	 * Gets the comm id.
@@ -419,6 +425,30 @@ public class CommentsHistory extends ComBean implements Serializable{
 
 	public void setParameter(String parameter) {
 		this.parameter = parameter;
+	}
+
+	public String getReferenceDivFlag() {
+		return referenceDivFlag;
+	}
+
+	public void setReferenceDivFlag(String referenceDivFlag) {
+		this.referenceDivFlag = referenceDivFlag;
+	}
+
+	public String[] getReferenceIds() {
+		return referenceIds;
+	}
+
+	public void setReferenceIds(String[] referenceIds) {
+		this.referenceIds = referenceIds;
+	}
+
+	public String getDashboardYn() {
+		return dashboardYn;
+	}
+
+	public void setDashboardYn(String dashboardYn) {
+		this.dashboardYn = dashboardYn;
 	}
 	
 }

@@ -20,6 +20,8 @@ public interface ApiProjectMapper {
 	int selectProjectCount(Map<String, Object> paramMap);
 
 	boolean checkProjectExist(Map<String, Object> paramMap);
+
+	boolean checkProjectReadable(Map<String, Object> paramMap);
 	
 	Map<String, Object> selectVerificationCheck(@Param("prjId") String prjId);
 	
@@ -31,8 +33,6 @@ public interface ApiProjectMapper {
 
 	int selectProjectTotalCount(Map<String, Object> paramMap);
 	
-	String findIdentificationMaxNvdInfo(String prjId);
-	
 	List<Map<String, Object>> selectModelList(String prjId);
 	
 	int getCreateProjectCnt(@Param("userId") String userId);
@@ -40,6 +40,8 @@ public interface ApiProjectMapper {
 	int checkProject(Map<String, Object> param);
 	
 	int createProject(Map<String, Object> param);
+
+	int updateProjectBasicInfo(Map<String, Object> param);
 	
 	int makeOssNotice(Map<String, Object> param);
 	

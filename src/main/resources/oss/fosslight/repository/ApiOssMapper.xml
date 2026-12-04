@@ -629,9 +629,43 @@
 			AND CAST(T1.CVSS_SCORE AS FLOAT ) >= CAST(#{cvssScore} AS FLOAT )
 			]]>
         </if>
-        <if test="versionCheck">
-            GROUP BY T1.OSS_NAME
+        <if test="!@oss.fosslight.util.StringUtil@isEmpty(cveId)">
+            AND EXISTS (
+                SELECT 1
+                FROM NVD_DATA_V3 NVD
+                WHERE NVD.CVE_ID = #{cveId}
+                AND NVD.VERSION = CASE WHEN IFNULL(T1.OSS_VERSION, '') = '' THEN NVD.VERSION ELSE T1.OSS_VERSION END
+                AND (
+                    NVD.PRODUCT = T1.OSS_NAME
+                    OR REPLACE(NVD.PRODUCT, '_', ' ') = T1.OSS_NAME
+                    OR EXISTS (
+                        SELECT 1 FROM OSS_NICKNAME NICK
+                        WHERE NICK.OSS_COMMON_ID = T1.OSS_COMMON_ID
+                        AND NICK.OSS_NICKNAME = REPLACE(NVD.PRODUCT, '_', ' ')
+                    )
+                    OR EXISTS (
+                        SELECT 1 FROM OSS_INCLUDE_CPE OIC
+                        WHERE OIC.OSS_COMMON_ID = T1.OSS_COMMON_ID
+                        AND OIC.CPE23URI IS NOT NULL
+                        AND NVD.VENDORPRODUCT = CASE
+                            WHEN OIC.CPE23URI LIKE 'cpe:2.3:%' THEN
+                                CONCAT(SUBSTRING_INDEX(SUBSTRING_INDEX(OIC.CPE23URI, ':', 4), ':', -1),
+                                       '-',
+                                       SUBSTRING_INDEX(SUBSTRING_INDEX(OIC.CPE23URI, ':', 5), ':', -1))
+                            ELSE REPLACE(OIC.CPE23URI, ':', '-')
+                        END
+                    )
+                )
+            )
         </if>
+        <choose>
+            <when test="versionCheck">
+                GROUP BY T1.OSS_NAME
+            </when>
+            <otherwise>
+                GROUP BY T1.OSS_ID
+            </otherwise>
+        </choose>
         <include refid="orderby"/>
         <include refid="limitPage"/>
     </select>
@@ -645,7 +679,7 @@
         , T1.LICENSE_DIV
         , T1.HOMEPAGE
         <choose>
-            <when test="@oss.fosslight.util.StringUtil@notEquals(searchFlag,'N')">
+            <when test="searchFlag">
                 , SUBSTRING_INDEX(T1.DOWNLOAD_LOCATION, ',', 1) AS DOWNLOAD_LOCATION
             </when>
             <otherwise>

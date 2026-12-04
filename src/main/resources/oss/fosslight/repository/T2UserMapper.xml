@@ -130,6 +130,23 @@
         WHERE U.TOKEN = #{token}
       </if>
     </select>
+    
+    <!-- API 관리자 여부 확인 -->
+    <select id="selectApiAdminCount" parameterType="String" resultType="int">
+        SELECT
+            COUNT(1)
+        FROM
+            T2_USERS U
+            INNER JOIN T2_AUTHORITIES A ON U.USER_ID = A.USER_ID
+        WHERE
+            U.TOKEN = #{token}
+            AND U.USE_YN = 'Y'
+            AND A.AUTHORITY = 'ROLE_ADMIN'
+            AND (
+                U.EXPIRE_DATE IS NULL
+                OR DATE(U.EXPIRE_DATE) >= CURDATE()
+            )
+    </select>
     <!-- 특정 권한 사용자 목록 가져오기 -->
     <select id="getAuthorityUsers" parameterType="String" resultType="oss.fosslight.domain.T2Users"> 
         SELECT
@@ -375,6 +392,17 @@
 <!-- 	WHERE A.USE_YN = 'Y' --> 
 	ORDER BY DIVISION, A.USER_NAME
 	</select>
+
+	<select id="selectAllUsersBasic" resultType="oss.fosslight.domain.T2Users">
+		SELECT
+			USER_ID,
+			USER_NAME,
+			EMAIL,
+			DIVISION,
+			USE_YN
+		FROM T2_USERS
+		ORDER BY DIVISION, USER_NAME
+	</select>
 	
 	<select id="selectCheckEmail" parameterType="String" resultType="oss.fosslight.domain.T2Users"> 
     /*email check*/
@@ -441,6 +469,14 @@
         WHERE 
         	USER_ID = #{userId}
     </update>
+
+	<update id="updateUserDivisionByUserId">
+		UPDATE T2_USERS
+		SET DIVISION = #{division}
+			, MODIFIER = #{modifier}
+			, MODIFIED_DATE = NOW()
+		WHERE USER_ID = #{userId}
+	</update>
     
     <select id="selectUnusedDivisionUserList" parameterType="string" resultType="oss.fosslight.domain.T2Users">
     	SELECT *

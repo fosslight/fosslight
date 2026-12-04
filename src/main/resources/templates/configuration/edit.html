@@ -11,12 +11,18 @@
                 <div class="row">
                     <div class="col-md-6">
                         <div class="card card-outline card-dark submit-form">
-                            <div class="card-header d-flex">
-                                <div class="card-title">User Info</div>
-                                <div class="d-flex-align" style="margin-left: auto;">
-                                    <span class="d-flex-align ml-1 px-2" style="cursor: pointer;" id="change" th:onclick="|fn.changePassword()|" titie="Save">
-                                        <i class="fas fa-save customIcon4"></i>
-                                    </span>
+                            <div class="card-header d-flex align-items-center">
+                                <div class="card-title mb-0">User Info</div>
+                                <div class="d-flex align-items-center" style="margin-left: auto;">
+                                    <span class="d-flex-align px-2" style="cursor: pointer;" id="change" th:onclick="|fn.changePassword()|" title="Save">
+							            <i class="fas fa-save customIcon4"></i>
+							        </span>
+							        <div class="ml-3 position-relative">
+							            <a class="help-link dropdown-toggle" data-toggle="dropdown" href="#" role="button" aria-haspopup="true" aria-expanded="false" th:text="|Help|"></a>
+							            <div class="dropdown-menu dropdown-menu-right mt-0">
+							                <a class="dropdown-item" href="#" th:onclick="|openHelpGuideLink('User_Settings_Main')|" th:text="|How to use FossLight Hub|"></a>
+							            </div>
+							        </div>
                                 </div>
                             </div>
                             <div class="card-body">
@@ -24,7 +30,7 @@
                                     <div class="col-12">
                                         <label th:text="|User Name|"></label>
                                         <div class="input-group">
-                                            <input class="form-control" type="text" name="userName" th:value="${userInfo?.userName}" >
+                                            <input class="form-control" type="text" name="userName" th:value="${userInfo?.userName}" readonly>
                                         </div>
                                     </div>
                                 </div>
@@ -49,14 +55,16 @@
                                     </div>
                                 </th:block>
                                 <div class="row form-group">
-                                	<div class="col-12">
+                                	<div class="col-lg-12">
                                 		<label th:text="|Token|"></label>
-                                		<div class="input-group">
+                                		<button type="button" class="btn btn-sm btn-outline-danger ml-2 mb-1" th:onclick="|fn.procToken('CREATE')|">Create Token<i class="fas fa-key ml-1"></i></button>
+                                		<div class="input-group mb-1">
                                             <input class="form-control" type="text" id="token" th:value="${userInfo?.token}" readonly/>
                                             <div class="input-group-append">
                                             	<button class="btn btn-block btn-secondary btn-sm" type="button" th:onclick="|fn.copy()|" th:disabled="${userInfo?.token == null}"><i class="far fa-copy customIcon2 m-1"></i></button>
                                             </div>
                                         </div>
+                                        <span th:if="${userInfo?.expireDate != null}" id="expireDate" th:classappend="${userInfo.expireDate < #temporals.format(#temporals.createNow(), 'yyyy-MM-dd')} ? 'text-danger ml-1' : 'text-primary ml-1'" th:text="'Expiration Date : ' + ${userInfo?.expireDate}"></span>
                                 	</div>
                                 </div>
                             </div>
@@ -142,6 +150,8 @@
                     </div>
                 </div>
             </div>
+            
+            <th:block th:replace="fragments/common-fragments :: loadingWrapFragment"></th:block>
         </section>
     </div>
 </div>

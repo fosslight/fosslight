@@ -311,6 +311,15 @@ var fn = {
 			multiple:false,
 			dragDrop:true,
 			fileName:'myfile',
+			onSelect: function(files) {
+				for (var i = 0; i < files.length; i++) {
+					if (Number(files[i].size) === 0) {
+						alertify.alert([[#{msg.file.upload.size.zero}]], function(){});
+						return false;
+					}
+				}
+				return true;
+			},
 			allowedTypes:accept1,
 			sequential:true,
 			sequentialCount:1,
@@ -327,7 +336,7 @@ var fn = {
 					$('.ajax-file-upload-statusbar').fadeOut('slow');
 					$('.ajax-file-upload-statusbar').remove();
 				} else {
-					if (result[0] == "FILE_SIZE_LIMIT_OVER") {
+					if (typeof result[0] === "string" && typeof result[1] === "string" && typeof result[2] === "undefined") {
 						alertify.alert(result[1], function(){
 							$('.ajax-file-upload-statusbar').fadeOut('slow');
 							$('.ajax-file-upload-statusbar').remove();
@@ -453,7 +462,7 @@ var fn = {
 	// 저장
 	saveSubmit : function(){
 		var editorVal = $("#editor").summernote('code');
-		if ("" != $(editorVal).text().trim() || $(editorVal).find('img').length > 0) {
+		if (hasEditorContent(editorVal)) {
 			$('input[name=comment]').val(replaceWithLink(editorVal));
 		} else {
 			$('input[name=comment]').val("");
@@ -1195,18 +1204,18 @@ var fn = {
 		}
 		
     	var gridList = $("#srcList");
-        var targetGird = "srcList";
+        var targetGrid = "srcList";
 
         var selarrrow = gridList.jqGrid("getGridParam", "selarrrow");
         var rowCheckedArr = [];
         for(var i=0; i<selarrrow.length; i++){
-			if($("input:checkbox[id='jqg_" + targetGird + "_" + selarrrow[i] + "']").is(":checked")){
+			if($("input:checkbox[id='jqg_" + targetGrid + "_" + selarrrow[i] + "']").is(":checked")){
 				rowCheckedArr.push(selarrrow[i]);
 			}
         }
 
         if(rowCheckedArr.length > 0){
-        	src_fn.exitCell(_mainLastsel, targetGird);
+        	src_fn.exitCell(_mainLastsel, targetGrid);
             
             var _popup = null;
             
@@ -1214,7 +1223,7 @@ var fn = {
                 _popup = window.open("", "bulkEditViewSelfPopup", "width=850, height=600, toolbar=no, location=no, left=100, top=100, resizable=yes");
 
                 $("#selfBulkEditForm > input[name=rowId]").val(rowCheckedArr);
-				$("#selfBulkEditForm > input[name=target]").val(targetGird);
+				$("#selfBulkEditForm > input[name=target]").val(targetGrid);
 				$("#selfBulkEditForm > input[name=menu]").val("selfCheck");
 				$("#selfBulkEditForm").submit();
                 
@@ -1226,7 +1235,7 @@ var fn = {
                 _popup = window.open("", "bulkEditViewSelfPopup", "width=850, height=600, toolbar=no, location=no, left=100, top=100, resizable=yes");
 
                 $("#selfBulkEditForm > input[name=rowId]").val(rowCheckedArr);
-				$("#selfBulkEditForm > input[name=target]").val(targetGird);
+				$("#selfBulkEditForm > input[name=target]").val(targetGrid);
 				$("#selfBulkEditForm > input[name=menu]").val("selfCheck");
 				$("#selfBulkEditForm").submit();
             }
@@ -3419,16 +3428,6 @@ var notice_evt = {
 					fn.downloadNoticeSimple();
 				} else if(type == 'noticeTextSimpleDownload') {
 					fn.downloadNoticeTextSimple();
-				} else if(type == 'spdxSpreadSheet') {
-					fn.downloadSpdxSpreadSheetExcel();
-				} else if(type == 'spdxRdf') {
-					fn.downloadSpdxRdf();
-				} else if(type == 'spdxTag') {
-					fn.downloadSpdxTag();
-				} else if(type == 'spdxJson') {
-					fn.downloadSpdxJson();
-				} else if(type == 'spdxYaml') {
-					fn.downloadSpdxYaml();
 				}
 			}
 		});

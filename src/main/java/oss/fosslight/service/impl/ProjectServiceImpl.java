@@ -7,8 +7,11 @@ package oss.fosslight.service.impl;
 
 import java.io.File;
 import java.io.IOException;
+import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Type;
 import java.math.BigDecimal;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.PreparedStatement;
@@ -18,14 +21,17 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.Date;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Random;
 import java.util.Set;
 import java.util.function.Function;
@@ -36,60 +42,59 @@ import java.util.stream.Collectors;
 
 import javax.annotation.PostConstruct;
 
+import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.gson.reflect.TypeToken;
 import org.apache.commons.collections.MapUtils;
 import org.apache.commons.collections4.CollectionUtils;
+import org.apache.commons.lang3.exception.ExceptionUtils;
 import org.apache.commons.text.StringEscapeUtils;
+import org.apache.ibatis.exceptions.PersistenceException;
 import org.apache.ibatis.session.ExecutorType;
 import org.apache.ibatis.session.SqlSession;
 import org.apache.ibatis.session.SqlSessionFactory;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.core.env.Environment;
+import org.springframework.core.io.Resource;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
+import org.springframework.web.client.RestTemplate;
 import org.springframework.web.util.HtmlUtils;
 
 import lombok.extern.slf4j.Slf4j;
 import oss.fosslight.CoTopComponent;
+import oss.fosslight.api.advice.CProjectNotFoundException;
+import oss.fosslight.api.advice.CSupplementNoticeGenerationException;
+import oss.fosslight.util.OssComponentUtil;
 import oss.fosslight.common.CoCodeManager;
 import oss.fosslight.common.CoConstDef;
 import oss.fosslight.common.CommonFunction;
-import oss.fosslight.domain.CoMail;
-import oss.fosslight.domain.CoMailManager;
-import oss.fosslight.domain.CommentsHistory;
-import oss.fosslight.domain.History;
-import oss.fosslight.domain.LicenseMaster;
-import oss.fosslight.domain.OssComponents;
-import oss.fosslight.domain.OssComponentsLicense;
-import oss.fosslight.domain.OssLicense;
-import oss.fosslight.domain.OssMaster;
-import oss.fosslight.domain.OssNotice;
-import oss.fosslight.domain.PartnerMaster;
-import oss.fosslight.domain.Project;
-import oss.fosslight.domain.ProjectIdentification;
-import oss.fosslight.domain.ProjectIdentificationTree;
-import oss.fosslight.domain.T2File;
-import oss.fosslight.domain.T2Users;
-import oss.fosslight.domain.UploadFile;
+import oss.fosslight.domain.*;
 import oss.fosslight.repository.CodeMapper;
 import oss.fosslight.repository.PartnerMapper;
 import oss.fosslight.repository.ProjectMapper;
 import oss.fosslight.repository.T2UserMapper;
-import oss.fosslight.service.CacheService;
 import oss.fosslight.service.CommentService;
 import oss.fosslight.service.FileService;
 import oss.fosslight.service.HistoryService;
 import oss.fosslight.service.OssService;
+import oss.fosslight.service.OsvDataService;
 import oss.fosslight.service.PartnerService;
 import oss.fosslight.service.ProjectService;
 import oss.fosslight.service.T2UserService;
 import oss.fosslight.service.VerificationService;
-import oss.fosslight.service.VulnerabilityService;
 import oss.fosslight.util.DateUtil;
+import oss.fosslight.util.ExcelDownLoadUtil;
 import oss.fosslight.util.FileUtil;
 import oss.fosslight.util.StringUtil;
 import oss.fosslight.validation.T2CoValidationConfig;
@@ -106,7 +111,9 @@ public class ProjectServiceImpl extends CoTopComponent implements ProjectService
 	@Autowired private CommentService commentService;
 	@Autowired private T2UserService t2UserService;
 	@Autowired private PartnerService partnerService;
+	@Autowired private ProjectService projectService;
 	@Autowired private HistoryService historyService;
+	@Autowired private OsvDataService osvDataService;
 	
 	// Mapper
 	@Autowired private ProjectMapper projectMapper;
@@ -122,6 +129,13 @@ public class ProjectServiceImpl extends CoTopComponent implements ProjectService
 	private String PASSWORD;
 	
 	@Autowired private SqlSessionFactory sqlSessionFactory;
+	
+	@Value("${fl.scan.service.url:}") private String flScanServiceUrl;
+	private final RestTemplate internalApiRestTemplate;
+	
+	public ProjectServiceImpl(@Qualifier("internalApiRestTemplate") RestTemplate internalApiRestTemplate) {
+        this.internalApiRestTemplate = internalApiRestTemplate;
+    }
 	
 	@PostConstruct
 	public void setResourcePathPrefix(){
@@ -256,8 +270,7 @@ public class ProjectServiceImpl extends CoTopComponent implements ProjectService
 						// Verification Status
 						bean.setVerificationStatus(CoCodeManager.getCodeString(CoConstDef.CD_IDENTIFICATION_STATUS, bean.getVerificationStatus()));
 						// Distribute Status
-						String distributionStatus = CoConstDef.CD_DTL_DISTRIBUTE_STATUS_PROCESS.equals(bean.getDistributionStatus()) 
-														? CoConstDef.CD_DTL_DISTRIBUTE_STATUS_PROGRESS : bean.getDistributionStatus();
+						String distributionStatus = CoConstDef.CD_DTL_DISTRIBUTE_STATUS_PROCESS.equals(bean.getDistributionStatus()) ? CoConstDef.CD_DTL_DISTRIBUTE_STATUS_PROGRESS : bean.getDistributionStatus();
 						bean.setDistributionStatus(CoCodeManager.getCodeString(CoConstDef.CD_DISTRIBUTE_STATUS, distributionStatus));
 						// DIVISION
 						bean.setDivision(CoCodeManager.getCodeString(CoConstDef.CD_USER_DIVISION, bean.getDivision()));
@@ -304,57 +317,166 @@ public class ProjectServiceImpl extends CoTopComponent implements ProjectService
 		return map;
 	}
 	
-	private void checkIfVulnerabilityResolutionIsFixed(Project bean) {
+	private Project checkIfVulnerabilityResolutionIsFixed(Project bean) {
+		Project project = new Project();
+		project.setPrjId(bean.getPrjId());
+		
 		String fixedCvssScore = "";
 		String notFixedCvssScore = "";
 		int fixedCheckCnt = 0;
-		List<OssComponents> securityList = projectMapper.selectVulnerabilityResolutionSecurityList(bean);
+//		Map<String, Object> result = getSecurityGridList(bean, true);
+//		List<OssComponents> securityList = (List<OssComponents>) result.get("fullDiscoveredList");
 		
-		if (securityList != null && !securityList.isEmpty()) {
+		Map<String, Object> securityGridMap = new HashMap<>();
+		ProjectIdentification identification = new ProjectIdentification();
+		identification.setReferenceId(bean.getPrjId());
+		
+		Project prjInfo = projectMapper.selectProjectMaster2(project.getPrjId());
+		if (!prjInfo.getNoticeType().equals(CoConstDef.CD_NOTICE_TYPE_PLATFORM_GENERATED)) {
+			identification.setReferenceDiv(CoConstDef.CD_DTL_COMPONENT_ID_BOM);
+		} else {
+			identification.setReferenceDiv(CoConstDef.CD_DTL_COMPONENT_ID_ANDROID_BOM);
+		}
+		identification.setSkipVulnerabilityResolution(CoConstDef.FLAG_YES);
+		
+		List<Vulnerability> securityList = projectMapper.selectSecurityListForProject(identification);
+		List<OssComponents> securityDatalist = projectMapper.getSecurityDataList(identification);
+		
+		int securityIdx = 1;
+		if (CollectionUtils.isNotEmpty(securityList)) {
+			securityIdx += securityList.size();
+		}
+		
+		if (CollectionUtils.isNotEmpty(securityDatalist)) {
+			for (OssComponents oss : securityDatalist) {
+				String key = "";
+				if (!isEmpty(oss.getOssVersion())) {
+					key = (oss.getOssName() + "_" + oss.getOssVersion() + "_" + oss.getCveId() + "_" + oss.getCvssScore()).toUpperCase();
+				} else {
+					key = (oss.getOssName() + "_" + avoidNull(oss.getOssVersion()) + "_" + oss.getCvssScore()).toUpperCase();
+				}
+				securityGridMap.put(key, oss);
+			}
+		}
+		
+		List<OssComponents> osvDataList = osvDataService.getSecurityVulnerabilityList(securityGridMap, identification, bean.getPrjId(), securityIdx, true);
+		List<Vulnerability> osvSecurityDataList = null;
+		if (CollectionUtils.isNotEmpty(osvDataList)) {
+			osvSecurityDataList = CollectionUtils.isEmpty(osvDataList) ? new ArrayList<>() :
+								    osvDataList.stream()
+								        .map(osvData -> {
+								            Vulnerability vuln = new Vulnerability();
+								            vuln.setOssName(osvData.getOssName());
+								            vuln.setOssVersion(osvData.getOssVersion());
+								            vuln.setCveId(osvData.getCveId());
+								            vuln.setCvssScore(osvData.getCvssScore());
+								            vuln.setVulnerabilityResolution(osvData.getVulnerabilityResolution());
+								            vuln.setGroupKeyId(osvData.getGroupKeyId());
+								            return vuln;
+								        })
+								        .collect(Collectors.toList());
+		}
+		if (osvSecurityDataList != null) {
+			if (CollectionUtils.isNotEmpty(securityList)) {
+				Set<String> existingKeys = new HashSet<>();
+				for (Vulnerability item : securityList) {
+					item.setGroupKeyId(item.getCveId());
+				    String uniqueKey = generateKey(item.getOssName(), item.getOssVersion(), item.getCveId(), null);
+				    existingKeys.add(uniqueKey);
+				}
+				for (Vulnerability item : osvSecurityDataList) {
+					String uniqueKey = generateKey(item.getOssName(), item.getOssVersion(), item.getCveId(), null);
+					if (existingKeys.add(uniqueKey)) {
+						securityList.add(item);
+					}
+				}
+				securityList.sort(Comparator
+						.comparing(Vulnerability::getOssName, Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER))
+						.thenComparing(Vulnerability::getOssVersion, Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER))
+						.thenComparing(Vulnerability::getGroupKeyId, Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER))
+						.thenComparing(item -> {
+					        String cveId = item.getCveId();
+					        String groupKeyId = item.getGroupKeyId();
+					        return (!isEmpty(cveId) && !isEmpty(groupKeyId) && cveId.trim().equalsIgnoreCase(groupKeyId.trim())) ? 0 : 1;
+						})
+						.thenComparing(Vulnerability::getCveId, Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER))
+					);
+			} else {
+				securityList = new ArrayList<>();
+				securityList.addAll(osvSecurityDataList);
+			}
+		}
+		
+		OssComponents ossComponents = null;
+		for (Vulnerability pi : securityList) {
+			boolean hasEmpty = isEmpty(pi.getOssVersion()) ? true : false;
+			String key = (pi.getOssName() + "_" + pi.getOssVersion() + "_" + pi.getCveId() + "_" + pi.getCvssScore()).toUpperCase();
+			if (!hasEmpty) {
+				ossComponents = (OssComponents) securityGridMap.get(key);
+				if (ossComponents != null) {
+					pi.setVulnerabilityResolution(ossComponents.getVulnerabilityResolution());
+				}
+				ossComponents = null;
+			}
+		}
+		
+		if (CollectionUtils.isNotEmpty(securityList)) {
 			int emptyVersionCnt = securityList.stream().filter(e -> isEmpty(e.getOssVersion())).collect(Collectors.toList()).size();
-			int securityListCnt = securityList.stream().filter(e -> !isEmpty(e.getOssVersion()) && Float.valueOf(e.getCvssScore()) >= bean.getStandardScore()).collect(Collectors.toList()).size();
+			int invalidScoreCnt = securityList.stream().filter(e -> !isEmpty(e.getOssVersion()) && !CommonFunction.isBigDecimal(e.getCvssScore())).collect(Collectors.toList()).size();;
+			int securityListCnt = securityList.stream().filter(e -> !isEmpty(e.getOssVersion()) && CommonFunction.isBigDecimal(e.getCvssScore()) && Float.valueOf(e.getCvssScore()) >= bean.getStandardScore()).collect(Collectors.toList()).size();
 			
-			for (OssComponents oc : securityList) {
-				if (oc.getVulnerabilityResolution().equalsIgnoreCase("Fixed")) {
+			for (Vulnerability oc : securityList) {
+				if (!CommonFunction.isBigDecimal(oc.getCvssScore())) {
+					continue;
+				}
+				if (avoidNull(oc.getVulnerabilityResolution()).equalsIgnoreCase("Fixed")) {
 					fixedCheckCnt++;
 					continue;
 				} else {
-					if (!isEmpty(notFixedCvssScore)) {
+					if (!isEmpty(notFixedCvssScore) && !isEmpty(oc.getCvssScore())) {
 						if (new BigDecimal(oc.getCvssScore()).compareTo(new BigDecimal(notFixedCvssScore)) > 0) {
 							notFixedCvssScore = oc.getCvssScore();
 						}
 					} else {
-						notFixedCvssScore = oc.getCvssScore();
+						if (!isEmpty(oc.getCvssScore())) {
+							notFixedCvssScore = oc.getCvssScore();
+						}
 					}
 				}
 				
-				if (!oc.getVulnerabilityResolution().equalsIgnoreCase("Fixed")) {
-					if (isEmpty(fixedCvssScore)) {
+				if (!avoidNull(oc.getVulnerabilityResolution()).equalsIgnoreCase("Fixed")) {
+					if (isEmpty(fixedCvssScore) && !isEmpty(oc.getCvssScore())) {
 						fixedCvssScore = oc.getCvssScore();
 					} else {
-						if (new BigDecimal(oc.getCvssScore()).compareTo(new BigDecimal(fixedCvssScore)) > 0) {
-							fixedCvssScore = oc.getCvssScore();
+						if (!isEmpty(fixedCvssScore) && !isEmpty(oc.getCvssScore())) {
+							if (new BigDecimal(oc.getCvssScore()).compareTo(new BigDecimal(fixedCvssScore)) > 0) {
+								fixedCvssScore = oc.getCvssScore();
+							}
 						}
 					}
 				}
 			}
 			
-			if (emptyVersionCnt == securityList.size()) {
-				bean.setSecCode("notFixed");
-				bean.setCvssScore(notFixedCvssScore);
+			if (emptyVersionCnt == (securityList.size() - invalidScoreCnt)) {
+				project.setSecCode("notFixed");
+				project.setCvssScore(notFixedCvssScore);
 			} else {
-				if (fixedCheckCnt > 0 && fixedCheckCnt == securityListCnt) {
-					bean.setSecCode("Fixed");
-					bean.setCvssScore(fixedCvssScore);
+				if (fixedCheckCnt > 0 && fixedCheckCnt == (securityListCnt - invalidScoreCnt)) {
+					project.setSecCode("Fixed");
+					project.setCvssScore(fixedCvssScore);
 				} else {
-					bean.setSecCode("notFixed");
-					bean.setCvssScore(notFixedCvssScore);
+					project.setSecCode("notFixed");
+					project.setCvssScore(notFixedCvssScore);
 				}
 			}
+		} else {
+			
 		}
 		
-		bean.setCvssScore(avoidNull(bean.getCvssScore(), CoConstDef.FLAG_NO));
-		bean.setSecCode(avoidNull(bean.getSecCode(), CoConstDef.FLAG_NO));
+		project.setCvssScore(avoidNull(project.getCvssScore(), CoConstDef.FLAG_NO));
+		project.setSecCode(avoidNull(project.getSecCode(), CoConstDef.FLAG_NO));
+		
+		return project;
 	}
 
 	@Override
@@ -399,15 +521,15 @@ public class ProjectServiceImpl extends CoTopComponent implements ProjectService
 
 		// file
 		if (!isEmpty(project.getSrcCsvFileId())) {
-			project.setCsvFile(projectMapper.selectCsvFile(project.getSrcCsvFileId()));
+			project.setCsvFile(projectMapper.selectCsvFile(project.getPrjId(), CoConstDef.CD_DTL_COMPONENT_ID_SRC, project.getSrcCsvFileId()));
 		}
 		
 		if (!isEmpty(project.getDepCsvFileId())) {
-			project.setDepCsvFile(projectMapper.selectCsvFile(project.getDepCsvFileId()));
+			project.setDepCsvFile(projectMapper.selectCsvFile(project.getPrjId(), CoConstDef.CD_DTL_COMPONENT_ID_DEP, project.getDepCsvFileId()));
 		}
 		
 		if (!isEmpty(project.getBinCsvFileId())) {
-			project.setBinCsvFile(projectMapper.selectCsvFile(project.getBinCsvFileId()));
+			project.setBinCsvFile(projectMapper.selectCsvFile(project.getPrjId(), CoConstDef.CD_DTL_COMPONENT_ID_BIN, project.getBinCsvFileId()));
 		}
 		
 		if (!isEmpty(project.getBinBinaryFileId())) {
@@ -422,7 +544,7 @@ public class ProjectServiceImpl extends CoTopComponent implements ProjectService
 		}
 		
 		if (!isEmpty(project.getScrtCsvFileId())) {
-			project.setScrtCsvFile(projectMapper.selectCsvFile(project.getScrtCsvFileId()));
+			project.setScrtCsvFile(projectMapper.selectCsvFile(project.getPrjId(), null, project.getScrtCsvFileId()));
 		}
 		
 		//  button(삭제/복사/저장) view 여부
@@ -559,6 +681,73 @@ public class ProjectServiceImpl extends CoTopComponent implements ProjectService
 			Map<String, String> obligationTypeMergeMap = new HashMap<>();
 			final String reqMergeFlag = identification.getMerge();
 			
+			List<Vulnerability> securityDataList = projectMapper.selectMaxScoreSecurityListForProject(identification);
+			List<OssComponents> osvDataList = osvDataService.getSecurityVulnerabilityList(null, identification, identification.getReferenceId(), 1, false);
+			List<Vulnerability> osvSecurityDataList = null;
+			
+			if (CollectionUtils.isNotEmpty(osvDataList)) {
+				osvSecurityDataList = CollectionUtils.isEmpty(osvDataList) ? new ArrayList<>() :
+									    osvDataList.stream()
+									        .map(osvData -> {
+									            Vulnerability vuln = new Vulnerability();
+									            vuln.setOssName(osvData.getOssName());
+									            vuln.setOssVersion(osvData.getOssVersion());
+									            vuln.setCveId(osvData.getCveId());
+									            vuln.setCvssScore(osvData.getCvssScore());
+									            vuln.setVulnerabilityResolution(osvData.getVulnerabilityResolution());
+									            vuln.setGroupKeyId(osvData.getGroupKeyId());
+									            return vuln;
+									        })
+									        .collect(Collectors.toList());
+			}
+			
+			Map<String, Vulnerability> securityDataMap = new HashMap<>();
+			if (CollectionUtils.isNotEmpty(securityDataList) || CollectionUtils.isNotEmpty(osvSecurityDataList)) {
+				if (CollectionUtils.isEmpty(securityDataList)) {
+					securityDataList = new ArrayList<>();
+					securityDataList.addAll(osvSecurityDataList);
+				} else {
+					if (CollectionUtils.isNotEmpty(osvSecurityDataList)) {
+						Set<String> existingKeys = new HashSet<>();
+						for (Vulnerability item : securityDataList) {
+							item.setGroupKeyId(item.getCveId());
+						    String uniqueKey = generateKey(item.getOssName(), item.getOssVersion(), item.getCveId(), null);
+						    existingKeys.add(uniqueKey);
+						}
+						for (Vulnerability item : osvSecurityDataList) {
+							String uniqueKey = generateKey(item.getOssName(), item.getOssVersion(), item.getCveId(), null);
+							if (existingKeys.add(uniqueKey)) {
+								securityDataList.add(item);
+							}
+						}
+						securityDataList.sort(Comparator
+								.comparing(Vulnerability::getOssName, Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER))
+								.thenComparing(Vulnerability::getOssVersion, Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER))
+								.thenComparing(Vulnerability::getGroupKeyId, Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER))
+								.thenComparing(item -> {
+							        String cveId = item.getCveId();
+							        String groupKeyId = item.getGroupKeyId();
+							        return (!isEmpty(cveId) && !isEmpty(groupKeyId) && cveId.trim().equalsIgnoreCase(groupKeyId.trim())) ? 0 : 1;
+								})
+								.thenComparing(Vulnerability::getCveId, Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER))
+							);
+					}
+				}
+				
+				securityDataMap = securityDataList.stream()
+								        .filter(v -> !"Fixed".equalsIgnoreCase(v.getVulnerabilityResolution()))
+								        .filter(v -> !isEmpty(v.getCvssScore()))
+								        .collect(Collectors.toMap(
+								            v -> (v.getOssName() + "_" + avoidNull(v.getOssVersion())).toUpperCase(),
+								            v -> v,
+								            (existing, replacement) -> {
+								            	double score1 = CommonFunction.isBigDecimal(existing.getCvssScore()) ? Double.parseDouble(String.valueOf(existing.getCvssScore())) : 0.0;
+								                double score2 = CommonFunction.isBigDecimal(replacement.getCvssScore()) ? Double.parseDouble(String.valueOf(replacement.getCvssScore())) : 0.0;
+								                return score1 >= score2 ? existing : replacement;
+								            }
+								        ));
+			}
+			
 			if (CoConstDef.CD_DTL_COMPONENT_ID_BOM.equals(identification.getReferenceDiv())) {
 				list = projectMapper.selectBomList(identification);
 				final Comparator<ProjectIdentification> compare = Comparator
@@ -630,25 +819,6 @@ public class ProjectServiceImpl extends CoTopComponent implements ProjectService
 					}
 					bomLicenses.add(ocl);
 					bomLicenseMap.put(key, bomLicenses);
-				});
-				
-				Map<String, OssMaster> vulnerabilityInfoMap = new HashMap<>();
-				Set<String> uniqueKeys = new HashSet<>();
-				for (ProjectIdentification ll : list) {
-				    if (isEmpty(ll.getOssName()) || "-".equals(ll.getOssName()) || CoConstDef.FLAG_YES.equals(avoidNull(ll.getExcludeYn()))) {
-				        continue;
-				    }
-
-				    String ossVersion = avoidNull(ll.getOssVersion());
-				    uniqueKeys.add((ll.getOssName() + "_" + ossVersion).toUpperCase());
-				}
-				
-				uniqueKeys.parallelStream().forEach(key -> {
-				    OssMaster ossMaster = buildOssMasterFromKey(key, ossInfoMap);
-				    OssMaster om = CommonFunction.getOssVulnerabilityInfo(ossMaster);
-				    if (om != null && !isEmpty(om.getCvssScore())) {
-				        vulnerabilityInfoMap.put(key, om);
-				    }
 				});
 				
 				for (ProjectIdentification ll : list) {
@@ -733,8 +903,8 @@ public class ProjectServiceImpl extends CoTopComponent implements ProjectService
 						if (ossInfoMap.containsKey(key)) {
 							ossRestriction = ossInfoMap.get(key).getRestriction();
 						}
-						if (vulnerabilityInfoMap.containsKey(key)) {
-							OssMaster om = vulnerabilityInfoMap.get(key);
+						if (securityDataMap.containsKey(key)) {
+							Vulnerability om = securityDataMap.get(key);
 							ll.setCveId(om.getCveId());
 							ll.setCvssScore(om.getCvssScore());
 							ll.setVulnYn(CoConstDef.FLAG_YES);
@@ -862,9 +1032,6 @@ public class ProjectServiceImpl extends CoTopComponent implements ProjectService
 					}
 				}
 				
-				uniqueKeys.clear();
-				vulnerabilityInfoMap.clear();
-				
 				// src oss중에서 bat와 merge할 수 있는 동일한 oss에 최신 version 외 라이선스까지 동일한 bat가 존재하는 경우
 				if (!srcSameLicenseMap.isEmpty()) {
 					List<ProjectIdentification> _tmp = new ArrayList<>();
@@ -904,26 +1071,6 @@ public class ProjectServiceImpl extends CoTopComponent implements ProjectService
 						.thenComparing(ProjectIdentification::getHomepage, Comparator.naturalOrder());
 				list.sort(compare);
 				
-				Map<String, OssMaster> vulnerabilityInfoMap = new HashMap<>();
-				Set<String> uniqueKeys = new HashSet<>();
-				for (ProjectIdentification ll : list) {
-				    if (isEmpty(ll.getOssName()) || "-".equals(ll.getOssName()) || CoConstDef.FLAG_YES.equals(avoidNull(ll.getExcludeYn()))) {
-				        continue;
-				    }
-
-				    String ossVersion = avoidNull(ll.getOssVersion());
-				    uniqueKeys.add((ll.getOssName() + "_" + ossVersion).toUpperCase());
-				}
-				
-				uniqueKeys.parallelStream().forEach(key -> {
-				    OssMaster ossMaster = buildOssMasterFromKey(key, ossInfoMap);
-				    OssMaster om = CommonFunction.getOssVulnerabilityInfo(ossMaster);
-				    if (om != null && !isEmpty(om.getCvssScore())) {
-				        vulnerabilityInfoMap.put(key, om);
-				    }
-				});
-				
-				// convert max score
 				List<String> adminCheckList = new ArrayList<>();
 				Map<String, List<OssComponentsLicense>> bomLicenseMap = new HashMap<>();
 				List<OssComponentsLicense> bomLicenseList = projectMapper.selectBomLicenseList(identification);
@@ -940,7 +1087,7 @@ public class ProjectServiceImpl extends CoTopComponent implements ProjectService
 					bomLicenseMap.put(key, bomLicenses);
 				});
 				
-				list.forEach(ll -> {
+				for (ProjectIdentification ll : list) {
 					String ossRestriction = "";
 					String key = (ll.getOssName() + "_" + avoidNull(ll.getOssVersion())).toUpperCase();
 					
@@ -948,8 +1095,8 @@ public class ProjectServiceImpl extends CoTopComponent implements ProjectService
 						ossRestriction = ossInfoMap.get(key).getRestriction();
 					}
 					
-					if (vulnerabilityInfoMap.containsKey(key)) {
-						OssMaster om = vulnerabilityInfoMap.get(key);
+					if (securityDataMap.containsKey(key)) {
+						Vulnerability om = securityDataMap.get(key);
 						ll.setCveId(om.getCveId());
 						ll.setCvssScore(om.getCvssScore());
 						ll.setVulnYn(CoConstDef.FLAG_YES);
@@ -998,10 +1145,7 @@ public class ProjectServiceImpl extends CoTopComponent implements ProjectService
 					if (CoConstDef.FLAG_YES.equals(ll.getAdminCheckYn())) {
 						adminCheckList.add(ll.getComponentId());
 					}
-				});
-				
-				uniqueKeys.clear();
-				vulnerabilityInfoMap.clear();
+				};
 				
 				map.put("rows", list);
 
@@ -1039,26 +1183,7 @@ public class ProjectServiceImpl extends CoTopComponent implements ProjectService
 			list = projectMapper.selectIdentificationGridList(identification);
 			list.sort(Comparator.comparing(ProjectIdentification::getComponentId));
 			
-			Map<String, OssMaster> vulnerabilityInfoMap = new HashMap<>();
 			if (list != null && !list.isEmpty()) {
-				Set<String> uniqueKeys = new HashSet<>();
-				for (ProjectIdentification ll : list) {
-				    if (isEmpty(ll.getOssName()) || "-".equals(ll.getOssName()) || CoConstDef.FLAG_YES.equals(avoidNull(ll.getExcludeYn()))) {
-				        continue;
-				    }
-
-				    String ossVersion = avoidNull(ll.getOssVersion());
-				    uniqueKeys.add((ll.getOssName() + "_" + ossVersion).toUpperCase());
-				}
-				
-				uniqueKeys.parallelStream().forEach(key -> {
-				    OssMaster ossMaster = buildOssMasterFromKey(key, ossInfoMap);
-				    OssMaster om = CommonFunction.getOssVulnerabilityInfo(ossMaster);
-				    if (om != null && !isEmpty(om.getCvssScore())) {
-				        vulnerabilityInfoMap.put(key, om);
-				    }
-				});
-				
 				ProjectIdentification param = new ProjectIdentification();
 				OssMaster ossParam = new OssMaster();
 				Map<String, Object> ossInfoCheckMap = new HashMap<>();
@@ -1107,17 +1232,14 @@ public class ProjectServiceImpl extends CoTopComponent implements ProjectService
 						ossParam.addOssIdList(project.getOssId());
 					}
 					
-					String key2 = (project.getOssName() + "_" + avoidNull(project.getOssVersion())).toUpperCase();
-					if (vulnerabilityInfoMap.containsKey(key2)) {
-						OssMaster om = vulnerabilityInfoMap.get(key2);
-						project.setCveId(om.getCveId());
-						project.setCvssScore(om.getCvssScore());
-						project.setVulnYn(CoConstDef.FLAG_YES);
-					}
+//					String key2 = (project.getOssName() + "_" + avoidNull(project.getOssVersion())).toUpperCase();
+//					if (securityDataMap.containsKey(key2)) {
+//						Vulnerability om = securityDataMap.get(key2);
+//						project.setCveId(om.getCveId());
+//						project.setCvssScore(om.getCvssScore());
+//						project.setVulnYn(CoConstDef.FLAG_YES);
+//					}
 				}
-				
-				uniqueKeys.clear();
-				vulnerabilityInfoMap.clear();
 				
 				// oss id로 oss master에 등록되어 있는 라이선스 정보를 취득
 				Map<String, OssMaster> componentOssInfoMap = null;
@@ -1406,35 +1528,6 @@ public class ProjectServiceImpl extends CoTopComponent implements ProjectService
 		return map;
 	}
 
-	private OssMaster buildOssMasterFromKey(String key, Map<String, OssMaster> ossInfoMap) {
-		if (ossInfoMap.containsKey(key)) {
-			return ossInfoMap.get(key);
-		} else {
-			String[] parts = key.split("_", 2);
-		    String ossName = parts[0];
-		    String ossVersion = (parts.length > 1) ? parts[1] : "";
-		    String namePrefix = (ossName + "_").toUpperCase();
-		    
-		    OssMaster ossMaster = null;
-	        for (Map.Entry<String, OssMaster> entry : ossInfoMap.entrySet()) {
-	            if (entry.getKey().startsWith(namePrefix)) {
-	                ossMaster = entry.getValue();
-	                ossMaster.setOssVersionAliases(null);
-	                break;
-	            }
-	        }
-		    
-	        if (ossMaster != null) {
-	        	return ossMaster;
-	        } else {
-	        	ossMaster = new OssMaster();
-	        	ossMaster.setOssName(ossName);
-			    ossMaster.setOssVersion(ossVersion);
-			    return ossMaster;
-	        }
-		}
-	}
-	
 	private String findAddedOssCopyright(String ossId, String licenseId, String ossCopyright) {
 		if (!isEmpty(ossId) && !isEmpty(licenseId)) {
 			OssMaster bean = CoCodeManager.OSS_INFO_BY_ID.get(ossId);
@@ -1675,6 +1768,12 @@ public class ProjectServiceImpl extends CoTopComponent implements ProjectService
 		if (Project.class.equals(param.getClass())) {
 			Project vo = (Project) param;
 			Project prj = getProjectDetail(vo);
+			if (!isEmpty(vo.getLoginUserName())) {
+				prj.setLoginUserName(vo.getLoginUserName());
+			}
+			if (!isEmpty(vo.getModifier())) {
+				prj.setModifier(vo.getModifier());
+			}
 			prj.setModelList(projectMapper.selectModelList(prj.getPrjId()));
 			h.sethKey(prj.getPrjId());
 			h.sethTitle(prj.getPrjName());
@@ -1901,6 +2000,14 @@ public class ProjectServiceImpl extends CoTopComponent implements ProjectService
 					newBean.setDistributeSoftwareType(orgBean.getDistributeSoftwareType());
 				}
 				
+				if (!isEmpty(orgBean.getIdentificationCsvFileId())) {
+					project.setCopyIdentificationCsvFileId(orgBean.getIdentificationCsvFileId());
+					newBean.setIdentificationCsvFileId(fileService.copyPhysicalFile(orgBean.getIdentificationCsvFileId(), null, true));
+					if (!isEmpty(newBean.getIdentificationCsvFileId())) {
+						project.setIdentificationCsvFileId(newBean.getIdentificationCsvFileId());
+					}
+				}
+				
 				if (!isEmpty(orgBean.getSrcCsvFileId())) {
 					newBean.setSrcCsvFileId(fileService.copyPhysicalFile(orgBean.getSrcCsvFileId(), null, true));
 				}
@@ -2093,13 +2200,75 @@ public class ProjectServiceImpl extends CoTopComponent implements ProjectService
 		List<String> ossComponentsIdList = new ArrayList<>();
 		int ossComponentIdx = 1;
 		
+		Map<String, Vulnerability> securityDataMap = new HashMap<>();
+		Map<String, String> fileSeqMap = new HashMap<>();
+		
+		if (!isBom && !isEmpty(project.getCopyIdentificationCsvFileId()) && !isEmpty(project.getIdentificationCsvFileId())) {
+			fileSeqMap = copyProjectFileList(copyPrjId, prjId, project.getCopyIdentificationCsvFileId(), project.getIdentificationCsvFileId());
+		}
+		
 		for (ProjectIdentification ossBean : ossComponents) {
 			ossBean.setReferenceId(prjId);
 			ossBean.setReportFileId(null);
 			ossBean.setComponentIdx(Integer.toString(ossComponentIdx++));
 			ossBean.setCopyrightText(ossBean.getCopyright());
+			if (!isBom) {
+				ossBean.setRefLoadedVal(fileSeqMap.get(ossBean.getRefLoadedVal()));
+			}
 			ossComponentsIdList.add(ossBean.getComponentId());
 			insertOssComponentList.add(ossBean);
+		}
+		
+		if (isBom) {
+			ProjectIdentification identification = new ProjectIdentification();
+			identification.setReferenceId(copyPrjId);
+			identification.setReferenceDiv(project.getReferenceDiv());
+			identification.setStandardScore(Float.valueOf(String.valueOf(CoCodeManager.getCodeExpString(CoConstDef.CD_VULNERABILITY_MAILING_SCORE, CoConstDef.CD_VULNERABILITY_MAILING_SCORE_STANDARD))));
+			
+			List<Vulnerability> securityDataList = projectMapper.selectMaxScoreSecurityListForProject(identification);
+			if (CollectionUtils.isNotEmpty(securityDataList)) {
+				securityDataMap = securityDataList.stream()
+								        .collect(Collectors.toMap(
+								            v -> (v.getOssName() + "_" + avoidNull(v.getOssVersion())).toUpperCase(),
+								            v -> v,
+								            (existing, replacement) -> {
+								            	double score1 = !isEmpty(existing.getCvssScore()) ? Double.parseDouble(String.valueOf(existing.getCvssScore())) : 0.0;
+								                double score2 = (replacement.getCvssScore() != null) ? Double.parseDouble(String.valueOf(replacement.getCvssScore())) : 0.0;
+								                return score1 >= score2 ? existing : replacement;
+								            }
+								        ));
+				
+				List<OssComponents> osvVulnerabilityDataList = osvDataService.getSecurityVulnerabilityList(null, identification, prjId, 1, false);
+	            if (CollectionUtils.isNotEmpty(osvVulnerabilityDataList)) {
+	                for (OssComponents osvComp : osvVulnerabilityDataList) {
+	                    if ("Fixed".equalsIgnoreCase(osvComp.getVulnerabilityResolution())) {
+	                        continue;
+	                    }
+	                    
+	                    String mapKey = (osvComp.getOssName() + "_" + avoidNull(osvComp.getOssVersion())).toUpperCase();
+	                    
+	                    Vulnerability osvVuln = new Vulnerability();
+	                    osvVuln.setOssName(osvComp.getOssName());
+	                    osvVuln.setOssVersion(osvComp.getOssVersion());
+	                    osvVuln.setVersion(osvComp.getOssVersion());
+	                    osvVuln.setCveId(osvComp.getCveId());
+	                    osvVuln.setCvssScore(osvComp.getCvssScore());
+	                    osvVuln.setVulnerabilityResolution(osvComp.getVulnerabilityResolution());
+	                    
+	                    if (securityDataMap.containsKey(mapKey)) {
+	                        Vulnerability existing = securityDataMap.get(mapKey);
+	                        double score1 = CommonFunction.isBigDecimal(existing.getCvssScore()) ? Double.parseDouble(String.valueOf(existing.getCvssScore())) : 0.0;
+	                        double score2 = CommonFunction.isBigDecimal(osvVuln.getCvssScore()) ? Double.parseDouble(String.valueOf(osvVuln.getCvssScore())) : 0.0;
+	                        
+	                        if (score2 > score1) {
+	                            securityDataMap.put(mapKey, osvVuln);
+	                        }
+	                    } else {
+	                        securityDataMap.put(mapKey, osvVuln);
+	                    }
+	                }
+	            }
+			}
 		}
 		
 		OssComponents param = new OssComponents();
@@ -2126,6 +2295,7 @@ public class ProjectServiceImpl extends CoTopComponent implements ProjectService
 		if (!insertOssComponentList.isEmpty()) {
             try (SqlSession sqlSession = sqlSessionFactory.openSession(ExecutorType.BATCH)) {
                 ProjectMapper mapper = sqlSession.getMapper(ProjectMapper.class);
+                PartnerMapper parMapper = sqlSession.getMapper(PartnerMapper.class);
                 ossComponentIdx = 1;
                 
                 int saveCnt = 0;
@@ -2136,7 +2306,7 @@ public class ProjectServiceImpl extends CoTopComponent implements ProjectService
                 	} else {
                 		mapper.insertSrcOssList(bean);
                 	}
-                    if(saveCnt++ == 1000) {
+                    if (saveCnt++ == 1000) {
                         sqlSession.flushStatements();
                         saveCnt = 0;
                     }
@@ -2158,6 +2328,39 @@ public class ProjectServiceImpl extends CoTopComponent implements ProjectService
                 if (saveCnt > 0) {
                     sqlSession.flushStatements();
                 }
+                
+                if (!isBom) {
+        			List<PartnerMaster> partnerList = partnerMapper.selectThirdPartyMapList(copyPrjId);
+                    if (CollectionUtils.isNotEmpty(partnerList)) {
+                    	final List<PartnerMaster> insertPartnerMapList = new ArrayList<>();
+                    	Map<String, Integer> countMap = new HashMap<>();
+                    	
+                    	List<PartnerMaster> partnerCountList = partnerMapper.selectPartnerComponentCount(prjId, CoConstDef.CD_DTL_COMPONENT_ID_PARTNER);
+                    	for (PartnerMaster bean : partnerCountList) {
+                            Integer componentCount = Integer.parseInt(bean.getComponentCount());
+                            countMap.put(bean.getPartnerId(), componentCount);
+                        }
+                    	
+                    	saveCnt = 0;
+                    	for (PartnerMaster bean : insertPartnerMapList) {
+        					bean.setPrjId(prjId);
+        					bean.setComponentCount(String.valueOf(countMap.getOrDefault(bean.getPartnerId(), 0)));
+        					
+        					parMapper.insertPartnerMapList(bean);
+    	                    if (saveCnt++ == 1000) {
+    	                        sqlSession.flushStatements();
+    	                        saveCnt = 0;
+    	                    }
+    	                }
+        				
+    	                if (saveCnt > 0) {
+    	                    sqlSession.flushStatements();
+    	                }
+        				
+        				insertPartnerMapList.clear();
+        			}
+        		}
+                
                 sqlSession.commit();
             }
             
@@ -2167,37 +2370,52 @@ public class ProjectServiceImpl extends CoTopComponent implements ProjectService
             ossComponentsIdList.clear();
         }
 		
-		if (!isBom) {
-			final List<PartnerMaster> insertPartnerMapList = new ArrayList<>();
-			List<PartnerMaster> partnerList = partnerMapper.selectThirdPartyMapList(copyPrjId);
+		if (MapUtils.isNotEmpty(securityDataMap)) {
+            String securityComment = "<p><strong>Added vulnerabilities from Identification</strong>";
+            for (String key : securityDataMap.keySet()) {
+            	Vulnerability vuln = securityDataMap.get(key);
+                securityComment += "<br />" + vuln.getOssName() + " (" + avoidNull(vuln.getOssVersion(), "N/A") + ")";
+            }
+            if (!isEmpty(securityComment)) {
+                securityComment += "</p>";
+                
+                CommentsHistory commHisBean = new CommentsHistory();
+                commHisBean.setReferenceDiv(CoConstDef.CD_DTL_COMMENT_SECURITY_HIS);
+                commHisBean.setReferenceId(prjId);
+                commHisBean.setContents(securityComment);
+                
+                commentService.registComment(commHisBean, false);
+            }
+        }
+	}
+	
+	private Map<String, String> copyProjectFileList(String sourcePrjId, String targetPrjId, String sourceIdentificationCsvFileId, String targetIdentificationCsvFileId) {
+		Map<String, String> fileSeqMap = new HashMap<>();
+		List<Project> sourceProjectFileList = projectMapper.selectProjectFileListForCopy(sourcePrjId, sourceIdentificationCsvFileId);
+		List<T2File> sourceFileList = fileService.getFileInfoList(sourceIdentificationCsvFileId);
+		List<T2File> targetFileList = fileService.getFileInfoList(targetIdentificationCsvFileId);
+		
+		if (CollectionUtils.isNotEmpty(sourceProjectFileList) && CollectionUtils.isNotEmpty(sourceFileList) && CollectionUtils.isNotEmpty(targetFileList)) {
+			sourceProjectFileList.sort(Comparator.comparingLong(p -> Long.parseLong(p.getIdentificationCsvFileSeq())));
 			
-			if (!CollectionUtils.isEmpty(partnerList)) {
-				for (PartnerMaster bean : partnerList) {
-					bean.setPrjId(prjId);
-					insertPartnerMapList.add(bean);	
-				}
+			for (int i = 0; i < sourceFileList.size(); i++) {
+			    fileSeqMap.put(sourceFileList.get(i).getFileSeq(), targetFileList.get(i).getFileSeq());
 			}
 			
-			if (!insertPartnerMapList.isEmpty()) {
-				try (SqlSession sqlSession = sqlSessionFactory.openSession(ExecutorType.BATCH)) {
-					PartnerMapper mapper = sqlSession.getMapper(PartnerMapper.class);
-	                int saveCnt = 0;
-	                for (PartnerMaster bean : insertPartnerMapList) {
-	                    mapper.insertPartnerMapList(bean);
-	                    if(saveCnt++ == 1000) {
-	                        sqlSession.flushStatements();
-	                        saveCnt = 0;
-	                    }
-	                }
-	                if (saveCnt > 0) {
-	                    sqlSession.flushStatements();
-	                }
-	                sqlSession.commit();
-				}
-				
-				insertPartnerMapList.clear();
+			for (Project source : sourceProjectFileList) {
+			    Project target = new Project();
+
+			    target.setPrjId(targetPrjId);
+			    target.setReferenceDiv(source.getReferenceDiv());
+			    target.setIdentificationCsvFileSeq(fileSeqMap.get(source.getIdentificationCsvFileSeq()));
+			    target.setIdentificationCsvFileId(targetIdentificationCsvFileId);
+			    target.setComponentCount(source.getComponentCount());
+
+			    projectMapper.insertFileAddList(target);
 			}
 		}
+		
+		return fileSeqMap;
 	}
 	
 	@Transactional
@@ -2220,20 +2438,20 @@ public class ProjectServiceImpl extends CoTopComponent implements ProjectService
 	@Transactional
 	public void deleteProjectRefFiles(Project projectInfo) {
 		// delete identification files
-		deleteFiles(projectInfo.getCsvFile());
-		deleteFiles(projectInfo.getAndroidCsvFile());
-		deleteFiles(projectInfo.getAndroidNoticeFile());
-		deleteFiles(projectInfo.getAndroidResultFile());
-		deleteFiles(projectInfo.getBinCsvFile());
-		deleteFiles(projectInfo.getBinBinaryFile());
+		deleteFiles(projectInfo.getCsvFile(), null);
+		deleteFiles(projectInfo.getAndroidCsvFile(), null);
+		deleteFiles(projectInfo.getAndroidNoticeFile(), null);
+		deleteFiles(projectInfo.getAndroidResultFile(), null);
+		deleteFiles(projectInfo.getBinCsvFile(), null);
+		deleteFiles(projectInfo.getBinBinaryFile(), null);
 	}
 	
-	private void deleteFiles(List<T2File> list) {
+	private void deleteFiles(List<T2File> list, String flag) {
 		if(list != null) {
 			for(T2File fileInfo : list) {
 				projectMapper.updateDeleteYNByFileSeq(fileInfo);
 				projectMapper.deleteFileBySeq(fileInfo);
-				fileService.deletePhysicalFile(fileInfo, null);
+				fileService.deletePhysicalFile(fileInfo, flag);
 			}
 		}
 	}
@@ -2283,7 +2501,7 @@ public class ProjectServiceImpl extends CoTopComponent implements ProjectService
 	@SuppressWarnings("unchecked")
 	@Override
 	@Transactional
-	public void registComponentsThird(String prjId, String identificationSubStatusPartner, List<OssComponents> ossComponentsList, List<PartnerMaster> thirdPartyList) {
+	public void registComponentsThird(String prjId, String identificationSubStatusPartner, List<OssComponents> ossComponentsList, List<PartnerMaster> thirdPartyList, boolean shouldReset) {
 		// 프로젝트 정보를 취득
 		Project prjBasicInfo = projectMapper.selectProjectMaster(prjId);
 		
@@ -2399,43 +2617,26 @@ public class ProjectServiceImpl extends CoTopComponent implements ProjectService
 			}
 		}
 		
-		List<PartnerMaster> thirdPartyUpdateList = new ArrayList<>();
 		List<PartnerMaster> thirdPartyInsertList = new ArrayList<>();
-		List<String> thirdPartyDeleteList = new ArrayList<>();
-		Map<String, PartnerMaster> deleteCheckMap = new HashMap<>();
-		
 		for (PartnerMaster bean : thirdPartyList) {
-			// 기존에 등록되어 있는 경우는 update
-			if (thirdPartyMap.containsKey(avoidNull(bean.getPartnerId()))) {
-				thirdPartyUpdateList.add(bean);
-			} else {
-				thirdPartyInsertList.add(bean);
-				deleteCheckMap.put(bean.getPartnerId(), bean);
-			}
+		    String partnerId = avoidNull(bean.getPartnerId(), "").trim();
+		    if (!isEmpty(partnerId)) {
+		    	thirdPartyInsertList.add(bean);
+		    }
 		}
-		
-		for (PartnerMaster bean : thirdPartyUpdateList) {
-			deleteCheckMap.put(bean.getPartnerId(), bean);
-		}
-		
-		for (String s : thirdPartyMap.keySet()) {
-			if (!deleteCheckMap.containsKey(s)) {
-				thirdPartyDeleteList.add(s);
-			}
-		}
-		
-		registOssComponentsThird(prjId, prjBasicInfo, updateList, deleteList, insertOssComponentList, insertOssComponentLicenseList, thirdPartyInsertList, thirdPartyDeleteList);
+
+		registOssComponentsThird(prjId, prjBasicInfo, updateList, deleteList, insertOssComponentList, insertOssComponentLicenseList, thirdPartyInsertList);
 	}
 
-	private void registOssComponentsThird(String prjId, Project prjBasicInfo, List<OssComponents> updateList, List<String> deleteList, List<ProjectIdentification> insertOssComponentList,
-			List<OssComponentsLicense> insertOssComponentLicenseList, List<PartnerMaster> thirdPartyInsertList, List<String> thirdPartyDeleteList) {
-		
+	private void registOssComponentsThird(String prjId, Project prjBasicInfo, List<OssComponents> updateList, List<String> deleteList, List<ProjectIdentification> insertOssComponentList, List<OssComponentsLicense> insertOssComponentLicenseList, List<PartnerMaster> thirdPartyInsertList) {
 		try (SqlSession sqlSession = sqlSessionFactory.openSession(ExecutorType.BATCH)) {
 			ProjectMapper mapper = sqlSession.getMapper(ProjectMapper.class);
 			PartnerMapper pMapper = sqlSession.getMapper(PartnerMapper.class);
 			
 			int cnt = 0;
-			// 1) update
+			// =====================================================
+	        // 1. Update existing OSS components
+	        // =====================================================
 			for (OssComponents bean : updateList) {
 				mapper.updatePartnerOssList(bean);
 				if (cnt++ == 1000) {
@@ -2447,8 +2648,9 @@ public class ProjectServiceImpl extends CoTopComponent implements ProjectService
                 sqlSession.flushStatements();
             }
 			
-			cnt = 0;
-			// 2) delete
+			// =====================================================
+	        // 2. Delete removed OSS components and licenses
+	        // =====================================================
 			OssComponents param = new OssComponents();
 			param.setReferenceDiv(CoConstDef.CD_DTL_COMPONENT_ID_PARTNER);
 			param.setReferenceId(prjId);
@@ -2462,6 +2664,10 @@ public class ProjectServiceImpl extends CoTopComponent implements ProjectService
 				sqlSession.flushStatements();
 			}
 			
+			// =====================================================
+	        // 3. Insert new OSS components
+	        // =====================================================
+			cnt = 0;
 			if (!CollectionUtils.isEmpty(insertOssComponentList)) {
 				prjBasicInfo.setReferenceId(prjId);
 				prjBasicInfo.setReferenceDiv(CoConstDef.CD_DTL_COMPONENT_ID_PARTNER);
@@ -2481,6 +2687,9 @@ public class ProjectServiceImpl extends CoTopComponent implements ProjectService
 				insertOssComponentLicenseList.addAll(getInsertOssComponentLicenseList(insertOssComponentList));
 			}
 			
+			// =====================================================
+	        // 4. Insert OSS component licenses
+	        // =====================================================
 			cnt = 0;
             for (OssComponentsLicense bean : insertOssComponentLicenseList) {
                 mapper.registComponentLicense(bean);
@@ -2493,10 +2702,35 @@ public class ProjectServiceImpl extends CoTopComponent implements ProjectService
                 sqlSession.flushStatements();
             }
             
+            // =====================================================
+            // 5. Rebuild PROJECT_PARTNER_MAP
+            // =====================================================
+            
+            // Remove all existing partner mappings for the project
+            pMapper.deletePartnerMapByPrjId(prjId);
+
+            sqlSession.flushStatements();
+            
+            // Retrieve the actual component count per partner
+            // based on the latest OSS_COMPONENTS data
+            Map<String, Integer> countMap = new HashMap<>();
+            List<PartnerMaster> partnerCountList = pMapper.selectPartnerComponentCount(prjId, CoConstDef.CD_DTL_COMPONENT_ID_PARTNER);
+            
+            // Recreate PROJECT_PARTNER_MAP using the partner
+            // information received from the client.
+            // Component counts are calculated from the database
+            // to ensure consistency with OSS_COMPONENTS.
+            for (PartnerMaster bean : partnerCountList) {
+                String partnerId = bean.getPartnerId();
+                Integer componentCount = Integer.parseInt(bean.getComponentCount());
+                countMap.put(partnerId, componentCount);
+            }
+            
 			cnt = 0;
 			for (PartnerMaster bean : thirdPartyInsertList) {
 				bean.setPrjId(prjId);
-				
+				bean.setComponentCount(String.valueOf(countMap.getOrDefault(bean.getPartnerId(), 0)));
+			    
 				pMapper.insertPartnerMapList(bean);
 				if (cnt++ == 1000) {
 					sqlSession.flushStatements();
@@ -2507,16 +2741,6 @@ public class ProjectServiceImpl extends CoTopComponent implements ProjectService
                 sqlSession.flushStatements();
             }
 			
-			cnt = 0;
-			if (!thirdPartyDeleteList.isEmpty()) {
-				PartnerMaster thirdPartyDeleteParam = new PartnerMaster();
-				thirdPartyDeleteParam.setPrjId(prjId);
-				thirdPartyDeleteParam.setThirdPartyPartnerIdList(thirdPartyDeleteList);
-				
-				pMapper.deletePartnerMapList(thirdPartyDeleteParam);
-				sqlSession.flushStatements();
-			}
-			
 			sqlSession.commit();
 		}
 		
@@ -2524,7 +2748,6 @@ public class ProjectServiceImpl extends CoTopComponent implements ProjectService
 		insertOssComponentList.clear();
 		insertOssComponentLicenseList.clear();
 		thirdPartyInsertList.clear();
-		thirdPartyDeleteList.clear();
 	}
 
 	private List<OssComponents> convertOssNickName3rd(List<OssComponents> ossComponents) {
@@ -2590,25 +2813,34 @@ public class ProjectServiceImpl extends CoTopComponent implements ProjectService
 	}
 	
 	@Override
+	public void registDepOss(List<ProjectIdentification> ossComponent,	List<List<ProjectIdentification>> ossComponentLicense, Project project) {
+		registSrcOss(ossComponent, ossComponentLicense, project, CoConstDef.CD_DTL_COMPONENT_ID_DEP, false);
+	}
+
+	@Override
+	public void registDepOss(List<ProjectIdentification> ossComponent, List<List<ProjectIdentification>> ossComponentLicense, Project project, boolean isUploadProcess) {
+		registSrcOss(ossComponent, ossComponentLicense, project, CoConstDef.CD_DTL_COMPONENT_ID_DEP, isUploadProcess);
+	}
+	
+	@Override
 	public void registSrcOss(List<ProjectIdentification> ossComponent, List<List<ProjectIdentification>> ossComponentLicense, Project project) {
 		registSrcOss(ossComponent, ossComponentLicense, project, CoConstDef.CD_DTL_COMPONENT_ID_SRC);
 	}
 	
 	@Override
-	public void registDepOss(List<ProjectIdentification> ossComponent,	List<List<ProjectIdentification>> ossComponentLicense, Project project) {
-		registSrcOss(ossComponent, ossComponentLicense, project, CoConstDef.CD_DTL_COMPONENT_ID_DEP);
+	public void registSrcOss(List<ProjectIdentification> ossComponent, List<List<ProjectIdentification>> ossComponentLicense, Project project, String refDiv) {
+		registSrcOss(ossComponent, ossComponentLicense, project, CoConstDef.CD_DTL_COMPONENT_ID_SRC, false);
 	}
 
 	@Override
 	public void registBinOss(List<ProjectIdentification> ossComponent, List<List<ProjectIdentification>> ossComponentLicense, Project project) {
-		registSrcOss(ossComponent, ossComponentLicense, project, CoConstDef.CD_DTL_COMPONENT_ID_BIN);
+		registSrcOss(ossComponent, ossComponentLicense, project, CoConstDef.CD_DTL_COMPONENT_ID_BIN, false);
 	}
 
 
 	@Override
 	@Transactional
-	public void registSrcOss(List<ProjectIdentification> ossComponent,
-			List<List<ProjectIdentification>> ossComponentLicense, Project project, String refDiv) {
+	public void registSrcOss(List<ProjectIdentification> ossComponent, List<List<ProjectIdentification>> ossComponentLicense, Project project, String refDiv, boolean isUploadProcess) {
 		// 한건도 없을시 프로젝트 마스터 SRC 사용가능여부가 N이면 N 그외 null
 		if (ossComponent.size()==0){
 			Project projectSubStatus = new Project();
@@ -2638,14 +2870,57 @@ public class ProjectServiceImpl extends CoTopComponent implements ProjectService
 			
 			projectSubStatus.setReferenceDiv(refDiv);
 			projectMapper.updateProjectMaster(projectSubStatus);
+		} else {
+			if (CoConstDef.CD_DTL_COMPONENT_ID_DEP.equals(refDiv)) {
+				project.setIdentificationSubStatusDep(CoConstDef.FLAG_YES);
+			} else if (CoConstDef.CD_DTL_COMPONENT_ID_SRC.equals(refDiv)) {
+				project.setIdentificationSubStatusSrc(CoConstDef.FLAG_YES);
+			} else if (CoConstDef.CD_DTL_COMPONENT_ID_BIN.equals(refDiv)) {
+				project.setIdentificationSubStatusBin(CoConstDef.FLAG_YES);
+			} else {
+				project.setIdentificationSubStatusAndroid(CoConstDef.FLAG_YES);
+			}
 		}
 		
 		ossComponent = convertOssNickName(ossComponent);
 		ossComponentLicense = convertLicenseNickName(ossComponentLicense);
 		String refId = project.getReferenceId();
+		List<Project> prjAddList = Optional.ofNullable(project.getPrjAddList()).orElseGet(ArrayList::new);
 		
-		updateOssComponentList(project, refDiv, refId, ossComponent, ossComponentLicense);
+		final int maxRetry = 3;
+		for (int retry = 1; retry <= maxRetry; retry++) {
+			try {
+				updateOssComponentList(project, refDiv, refId, ossComponent, ossComponentLicense, isUploadProcess);
+				break;
+			} catch (PersistenceException e) {
+				String message = ExceptionUtils.getRootCauseMessage(e);
+		        boolean deadlock = message != null && message.contains("Deadlock found");
+		        if (!deadlock) {
+		            throw e;
+		        }
+		        if (retry == maxRetry) {
+		            log.error("Deadlock retry exhausted. referenceId={}", refId, e);
+		            throw e;
+		        }
 
+		        log.warn("Deadlock detected. referenceId={}, retry={}/{}", refId, retry, maxRetry);
+		        try {
+		            Thread.sleep(100L * retry);
+		        } catch (InterruptedException ie) {
+		            Thread.currentThread().interrupt();
+		            throw new RuntimeException(ie);
+		        }
+		    }
+		}
+
+		if (CoConstDef.FLAG_YES.equals(avoidNull(project.getResetFlag()))) {
+			project.setReferenceDiv(refDiv);
+			existsAddList(project);
+		} else {
+			existsAddList(prjAddList);
+			insertAddList(prjAddList);
+		}
+		
 		// delete file
 		if (project.getCsvFile() != null && project.getCsvFile().size() > 0) {
 			deleteUploadFile(project, refDiv);
@@ -2730,12 +3005,12 @@ public class ProjectServiceImpl extends CoTopComponent implements ProjectService
 	@Override
 	@Transactional
 	public void registOss(List<ProjectIdentification> ossComponent, List<List<ProjectIdentification>> ossComponentLicense, String refId, String refDiv) {
-		updateOssComponentList(new Project(), refDiv, refId, ossComponent, ossComponentLicense);
+		updateOssComponentList(new Project(), refDiv, refId, ossComponent, ossComponentLicense, false);
 	}
 
 	@Override
 	@Transactional
-	public void updateOssComponentList(Project project, String refDiv, String refId, List<ProjectIdentification> ossComponent, List<List<ProjectIdentification>> ossComponentLicense) {
+	public void updateOssComponentList(Project project, String refDiv, String refId, List<ProjectIdentification> ossComponent, List<List<ProjectIdentification>> ossComponentLicense, boolean isUploadProcess) {
 		
 		if (isEmpty(refId)) {
 			refId = project.getPrjId();
@@ -2787,146 +3062,138 @@ public class ProjectServiceImpl extends CoTopComponent implements ProjectService
 		
 		int ossComponentIdx = projectMapper.selectOssComponentMaxIdx(project);
 		// Delete project all components and license
-		projectMapper.resetOssComponentsAndLicense(refId, refDiv);
-		
-		// 컴포넌트 등록
-		if (CollectionUtils.isEmpty(ossComponent)) {
-			return;
-		}
+		projectMapper.resetOssComponentsLicense(refId, refDiv);
+		projectMapper.resetOssComponents(refId, refDiv);
 		
 		// loaded components
-		Map<String, Long> refLoadedComponents = ossComponent.stream()
-												.filter(e -> !isEmpty(e.getRefLoadedVal()))
-												.collect(Collectors.groupingBy(
-														ProjectIdentification::getRefLoadedVal,
-								                        Collectors.counting()
-												));
+		Map<String, Long> refLoadedComponents = ossComponent.stream().filter(e -> !isEmpty(e.getRefLoadedVal())).collect(Collectors.groupingBy(ProjectIdentification::getRefLoadedVal, Collectors.counting()));
 		
-		final Map<String, List<OssComponentsLicense>> componentMultiLicenseMap = makeComponentMultiLicenseMap(ossComponentLicense);
-		String componentId;
-		String downloadLocationUrl;
-		String homepageUrl;
-		final List<ProjectIdentification> insertOssComponentListWithComponentId = new ArrayList<>();
-		final List<ProjectIdentification> insertOssComponentList = new ArrayList<>();
-		final List<OssComponentsLicense> insertOssComponentLicenseList = new ArrayList<>();
-		for(ProjectIdentification ossBean : ossComponent) {
-			// oss_id를 다시 찾는다. (oss name과 oss id가 일치하지 않는 경우가 있을 수 있음)
-			ossBean = CommonFunction.findOssIdAndName(ossBean);
-			if (isEmpty(ossBean.getOssId())) {
-				ossBean.setOssId(null);
+		// 컴포넌트 등록
+		if (CollectionUtils.isNotEmpty(ossComponent)) {
+			final Map<String, List<OssComponentsLicense>> componentMultiLicenseMap = makeComponentMultiLicenseMap(ossComponentLicense);
+			String componentId;
+			String downloadLocationUrl;
+			String homepageUrl;
+			final List<ProjectIdentification> insertOssComponentListWithComponentId = new ArrayList<>();
+			final List<ProjectIdentification> insertOssComponentList = new ArrayList<>();
+			final List<OssComponentsLicense> insertOssComponentLicenseList = new ArrayList<>();
+			for(ProjectIdentification ossBean : ossComponent) {
+				// oss_id를 다시 찾는다. (oss name과 oss id가 일치하지 않는 경우가 있을 수 있음)
+				ossBean = CommonFunction.findOssIdAndName(ossBean);
+				if (isEmpty(ossBean.getOssId())) {
+					ossBean.setOssId(null);
+				}
+				downloadLocationUrl = ossBean.getDownloadLocation();
+				if (StringUtil.isEmpty(downloadLocationUrl)) {
+					ossBean.setDownloadLocation("");
+				}
+				homepageUrl = ossBean.getHomepage();
+				if (StringUtil.isEmpty(homepageUrl)) {
+					ossBean.setHomepage("");
+				}
+				if (avoidNull(ossBean.getTlsh()).equalsIgnoreCase("TNULL")) {
+					ossBean.setTlsh("0");
+				}
+				componentId = StringUtil.avoidNull(ossBean.getComponentId(), ossBean.getGridId());
+				
+				// set component licnese
+				if(componentMultiLicenseMap.containsKey(componentId)) {
+					ossBean.setOssComponentsLicenseList(componentMultiLicenseMap.get(componentId));
+				} else {
+					ossBean.addOssComponentsLicense(CommonFunction.reMakeLicenseBean(ossBean, CoConstDef.LICENSE_DIV_SINGLE));
+				}
+				if (!isEmpty(ossBean.getCopyrightText())) {
+					ossBean.setCopyrightText(StringUtils.trimWhitespace(ossBean.getCopyrightText()));
+				}
+				// android project의 경우, bom 처리를 하지 않기 때문에, bom save에서 처리하는 obligation type을 여기서 설정해야한다.
+				if(CoConstDef.CD_DTL_COMPONENT_ID_ANDROID.equals(refDiv)) {
+					ossBean.setObligationType(CommonFunction.checkObligationSelectedLicense(ossBean.getOssComponentsLicenseList()));
+					ossBean.setBomWithAndroidFlag(CoConstDef.FLAG_YES);
+				}
+				
+				ossBean.setReferenceId(refId);
+				ossBean.setReferenceDiv(refDiv);
+				if (StringUtil.isEmpty(ossBean.getComponentIdx())) {
+					ossBean.setComponentIdx(Integer.toString(++ossComponentIdx));
+				}
+				
+				// 신규인 경우만 compoentId를 생성
+				// 업데이트되는 경우 기존 componentId를 그대로 사용한다.(화면에 표시되는 ID로 커뮤니케이션 이력 유지) 
+				if(!componentId.contains(CoConstDef.GRID_NEWROW_DEFAULT_PREFIX)){
+					insertOssComponentListWithComponentId.add(ossBean);
+				} else {
+					insertOssComponentList.add(ossBean);
+				}
 			}
-			downloadLocationUrl = ossBean.getDownloadLocation();
-			if (StringUtil.isEmpty(downloadLocationUrl)) {
-				ossBean.setDownloadLocation("");
-			}
-			homepageUrl = ossBean.getHomepage();
-			if (StringUtil.isEmpty(homepageUrl)) {
-				ossBean.setHomepage("");
-			}
-			if (avoidNull(ossBean.getTlsh()).equalsIgnoreCase("TNULL")) {
-				ossBean.setTlsh("0");
-			}
-			componentId = StringUtil.avoidNull(ossBean.getComponentId(), ossBean.getGridId());
 			
-			// set component licnese
-			if(componentMultiLicenseMap.containsKey(componentId)) {
-				ossBean.setOssComponentsLicenseList(componentMultiLicenseMap.get(componentId));
-			} else {
-				ossBean.addOssComponentsLicense(CommonFunction.reMakeLicenseBean(ossBean, CoConstDef.LICENSE_DIV_SINGLE));
-			}
-			if (!isEmpty(ossBean.getCopyrightText())) {
-				ossBean.setCopyrightText(StringUtils.trimWhitespace(ossBean.getCopyrightText()));
-			}
-			// android project의 경우, bom 처리를 하지 않기 때문에, bom save에서 처리하는 obligation type을 여기서 설정해야한다.
-			if(CoConstDef.CD_DTL_COMPONENT_ID_ANDROID.equals(refDiv)) {
-				ossBean.setObligationType(CommonFunction.checkObligationSelectedLicense(ossBean.getOssComponentsLicenseList()));
-				ossBean.setBomWithAndroidFlag(CoConstDef.FLAG_YES);
-			}
-			
-			ossBean.setReferenceId(refId);
-			ossBean.setReferenceDiv(refDiv);
-			if (StringUtil.isEmpty(ossBean.getComponentIdx())) {
-				ossBean.setComponentIdx(Integer.toString(++ossComponentIdx));
-			}
-			
-			// 신규인 경우만 compoentId를 생성
-			// 업데이트되는 경우 기존 componentId를 그대로 사용한다.(화면에 표시되는 ID로 커뮤니케이션 이력 유지) 
-			if(!componentId.contains(CoConstDef.GRID_NEWROW_DEFAULT_PREFIX)){
-				insertOssComponentListWithComponentId.add(ossBean);
-			} else {
-				insertOssComponentList.add(ossBean);
-			}
+			if (!insertOssComponentList.isEmpty() || !insertOssComponentListWithComponentId.isEmpty()) {
+	            try (SqlSession sqlSession = sqlSessionFactory.openSession(ExecutorType.BATCH)) {
+	                ProjectMapper mapper = sqlSession.getMapper(ProjectMapper.class);
+	                int saveCnt = 0;
+	                for (ProjectIdentification bean : insertOssComponentListWithComponentId) {
+	                    mapper.insertSrcOssList(bean);
+	                    if(saveCnt++ == 200) {
+	                        sqlSession.flushStatements();
+	                        saveCnt = 0;
+	                    }
+	                }
+	                for (ProjectIdentification bean : insertOssComponentList) {
+	                    mapper.insertSrcOssList(bean);
+	                    if(saveCnt++ == 200) {
+	                        sqlSession.flushStatements();
+	                        saveCnt = 0;
+	                    }
+	                }
+	                
+	                if (saveCnt > 0) {
+	                    sqlSession.flushStatements();
+	                }
+	                insertOssComponentLicenseList.addAll(getInsertOssComponentLicenseList(insertOssComponentListWithComponentId));
+	                insertOssComponentLicenseList.addAll(getInsertOssComponentLicenseList(insertOssComponentList));
+	                
+	                saveCnt = 0;
+	                for (OssComponentsLicense bean : insertOssComponentLicenseList) {
+	                    mapper.registComponentLicense(bean);
+	                    if (saveCnt++ == 200) {
+	                        sqlSession.flushStatements();
+	                        saveCnt = 0;
+	                    }
+	                }
+	                if (saveCnt > 0) {
+	                    sqlSession.flushStatements();
+	                }
+	                sqlSession.commit();
+	            }
+	            
+	            insertOssComponentListWithComponentId.clear();
+	            insertOssComponentList.clear();
+	            insertOssComponentLicenseList.clear();
+	        }
 		}
 		
-		if (!insertOssComponentList.isEmpty() || !insertOssComponentListWithComponentId.isEmpty()) {
-            try (SqlSession sqlSession = sqlSessionFactory.openSession(ExecutorType.BATCH)) {
-                ProjectMapper mapper = sqlSession.getMapper(ProjectMapper.class);
-                int saveCnt = 0;
-                for (ProjectIdentification bean : insertOssComponentListWithComponentId) {
-                    mapper.insertSrcOssList(bean);
-                    if(saveCnt++ == 1000) {
-                        sqlSession.flushStatements();
-                        saveCnt = 0;
-                    }
-                }
-                for (ProjectIdentification bean : insertOssComponentList) {
-                    mapper.insertSrcOssList(bean);
-                    if(saveCnt++ == 1000) {
-                        sqlSession.flushStatements();
-                        saveCnt = 0;
-                    }
-                }
-                
-                if (saveCnt > 0) {
-                    sqlSession.flushStatements();
-                }
-                insertOssComponentLicenseList.addAll(getInsertOssComponentLicenseList(insertOssComponentListWithComponentId));
-                insertOssComponentLicenseList.addAll(getInsertOssComponentLicenseList(insertOssComponentList));
-                
-                saveCnt = 0;
-                for (OssComponentsLicense bean : insertOssComponentLicenseList) {
-                    mapper.registComponentLicense(bean);
-                    if (saveCnt++ == 1000) {
-                        sqlSession.flushStatements();
-                        saveCnt = 0;
-                    }
-                }
-                if (saveCnt > 0) {
-                    sqlSession.flushStatements();
-                }
-                sqlSession.commit();
-            }
-            
-            insertOssComponentListWithComponentId.clear();
-            insertOssComponentList.clear();
-            insertOssComponentLicenseList.clear();
-        }
-		
-		if (MapUtils.isNotEmpty(refLoadedComponents)) {
+		if (!isUploadProcess) {
 			List<Project> refLoadedProjectList = projectMapper.selectProjectAddList(refId, refDiv);
 			project.setPrjId(refId);
 			List<Map<String, Object>> refLoadedFileList = projectMapper.selectFileList(project);
 			
 			if (CollectionUtils.isNotEmpty(refLoadedProjectList)) {
 				for (Project refLoadedProject : refLoadedProjectList) {
+					String count = CoConstDef.NUM_ZERO;
 					if (refLoadedComponents.containsKey(refLoadedProject.getReferenceId())) {
-						String count = String.valueOf(refLoadedComponents.get(refLoadedProject.getReferenceId()));
-						refLoadedProject.setComponentCount(count);
-						projectMapper.updateProjectAddList(refLoadedProject);
-					} else {
-						projectMapper.deleteProjectAddList(refId, refDiv, refLoadedProject.getReferenceId());
+						count = String.valueOf(refLoadedComponents.get(refLoadedProject.getReferenceId()));
 					}
+					refLoadedProject.setComponentCount(count);
+					projectMapper.updateProjectAddList(refLoadedProject);
 				}
 			}
 			if (CollectionUtils.isNotEmpty(refLoadedFileList)) {
 				for (Map<String, Object> refLoadedFile : refLoadedFileList) {
 					String fileSeq = String.valueOf(refLoadedFile.get("fileSeq"));
+					String componentCount = CoConstDef.NUM_ZERO;
 					if (refLoadedComponents.containsKey(fileSeq)) {
-						String componentCount = String.valueOf(refLoadedComponents.get(fileSeq));
-						projectMapper.updateProjectFileList(refId, refDiv, fileSeq, componentCount);
-					} else {
-						projectMapper.deleteProjectFileList(refId, refDiv, fileSeq);
+						componentCount = String.valueOf(refLoadedComponents.get(fileSeq));
 					}
+					projectMapper.updateProjectFileList(refId, refDiv, fileSeq, componentCount);
 				}
 			}
 		}
@@ -3571,7 +3838,7 @@ public class ProjectServiceImpl extends CoTopComponent implements ProjectService
 		List<String> licenseNickNameCheckResult = new ArrayList<>();
 		Map<String, List<String>> result = new HashMap<String, List<String>>();
 		
-		List<String> ossCheckParam = new ArrayList<>();
+		Set<String> ossCheckParam = new HashSet<>();
 		List<String> licenseCheckParam = new ArrayList<>();
 		
 		List<ProjectIdentification> adminCheckList = projectMapper.selectAdminCheckList(prjId);
@@ -3598,7 +3865,7 @@ public class ProjectServiceImpl extends CoTopComponent implements ProjectService
 				if (refComponentIdList.contains(bean.getComponentId()) || ossNameVersionList.contains((_ossName + "_" + avoidNull(bean.getOssVersion())).toUpperCase())) {
 					adminCheckFlag = true;
 				}
-				if (!ossCheckParam.contains(_ossName) && !adminCheckFlag) {
+				if (!adminCheckFlag) {
 					ossCheckParam.add(_ossName);
 				}
 			}
@@ -3629,10 +3896,10 @@ public class ProjectServiceImpl extends CoTopComponent implements ProjectService
 		
 		if (!ossCheckParam.isEmpty()) {
 			OssMaster param = new OssMaster();
-			param.setOssNames(ossCheckParam.toArray(new String[ossCheckParam.size()]));
+			param.setOssNames(ossCheckParam.toArray(new String[0]));
 			ossNickNameList = projectMapper.checkOssNickName(param);
 			
-			if (ossNickNameList != null) {
+			if (CollectionUtils.isNotEmpty(ossNickNameList)) {
 				for (OssMaster bean : ossNickNameList) {
 					String _disp = bean.getOssNickname() + "|" + bean.getOssName();
 					if (!ossNickNameCheckResult.contains(_disp)) {
@@ -3696,54 +3963,97 @@ public class ProjectServiceImpl extends CoTopComponent implements ProjectService
 		return result;
 	}
 
+	@Override
+	public void registCommentWithNickNameValid(String prjId, List<ProjectIdentification> ossComponent, List<List<ProjectIdentification>> ossComponentLicense, String referenceDiv) {
+		registCommentWithNickNameValid(prjId, ossComponent, ossComponentLicense, referenceDiv, null);
+	}
+
+	@Override
+	public void registCommentWithNickNameValid(String prjId, List<ProjectIdentification> ossComponent, List<List<ProjectIdentification>> ossComponentLicense, String referenceDiv, String userId) {
+		String resultSb = makeNickNameValidResult(prjId, ossComponent, ossComponentLicense);
+		if (!isEmpty(resultSb)) {
+			String referenceDivStr = "";
+			switch (referenceDiv) {
+				case CoConstDef.CD_DTL_COMPONENT_ID_DEP : referenceDivStr = "DEP"; break;
+				case CoConstDef.CD_DTL_COMPONENT_ID_SRC : referenceDivStr = "SRC"; break;
+				case CoConstDef.CD_DTL_COMPONENT_ID_BIN : referenceDivStr = "BIN"; break;
+				default :
+				break;
+			}
+
+			CommentsHistory commentHisBean = new CommentsHistory();
+			commentHisBean.setReferenceDiv(CoConstDef.CD_DTL_COMMENT_IDENTIFICAITON_HIS);
+			commentHisBean.setReferenceId(prjId);
+			commentHisBean.setExpansion1(referenceDivStr);
+			commentHisBean.setContents(resultSb);
+			if (!isEmpty(userId)) {
+				commentHisBean.setLoginUserName(userId);
+			}
+			commentService.registComment(commentHisBean, false);
+		}
+	}
+
+	@Override
+	public String makeNickNameValidResult(String prjId, List<ProjectIdentification> ossComponent, List<List<ProjectIdentification>> ossComponentLicense) {
+		Map<String, List<String>> result = nickNameValid(prjId, ossComponent, ossComponentLicense);
+		if (MapUtils.isEmpty(result)) {
+			return "";
+		}
+
+		List<String> ossNickList = result.get("OSS");
+		List<String> licenseNickList = result.get("LICENSE");
+		StringBuffer resultSb = new StringBuffer();
+
+		if (!CollectionUtils.isEmpty(ossNickList) || !CollectionUtils.isEmpty(licenseNickList)) {
+			resultSb.append("<p><b>" + getMessage("msg.oss.changed.by.system") + "</b></p>");
+			if (!CollectionUtils.isEmpty(ossNickList)) {
+				resultSb.append(CommonFunction.changeDataToTableFormat("oss", "", ossNickList));
+			}
+
+			if (!CollectionUtils.isEmpty(licenseNickList)) {
+				if (!CollectionUtils.isEmpty(ossNickList)) {
+					resultSb.append("<br>");
+				}
+				resultSb.append(CommonFunction.changeDataToTableFormat("license", "", licenseNickList));
+			}
+		}
+
+		return resultSb.toString();
+	}
+
 	@SuppressWarnings({ "unchecked" })
 	@Override
 	public List<PartnerMaster> nickNameValidMessage(String prjId, String partnerId, List<OssComponents> thirdPartyData, String code) {
 		ObjectMapper mapper = new ObjectMapper();
 		
 		List<ProjectIdentification> ossComponent = new ArrayList<>();
+		int componentCount = 0;
 		String convertListToJson = "";
-		try {
-			if (CollectionUtils.isNotEmpty(thirdPartyData)) {
+		
+		if (CollectionUtils.isNotEmpty(thirdPartyData)) {
+			componentCount = thirdPartyData.size();
+			try {
 				convertListToJson = mapper.writeValueAsString(thirdPartyData);
 				Type collectionType = new TypeToken<List<ProjectIdentification>>() {}.getType();
 				ossComponent = (List<ProjectIdentification>) fromJson(convertListToJson, collectionType);
+			} catch (Exception e) {
+				log.error(e.getMessage(), e);
 			}
-		} catch (Exception e) {
-			log.error(e.getMessage(), e);
 		}
 		
 		List<PartnerMaster> thirdPartyList = new ArrayList<>();
 		PartnerMaster partnerMaster = new PartnerMaster();
 		partnerMaster.setPrjId(prjId);
 		partnerMaster.setPartnerId(partnerId);
-		partnerMaster.setComponentCount(String.valueOf(ossComponent.size()));
+		partnerMaster.setComponentCount(String.valueOf(componentCount));
 		thirdPartyList.add(partnerMaster);
 		
 		List<List<ProjectIdentification>> ossComponentLicense = CommonFunction.setOssComponentLicense(ossComponent, true);
 		ossComponentLicense = CommonFunction.mergeGridAndSession(CommonFunction.makeSessionKey(loginUserName(), code, prjId), ossComponent, ossComponentLicense, CommonFunction.makeSessionReportKey(loginUserName(), code, prjId));
 		
-		Map<String, List<String>> result = nickNameValid(prjId, ossComponent, ossComponentLicense);
-		StringBuffer resultSb = new StringBuffer();
-		if (result != null) {
-			List<String> ossNickList = result.get("OSS");
-			List<String> licenseNickList = result.get("LICENSE");
-
-			if (CollectionUtils.isNotEmpty(ossNickList) || CollectionUtils.isNotEmpty(licenseNickList)) {
-				resultSb.append("<p><b>" + getMessage("msg.oss.changed.by.system") + "</b></p>");
-				if (CollectionUtils.isNotEmpty(ossNickList)) {
-					resultSb.append(CommonFunction.changeDataToTableFormat("oss", "", ossNickList));
-				}
-
-				if (CollectionUtils.isNotEmpty(licenseNickList)) {
-					if (CollectionUtils.isNotEmpty(ossNickList)) {
-						resultSb.append("<br>");
-					}
-					resultSb.append(CommonFunction.changeDataToTableFormat("license", "", licenseNickList));
-				}
-
-				putSessionObject(CommonFunction.makeSessionKey(loginUserName(), CoConstDef.SESSION_KEY_NICKNAME_CHANGED, prjId, code), resultSb.toString());
-			}
+		String resultSb = makeNickNameValidResult(prjId, ossComponent, ossComponentLicense);
+		if (!isEmpty(resultSb)) {
+			putSessionObject(CommonFunction.makeSessionKey(loginUserName(), CoConstDef.SESSION_KEY_NICKNAME_CHANGED, prjId, code), resultSb);
 		}
 		
 		return thirdPartyList;
@@ -3763,69 +4073,102 @@ public class ProjectServiceImpl extends CoTopComponent implements ProjectService
 	@Override
 	@Transactional
 	public void registBom(String prjId, String merge, List<ProjectIdentification> projectIdentification, List<ProjectIdentification> checkGridBomList, String copyPrjId, boolean isCopyConfirm, boolean isAndroid, boolean isPartner) {
-        Map<String, OssMaster> ossInfoMap = CoCodeManager.OSS_INFO_UPPER;
-        List<ProjectIdentification> includeVulnInfoNewBomList = new ArrayList<>();
-        List<ProjectIdentification> includeVulnInfoOldBomList = new ArrayList<>();
         String standardCvssScore = String.valueOf(CoCodeManager.getCodeExpString(CoConstDef.CD_VULNERABILITY_MAILING_SCORE, CoConstDef.CD_VULNERABILITY_MAILING_SCORE_STANDARD));
         
         // 컴포넌트 삭제
         ProjectIdentification identification = new ProjectIdentification();
+        ProjectIdentification paramBean = new ProjectIdentification();
+        
+        paramBean.setReferenceId(prjId);
         identification.setReferenceId(prjId);
         if (!isAndroid) {
-            if (!isPartner) {
-                identification.setReferenceDiv(CoConstDef.CD_DTL_COMPONENT_ID_BOM);
-            } else {
-                identification.setReferenceDiv(CoConstDef.CD_DTL_COMPONENT_PARTNER_BOM);
-            }
+            identification.setReferenceDiv(isPartner ? CoConstDef.CD_DTL_COMPONENT_PARTNER_BOM : CoConstDef.CD_DTL_COMPONENT_ID_BOM);
         } else {
             identification.setReferenceDiv(CoConstDef.CD_DTL_COMPONENT_ID_ANDROID_BOM);
         }
         identification.setMerge(CoConstDef.FLAG_NO);
+        paramBean.setReferenceDiv(identification.getReferenceDiv());
+        
+        List<OssComponents> componentId = projectMapper.selectComponentId(identification);
+        List<ProjectIdentification> bomComponentsList = new ArrayList<>();
         
         // 기존 bom data get
-        List<ProjectIdentification> bomList = null;
-        if (!isAndroid && !isPartner) {
-            bomList = projectMapper.selectBomList(identification);
-        } else {
-            bomList = projectMapper.selectOtherBomList(identification);
+        List<ProjectIdentification> bomList = (!isAndroid && !isPartner) ? projectMapper.selectBomList(identification) : projectMapper.selectOtherBomList(identification);
+        List<String> adminCheckComponentIds = new ArrayList<>();
+        Map<String, Vulnerability> securityDataMap = new HashMap<>();
+        
+        if (CollectionUtils.isNotEmpty(bomList)) {
+            for (ProjectIdentification pi : bomList) {
+                if (CoConstDef.FLAG_YES.equals(pi.getAdminCheckYn())) {
+                    adminCheckComponentIds.add(pi.getRefComponentId());
+                }
+            }
+            
+            paramBean.setStandardScore(Float.valueOf(standardCvssScore));
+            List<Vulnerability> securityDataList = projectMapper.selectMaxScoreSecurityListForProject(paramBean);
+    		if (CollectionUtils.isNotEmpty(securityDataList)) {
+				securityDataMap = securityDataList.stream()
+								        .collect(Collectors.toMap(
+    							            v -> (v.getOssName() + "_" + avoidNull(v.getOssVersion())).toUpperCase(),
+    							            v -> v,
+    							            (existing, replacement) -> {
+    							            	double score1 = CommonFunction.isBigDecimal(existing.getCvssScore()) && !isEmpty(existing.getCvssScore()) ? Double.parseDouble(String.valueOf(existing.getCvssScore())) : 0.0;
+    							                double score2 = CommonFunction.isBigDecimal(replacement.getCvssScore()) && !isEmpty(replacement.getCvssScore()) ? Double.parseDouble(String.valueOf(replacement.getCvssScore())) : 0.0;
+    							                return score1 >= score2 ? existing : replacement;
+    							            }
+    							        ));
+    		}
+            
+        	List<OssComponents> osvVulnerabilityDataList = osvDataService.getSecurityVulnerabilityList(null, identification, prjId, 1, false);
+            if (CollectionUtils.isNotEmpty(osvVulnerabilityDataList)) {
+                for (OssComponents osvComp : osvVulnerabilityDataList) {
+                    if ("Fixed".equalsIgnoreCase(osvComp.getVulnerabilityResolution())) {
+                        continue;
+                    }
+                    
+                    String mapKey = (osvComp.getOssName() + "_" + avoidNull(osvComp.getOssVersion())).toUpperCase();
+                    
+                    Vulnerability osvVuln = new Vulnerability();
+                    osvVuln.setOssName(osvComp.getOssName());
+                    osvVuln.setOssVersion(osvComp.getOssVersion());
+                    osvVuln.setVersion(osvComp.getOssVersion());
+                    osvVuln.setCveId(osvComp.getCveId());
+                    osvVuln.setCvssScore(osvComp.getCvssScore());
+                    osvVuln.setVulnerabilityResolution(osvComp.getVulnerabilityResolution());
+                    
+                    if (securityDataMap.containsKey(mapKey)) {
+                        Vulnerability existing = securityDataMap.get(mapKey);
+                        double score1 = !isEmpty(existing.getCvssScore()) && CommonFunction.isBigDecimal(existing.getCvssScore()) ? Double.parseDouble(String.valueOf(existing.getCvssScore())) : 0.0;
+                        double score2 = !isEmpty(osvVuln.getCvssScore()) && CommonFunction.isBigDecimal(osvVuln.getCvssScore()) ? Double.parseDouble(String.valueOf(osvVuln.getCvssScore())) : 0.0;
+                        
+                        if (score2 > score1) {
+                            securityDataMap.put(mapKey, osvVuln);
+                        }
+                    } else {
+                        securityDataMap.put(mapKey, osvVuln);
+                    }
+                }
+            }
         }
         
-        List<String> adminCheckComponentIds = new ArrayList<>();
         List<String> removeAdminCheckComponentIds = new ArrayList<>();
         for (ProjectIdentification bomGridData : checkGridBomList) {
             for (String refComponentId : bomGridData.getRefComponentId().split(",")) {
                 removeAdminCheckComponentIds.add(refComponentId.trim());
             }
         }
-        
-        if (CollectionUtils.isNotEmpty(bomList)) {
-            for (ProjectIdentification pi : bomList) {
-                if (pi.getAdminCheckYn().equals(CoConstDef.FLAG_YES)) {
-                    adminCheckComponentIds.add(pi.getRefComponentId());
-                }
-            }
-        }
-        
         if (!removeAdminCheckComponentIds.isEmpty()) {
             adminCheckComponentIds.removeAll(removeAdminCheckComponentIds);
         }
-        List<OssComponents> componentId = projectMapper.selectComponentId(identification);
-        
-        // 기존 bom 정보를 모두 물리삭제하고 다시 등록한다.
-        if (componentId.size() > 0){
-            projectMapper.resetOssComponentsAndLicense(identification.getReferenceId(), identification.getReferenceDiv());
+        if (!removeAdminCheckComponentIds.isEmpty()) {
+            adminCheckComponentIds.removeAll(removeAdminCheckComponentIds);
         }
         
-        identification.setMerge(merge);
-        identification.setRoleOutLicense(CoCodeManager.CD_ROLE_OUT_LICENSE);
-        identification.setSaveBomFlag(CoConstDef.FLAG_YES); // file path 를 groupping 하지 않고, 개별로 data 등록
-        Map<String, Object> mergeListMap = getIdentificationGridList(identification);
-        List<ProjectIdentification> bomComponentsList = new ArrayList<>();
-        
+        paramBean.setMerge(merge);
+        paramBean.setRoleOutLicense(CoCodeManager.CD_ROLE_OUT_LICENSE);
+        paramBean.setSaveBomFlag(CoConstDef.FLAG_YES);
+        Map<String, Object> mergeListMap = getIdentificationGridList(paramBean);
         if (mergeListMap != null && mergeListMap.get("rows") != null) {
-            Map<String, OssMaster> vulnerabilityInfoMap = new HashMap<>();
-            Set<String> uniqueKeys = new HashSet<>();
-            
             if (isCopyConfirm) {
                 ProjectIdentification param = new ProjectIdentification();
                 param.setReferenceId(copyPrjId);
@@ -3838,137 +4181,90 @@ public class ProjectServiceImpl extends CoTopComponent implements ProjectService
                 }
             }
             
-            List<ProjectIdentification> registBomList = (List<ProjectIdentification>) mergeListMap.get("rows");
-            for (ProjectIdentification bean : registBomList) {
-                uniqueKeys.add((bean.getOssName() + "_" + avoidNull(bean.getOssVersion())).toUpperCase());
-            }
-            
-            uniqueKeys.parallelStream().forEach(key -> {
-                OssMaster ossMaster = buildOssMasterFromKey(key, ossInfoMap);
-                OssMaster om = CommonFunction.getOssVulnerabilityInfo(ossMaster);
-                if (om != null && !isEmpty(om.getCvssScore())) {
-                    vulnerabilityInfoMap.put(key, om);
-                }
-            });
-            
-            for (ProjectIdentification bean : registBomList) {
-                bean.setRefDiv(bean.getReferenceDiv());
-                if (!isAndroid) {
-                    if (!isPartner) {
-                        bean.setReferenceDiv(CoConstDef.CD_DTL_COMPONENT_ID_BOM);
+            List<ProjectIdentification> registBomList = (mergeListMap != null) ? (List<ProjectIdentification>) mergeListMap.get("rows") : null;
+            if (CollectionUtils.isNotEmpty(registBomList)) {
+            	for (ProjectIdentification bean : registBomList) {
+                    bean.setRefDiv(bean.getReferenceDiv());
+                    if (!isAndroid) {
+                        if (!isPartner) {
+                            bean.setReferenceDiv(CoConstDef.CD_DTL_COMPONENT_ID_BOM);
+                        } else {
+                            bean.setReferenceDiv(CoConstDef.CD_DTL_COMPONENT_PARTNER_BOM);
+                        }
                     } else {
-                        bean.setReferenceDiv(CoConstDef.CD_DTL_COMPONENT_PARTNER_BOM);
+                        bean.setReferenceDiv(CoConstDef.CD_DTL_COMPONENT_ID_ANDROID_BOM);
                     }
-                } else {
-                    bean.setReferenceDiv(CoConstDef.CD_DTL_COMPONENT_ID_ANDROID_BOM);
-                }
-                bean.setRefComponentId(bean.getComponentId());
-                if (adminCheckComponentIds.contains(bean.getRefComponentId())) {
-                    bean.setAdminCheckYn(CoConstDef.FLAG_YES);
-                } else {
-                    bean.setAdminCheckYn(CoConstDef.FLAG_NO);
-                }
-                bean.setPreObligationType(bean.getObligationType());
-                
-                String copyCheckKey = bean.getRefComponentId();
-                if (isCopyConfirm) {
-                    copyCheckKey = (bean.getRefDiv() + "_" + bean.getOssName() + "_" + bean.getOssVersion() + "_" + bean.getLicenseName()).toUpperCase();
-                }
-                
-                // 그리드 데이터 넣기
-                for (ProjectIdentification gridData : projectIdentification) {
-                    String copyCheckKey2 = gridData.getRefComponentId();
-                    if (isCopyConfirm) {
-                        copyCheckKey2 = (gridData.getRefDiv() + "_" + gridData.getOssName() + "_" + gridData.getOssVersion() + "_" + gridData.getLicenseName()).toUpperCase();
+                    bean.setRefComponentId(bean.getComponentId());
+                    if (adminCheckComponentIds.contains(bean.getRefComponentId())) {
+                        bean.setAdminCheckYn(CoConstDef.FLAG_YES);
+                    } else {
+                        bean.setAdminCheckYn(CoConstDef.FLAG_NO);
+                    }
+                    bean.setPreObligationType(bean.getObligationType());
+                    
+                    String copyCheckKey = (bean.getRefDiv() + "_" + bean.getOssName() + "_" + bean.getOssVersion() + "_" + bean.getLicenseName()).toUpperCase();
+                    
+                    // 그리드 데이터 넣기
+                    for (ProjectIdentification gridData : projectIdentification) {
+                        String copyCheckKey2 = (gridData.getRefDiv() + "_" + gridData.getOssName() + "_" + gridData.getOssVersion() + "_" + gridData.getLicenseName()).toUpperCase();
+                        
+                        // merge 결과 (src/bat/3rd) 일시
+                        if (copyCheckKey2.contains(copyCheckKey)){
+                            bean.setMergePreDiv(gridData.getMergePreDiv());
+                            
+                            // BOM에 초기표시된 obligation을 초기 값으로 설정
+                            // needs check의 경우만 화면에서 입력받는다.
+                            if (CoConstDef.FLAG_YES.equals(gridData.getAdminCheckYn())) {
+                                bean.setAdminCheckYn(gridData.getAdminCheckYn());
+                                
+                                if (isCopyConfirm) {
+                                    bean.setPreObligationType(gridData.getPreObligationType());
+                                    bean.setObligationType(gridData.getObligationType());
+                                } else {
+                                    if (CoConstDef.FLAG_NO.equals(gridData.getNotify()) && CoConstDef.FLAG_YES.equals(gridData.getSource())) {
+                                        bean.setObligationType(CoConstDef.CD_DTL_OBLIGATION_DISCLOSURE_ONLY);
+                                    } else if (CoConstDef.FLAG_YES.equals(gridData.getSource())) {
+                                        bean.setObligationType(CoConstDef.CD_DTL_OBLIGATION_DISCLOSURE);
+                                    } else if (CoConstDef.FLAG_YES.equals(gridData.getNotify())) {
+                                        bean.setObligationType(CoConstDef.CD_DTL_OBLIGATION_NOTICE);
+                                    } else if (CoConstDef.FLAG_NO.equals(gridData.getNotify()) && CoConstDef.FLAG_NO.equals(gridData.getSource())) {
+                                        bean.setObligationType(CoConstDef.CD_DTL_OBLIGATION_NEEDSCHECK_SELECTED);
+                                    }
+                                }
+                                
+                                bean.setDownloadLocation(gridData.getDownloadLocation());
+                                bean.setHomepage(gridData.getHomepage());
+                                bean.setCopyrightText(gridData.getCopyrightText());
+                            }
+                            
+                            break;
+                        }
                     }
                     
-                    // merge 결과 (src/bat/3rd) 일시
-                    if (copyCheckKey2.contains(copyCheckKey)){
-                        bean.setMergePreDiv(gridData.getMergePreDiv());
-                        
-                        // BOM에 초기표시된 obligation을 초기 값으로 설정
-                        // needs check의 경우만 화면에서 입력받는다.
-                        if (CoConstDef.FLAG_YES.equals(gridData.getAdminCheckYn())) {
-                            bean.setAdminCheckYn(gridData.getAdminCheckYn());
-                            
-                            if (isCopyConfirm) {
-                                bean.setPreObligationType(gridData.getPreObligationType());
-                                bean.setObligationType(gridData.getObligationType());
-                            } else {
-                                if (CoConstDef.FLAG_NO.equals(gridData.getNotify()) && CoConstDef.FLAG_YES.equals(gridData.getSource())) {
-                                    bean.setObligationType(CoConstDef.CD_DTL_OBLIGATION_DISCLOSURE_ONLY);
-                                } else if (CoConstDef.FLAG_YES.equals(gridData.getSource())) {
-                                    bean.setObligationType(CoConstDef.CD_DTL_OBLIGATION_DISCLOSURE);
-                                } else if (CoConstDef.FLAG_YES.equals(gridData.getNotify())) {
-                                    bean.setObligationType(CoConstDef.CD_DTL_OBLIGATION_NOTICE);
-                                } else if (CoConstDef.FLAG_NO.equals(gridData.getNotify()) && CoConstDef.FLAG_NO.equals(gridData.getSource())) {
-                                    bean.setObligationType(CoConstDef.CD_DTL_OBLIGATION_NEEDSCHECK_SELECTED);
-                                }
-                            }
-                            
-                            bean.setDownloadLocation(gridData.getDownloadLocation());
-                            bean.setHomepage(gridData.getHomepage());
-                            bean.setCopyrightText(gridData.getCopyrightText());
-                        }
-                        
-                        break;
+                    bean = CommonFunction.findOssIdAndName(bean);
+                    
+                    if (!isEmpty(bean.getCopyrightText())) {
+                        String[] copyrights = bean.getCopyrightText().split("\\|");
+                        String copyrightText  = Arrays.stream(copyrights).distinct().collect(Collectors.joining("\n"));
+                        bean.setCopyrightText(copyrightText);
                     }
+                    
+                    // 컴포넌트 마스터 인서트
+                    List<OssComponentsLicense> licenseList = CommonFunction.findOssLicenseIdAndName(bean.getOssId(), bean.getOssComponentsLicenseList());
+                    bean.setOssComponentsLicenseList(licenseList);
+                    bomComponentsList.add(bean);
                 }
-                
-                bean = CommonFunction.findOssIdAndName(bean);
-                
-                String key = (bean.getOssName() + "_" + avoidNull(bean.getOssVersion())).toUpperCase();
-                boolean setCveInfoFlag = false;
-                if (vulnerabilityInfoMap.containsKey(key)) {
-                    OssMaster om = vulnerabilityInfoMap.get(key);
-                    if (CoConstDef.FLAG_YES.equals(avoidNull(om.getInCpeMatchFlag()))) {
-                        String cveId = om.getCveId();
-                        String cvssScore = om.getCvssScore();
-                        if (!isEmpty(cvssScore) && !isEmpty(cveId)) {
-                            if (new BigDecimal(cvssScore).compareTo(new BigDecimal(standardCvssScore)) > -1) {
-                                includeVulnInfoOldBomList.add(bean);
-                            }
-                        } else {
-                            setCveInfoFlag = true;
-                        }
-                    } else {
-                        setCveInfoFlag = true;
-                    }
-                }
-                
-                if (setCveInfoFlag) {
-                    if (vulnerabilityInfoMap.containsKey(key)) {
-                        OssMaster om = vulnerabilityInfoMap.get(key);
-                        String cveId = om.getCveId();
-                        String cvssScore = om.getCvssScore();
-                        if (!isEmpty(cvssScore) && !isEmpty(cveId)) {
-                            if (new BigDecimal(cvssScore).compareTo(new BigDecimal(standardCvssScore)) > -1) {
-                                includeVulnInfoNewBomList.add(bean);
-                            }
-                        }
-                    }
-                }
-                
-                if(!isEmpty(bean.getCopyrightText())) {
-                    String[] copyrights = bean.getCopyrightText().split("\\|");
-                    String copyrightText  = Arrays.stream(copyrights).distinct().collect(Collectors.joining("\n"));
-                    bean.setCopyrightText(copyrightText);
-                }
-                
-                // 컴포넌트 마스터 인서트
-                // projectMapper.registBomComponents(bean);
-                List<OssComponentsLicense> licenseList = CommonFunction.findOssLicenseIdAndName(bean.getOssId(), bean.getOssComponentsLicenseList());
-                bean.setOssComponentsLicenseList(licenseList);
-                bomComponentsList.add(bean);
-                
-//              for (OssComponentsLicense licenseBean : licenseList) {
-//                  licenseBean.setComponentId(bean.getComponentId());
-//                  projectMapper.registComponentLicense(licenseBean);
-//              }
             }
         }
         
-        if (!CollectionUtils.isEmpty(bomComponentsList)) {
+        // 기존 bom 정보를 모두 물리삭제하고 다시 등록한다.
+        if (CollectionUtils.isNotEmpty(componentId)) {
+            projectMapper.resetOssComponentsAndLicense(identification.getReferenceId(), identification.getReferenceDiv());
+        }
+        
+        boolean hasNewBomData = false;
+        if (CollectionUtils.isNotEmpty(bomComponentsList)) {
+        	hasNewBomData = true;
         	Project param = new Project();
         	param.setReferenceId(prjId);
         	param.setReferenceDiv(identification.getReferenceDiv());
@@ -3986,61 +4282,93 @@ public class ProjectServiceImpl extends CoTopComponent implements ProjectService
             }
         }
         
-        // add or delete data containing vulnerability information among oss information
-        String securityComment = "";
-        List<ProjectIdentification> duplicatedNewVulnInfoList = null;
-        List<ProjectIdentification> duplicatedOldVulnInfoList = null;
+        Map<String, Vulnerability> targetSecurityDataMap = new HashMap<>();
+        if (hasNewBomData) {
+        	paramBean.setStandardScore(Float.valueOf(standardCvssScore));
+            List<Vulnerability> securityDataList = projectMapper.selectMaxScoreSecurityListForProject(paramBean);
+    		if (CollectionUtils.isNotEmpty(securityDataList)) {
+				targetSecurityDataMap = securityDataList.stream()
+								        .collect(Collectors.toMap(
+    							            v -> (v.getOssName() + "_" + avoidNull(v.getOssVersion())).toUpperCase(),
+    							            v -> v,
+    							            (existing, replacement) -> {
+    							            	double score1 = CommonFunction.isBigDecimal(existing.getCvssScore()) && !isEmpty(existing.getCvssScore()) ? Double.parseDouble(String.valueOf(existing.getCvssScore())) : 0.0;
+    							                double score2 = CommonFunction.isBigDecimal(replacement.getCvssScore()) && !isEmpty(replacement.getCvssScore()) ? Double.parseDouble(String.valueOf(replacement.getCvssScore())) : 0.0;
+    							                return score1 >= score2 ? existing : replacement;
+    							            }
+    							        ));
+    		}
+    		
+    		List<OssComponents> osvVulnerabilityDataList = osvDataService.getSecurityVulnerabilityList(null, identification, prjId, 1, false);
+            if (CollectionUtils.isNotEmpty(osvVulnerabilityDataList)) {
+                for (OssComponents osvComp : osvVulnerabilityDataList) {
+                    if ("Fixed".equalsIgnoreCase(osvComp.getVulnerabilityResolution())) {
+                        continue;
+                    }
+                    
+                    String mapKey = (osvComp.getOssName() + "_" + avoidNull(osvComp.getOssVersion())).toUpperCase();
+                    
+                    Vulnerability osvVuln = new Vulnerability();
+                    osvVuln.setOssName(osvComp.getOssName());
+                    osvVuln.setOssVersion(osvComp.getOssVersion());
+                    osvVuln.setVersion(osvComp.getOssVersion());
+                    osvVuln.setCveId(osvComp.getCveId());
+                    osvVuln.setCvssScore(osvComp.getCvssScore());
+                    osvVuln.setVulnerabilityResolution(osvComp.getVulnerabilityResolution());
+                    
+                    if (targetSecurityDataMap.containsKey(mapKey)) {
+                        Vulnerability existing = targetSecurityDataMap.get(mapKey);
+                        double score1 = CommonFunction.isBigDecimal(existing.getCvssScore()) && !isEmpty(existing.getCvssScore()) ? Double.parseDouble(String.valueOf(existing.getCvssScore())) : 0.0;
+                        double score2 = CommonFunction.isBigDecimal(osvVuln.getCvssScore()) && !isEmpty(osvVuln.getCvssScore()) ? Double.parseDouble(String.valueOf(osvVuln.getCvssScore())) : 0.0;
+                        
+                        if (score2 > score1) {
+                        	targetSecurityDataMap.put(mapKey, osvVuln);
+                        }
+                    } else {
+                    	targetSecurityDataMap.put(mapKey, osvVuln);
+                    }
+                }
+            }
+        }
         
-        if (!includeVulnInfoNewBomList.isEmpty()) {
-            duplicatedNewVulnInfoList = includeVulnInfoNewBomList.stream().filter(CommonFunction.distinctByKey(p -> p.getOssName()+p.getOssVersion())).collect(Collectors.toList());
-        }
-        if (!includeVulnInfoOldBomList.isEmpty()) {
-            duplicatedOldVulnInfoList = includeVulnInfoOldBomList.stream().filter(CommonFunction.distinctByKey(p -> p.getOssName()+p.getOssVersion())).collect(Collectors.toList());
-        }
-        if (duplicatedNewVulnInfoList != null && duplicatedOldVulnInfoList != null) {
-            List<ProjectIdentification> filteredAddVulnDataList = includeVulnInfoNewBomList
-                    .stream()
-                    .filter(bfList-> 
-                    includeVulnInfoOldBomList
-                                    .stream()
-                                    .filter(afList -> 
-                                            (bfList.getOssName() + "||" + bfList.getOssVersion()).equalsIgnoreCase(afList.getOssName() + "||" + afList.getOssVersion())
-                                            ).collect(Collectors.toList()).size() == 0
-                            ).collect(Collectors.toList());
-                            
-            List<ProjectIdentification> filteredDelVulnDataList = includeVulnInfoOldBomList
-                    .stream()
-                    .filter(bfList-> 
-                    includeVulnInfoNewBomList
-                                    .stream()
-                                    .filter(afList -> 
-                                            (bfList.getOssName() + "||" + bfList.getOssVersion()).equalsIgnoreCase(afList.getOssName() + "||" + afList.getOssVersion())
-                                            ).collect(Collectors.toList()).size() == 0
-                            ).collect(Collectors.toList());
-            
-            if (filteredAddVulnDataList != null && !filteredAddVulnDataList.isEmpty()) {
+        String securityComment = "";
+        if (MapUtils.isNotEmpty(securityDataMap) && MapUtils.isNotEmpty(targetSecurityDataMap)) {
+        	final Map<String, Vulnerability> existsSecurityDataMap = securityDataMap;
+        	final Map<String, Vulnerability> existsTargetSecurityDataMap = targetSecurityDataMap;
+        	
+        	Map<String, Vulnerability> uniqueSecurityMap = securityDataMap.entrySet().stream()
+															.filter(entry -> !existsTargetSecurityDataMap.containsKey(entry.getKey()))
+															.collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
+        	
+        	Map<String, Vulnerability> uniqueTargetSecurityMap = targetSecurityDataMap.entrySet().stream()
+																    .filter(entry -> !existsSecurityDataMap.containsKey(entry.getKey()))
+																    .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
+        	
+        	if (MapUtils.isNotEmpty(uniqueTargetSecurityMap)) {
                 securityComment += "<p><strong>Added vulnerabilities from Identification</strong>";
-                for (ProjectIdentification pi : filteredAddVulnDataList) {
-                    securityComment += "<br />" + pi.getOssName() + " (" + avoidNull(pi.getOssVersion(), "N/A") + ")";
+                for (Vulnerability vuln : uniqueTargetSecurityMap.values()) {
+                    securityComment += "<br />" + vuln.getOssName() + " (" + avoidNull(vuln.getOssVersion(), "N/A") + ")";
                 }
             }
             
-            if (filteredDelVulnDataList != null && !filteredDelVulnDataList.isEmpty()) {
-                if (!securityComment.isEmpty()) securityComment += "<br /><br />";
+        	if (MapUtils.isNotEmpty(uniqueSecurityMap)) {
+                if (!securityComment.isEmpty()) {
+                	securityComment += "<br /><br />";
+                }
                 securityComment += "<p><strong>Deleted vulnerabilities from Identification</strong>";
-                for (ProjectIdentification pi : filteredDelVulnDataList) {
-                    securityComment += "<br />" + pi.getOssName() + " (" + avoidNull(pi.getOssVersion(), "N/A") + ")";
+                for (Vulnerability vuln : uniqueSecurityMap.values()) {
+                    securityComment += "<br />" + vuln.getOssName() + " (" + avoidNull(vuln.getOssVersion(), "N/A") + ")";
                 }               
             }
-        } else if (duplicatedNewVulnInfoList != null) {
-            securityComment += "<p><strong>Added vulnerabilities from Identification</strong>";
-            for (ProjectIdentification pi : duplicatedNewVulnInfoList) {
-                securityComment += "<br />" + pi.getOssName() + " (" + avoidNull(pi.getOssVersion(), "N/A") + ")";
+        } else if (MapUtils.isNotEmpty(targetSecurityDataMap)) {
+        	securityComment += "<p><strong>Added vulnerabilities from Identification</strong>";
+            for (Vulnerability vuln : targetSecurityDataMap.values()) {
+                securityComment += "<br />" + vuln.getOssName() + " (" + avoidNull(vuln.getOssVersion(), "N/A") + ")";
             }
-        } else if (duplicatedOldVulnInfoList != null) {
-            securityComment += "<p><strong>Deleted vulnerabilities from Identification</strong>";
-            for (ProjectIdentification pi : duplicatedOldVulnInfoList) {
-                securityComment += "<br />" + pi.getOssName() + " (" + avoidNull(pi.getOssVersion(), "N/A") + ")";
+        } else if (MapUtils.isNotEmpty(securityDataMap)) {
+        	securityComment += "<p><strong>Deleted vulnerabilities from Identification</strong>";
+        	for (Vulnerability vuln : securityDataMap.values()) {
+                securityComment += "<br />" + vuln.getOssName() + " (" + avoidNull(vuln.getOssVersion(), "N/A") + ")";
             }
         }
         
@@ -4090,6 +4418,7 @@ public class ProjectServiceImpl extends CoTopComponent implements ProjectService
             if (saveCnt > 0) {
                 sqlSession.flushStatements();
             }
+            
             sqlSession.commit();
         }
 		
@@ -4104,8 +4433,15 @@ public class ProjectServiceImpl extends CoTopComponent implements ProjectService
 		//review 상태로 변경시 reviewer가 설정되어 있지 않은 경우, reviewer도 업데이트 한다.
 		if (CoConstDef.CD_DTL_IDENTIFICATION_STATUS_REVIEW.equals(project.getIdentificationStatus())) {
 			if (isEmpty(param.getReviewer())) {
-				param.setModifier(param.getLoginUserName());
-				param.setReviewer(param.getLoginUserName());
+				String ldapFlag = CoCodeManager.getCodeExpString(CoConstDef.CD_SYSTEM_SETTING, CoConstDef.CD_LDAP_USED_FLAG);
+				List<T2Users> userList = userMapper.selectReviwer(ldapFlag);
+				
+				String loginUserName = param.getLoginUserName();
+				param.setModifier(loginUserName);
+				
+				if (!isEmpty(loginUserName) && CollectionUtils.isNotEmpty(userList) && userList.stream().anyMatch(user -> loginUserName.equals(user.getUserId()))) {
+					param.setReviewer(loginUserName);
+				}
 				
 				projectMapper.updateReviewer(param);
 				
@@ -4158,6 +4494,8 @@ public class ProjectServiceImpl extends CoTopComponent implements ProjectService
 			Project prjParam = new Project();
 			prjParam.setPrjId(project.getPrjId());
 			Project prjInfo = getProjectDetail(prjParam);
+			boolean isSecurityOnlyProject = prjInfo != null
+					&& CoConstDef.CD_DTL_NOTICE_TYPE_SECURITYONLY.equals(prjInfo.getDistributionType());
 			
 			// confirm 시 다시 DB Data를 가져와서 체크한다.
 			ProjectIdentification param = new ProjectIdentification();
@@ -4181,12 +4519,48 @@ public class ProjectServiceImpl extends CoTopComponent implements ProjectService
 			
 			if (map != null && map.containsKey("rows") && !((List<ProjectIdentification>) map.get("rows")).isEmpty()) {
 				T2CoProjectValidator pv = new T2CoProjectValidator();
-				if (!CoConstDef.FLAG_YES.equals(prjInfo.getAndroidFlag())) {
-					map.replace("rows", setMergeGridData((List<ProjectIdentification>) map.get("rows")));
-				}
+				map.replace("rows", setMergeGridData((List<ProjectIdentification>) map.get("rows")));
 				pv.setProcType(pv.PROC_TYPE_IDENTIFICATION_BOM_MERGE);
 				pv.setAppendix("bomList", (List<ProjectIdentification>) map.get("rows"));
 				rows = (List<ProjectIdentification>) map.get("rows");
+
+				Map<String, String> restrictionMap = new HashMap<>();
+				for (CoCodeDtl codeDtl : CoCodeManager.getCodeDtls(CoConstDef.CD_LICENSE_RESTRICTION)) {
+					try {
+						int level = Integer.parseInt(avoidNull(codeDtl.getCdSubNo(), "0"));
+						if (level >= 4) {
+							restrictionMap.put(
+									avoidNull(codeDtl.getCdDtlNm()).trim().toUpperCase(),
+									avoidNull(codeDtl.getCdDtlNm()).trim() + " : " + avoidNull(codeDtl.getCdDtlExp()).trim());
+						}
+					} catch (NumberFormatException e) {
+						log.debug("Skip invalid restriction level. name: {}, level: {}", codeDtl.getCdDtlNm(), codeDtl.getCdSubNo());
+					}
+				}
+
+				Map<String, String> matchedRestrictionMessageMap = new LinkedHashMap<>();
+				for (ProjectIdentification _projectBean : rows) {
+					String restrictionRaw = avoidNull(_projectBean.getRestriction());
+					if (isEmpty(restrictionRaw)) {
+						continue;
+					}
+
+					for (String restrictionName : restrictionRaw.split("[\\|\\r\\n]+")) {
+						String restrictionKey = avoidNull(restrictionName).trim().toUpperCase();
+						if (isEmpty(restrictionKey) || restrictionKey.matches("\\d+")) {
+							continue;
+						}
+
+						if (restrictionMap.containsKey(restrictionKey)) {
+							matchedRestrictionMessageMap.put(restrictionKey, restrictionMap.get(restrictionKey));
+						}
+					}
+				}
+
+				if(matchedRestrictionMessageMap.size() > 0) {
+					userComment = avoidNull(userComment) + "<span style=\"color:red\"><b>Precautions for Use</b></br>"
+							+ matchedRestrictionMessageMap.values().stream().collect(Collectors.joining("</br>")) + "</span></br>";
+				}
 				
 				T2CoValidationResult vr = pv.validate(new HashMap<>());
 				
@@ -4195,7 +4569,7 @@ public class ProjectServiceImpl extends CoTopComponent implements ProjectService
 					isAdminCheck = vr.isAdminCheck((List<String>) map.get("adminCheckList"));
 				}
 				// return validator result
-				if (!vr.isValid() && !isAdminCheck) {
+				if (!vr.isValid() && !isAdminCheck && !isSecurityOnlyProject) {
 //					return makeJsonResponseHeader(vr.getValidMessageMap());
 					resultMap.put("validMap", vr.getValidMessageMap());
 					return resultMap;
@@ -4250,6 +4624,13 @@ public class ProjectServiceImpl extends CoTopComponent implements ProjectService
 				}
 			}
 			
+			// Security Only는 Identification 단계까지만 진행한다.
+			if (isSecurityOnlyProject) {
+				project.setSkipPackageFlag(CoConstDef.FLAG_YES);
+				project.setVerificationStatus(CoConstDef.CD_DTL_IDENTIFICATION_STATUS_NA);
+				project.setDistributionStatus(CoConstDef.CD_DTL_DISTRIBUTE_STATUS_NA);
+			}
+			
 			if (CoConstDef.CD_NOTICE_TYPE_NA.equals(prjInfo.getNoticeType())) {
 				if (prjInfo.getDistributionType().equals(CoConstDef.CD_DTL_NOTICE_TYPE_CONTRIBUTION) || !hasSourceOss) {
 					project.setSkipPackageFlag(CoConstDef.FLAG_YES);
@@ -4276,7 +4657,8 @@ public class ProjectServiceImpl extends CoTopComponent implements ProjectService
 
 			// permissive로만 이루어져있고, notice type이 기본인 경우, 바로 packaging review상태로
 			// 변경한다.
-			if ((!isAndroidModel && !hasNotificationOss) 
+			if (isSecurityOnlyProject
+					|| (!isAndroidModel && !hasNotificationOss) 
 					|| (CoConstDef.FLAG_YES.equals(prjInfo.getNetworkServerType()) && !isNetworkRestriction) // Network service Only : yes 이지만 network restriction이 없는 case 
 					|| (CoConstDef.CD_NOTICE_TYPE_NA.equals(prjInfo.getNoticeType()) && !hasSourceOss)) { // OSS Notice가 N/A이면서 packaging이 필요 없는 경우
 				// do nothing
@@ -4311,6 +4693,8 @@ public class ProjectServiceImpl extends CoTopComponent implements ProjectService
 				userComment = avoidNull(userComment) + "<br />" + _tempComment;
 			}
 			verificationService.getReviewReportPdfFile(prjInfo.getPrjId());
+			replaceOssComponentsSnapshots(param, rows, false);
+			vulnerabilitySummaryEmailDispatcher(prjInfo);
 		} else if (!isEmpty(project.getCompleteYn())) {
 			// project complete 시
 			updateProjectMaster(project);
@@ -4346,6 +4730,8 @@ public class ProjectServiceImpl extends CoTopComponent implements ProjectService
 					|| CoConstDef.CD_DTL_IDENTIFICATION_STATUS_REQUEST.equals(project.getVerificationStatus()) 
 					|| CoConstDef.CD_DTL_IDENTIFICATION_STATUS_REVIEW.equals(project.getVerificationStatus());
 			boolean isIdentificationReject = false;
+			boolean shouldSaveReReview = false;
+			boolean isReopen = !isEmpty(project.getActionType()) && ("REOPEN").equals(project.getActionType()) ? true : false; 
 			Project beforeInfo = getProjectDetail(project);
 			
 			// Identification
@@ -4365,12 +4751,11 @@ public class ProjectServiceImpl extends CoTopComponent implements ProjectService
 				if (CoConstDef.CD_DTL_IDENTIFICATION_STATUS_REQUEST.equals(beforeInfo.getIdentificationStatus())) {
 					// self reject
 					mailType = CoConstDef.CD_MAIL_TYPE_PROJECT_IDENTIFICATION_SELF_REJECT;
-				} else if (CoConstDef.CD_DTL_IDENTIFICATION_STATUS_REVIEW
-						.equals(beforeInfo.getIdentificationStatus())) {
+				} else if (CoConstDef.CD_DTL_IDENTIFICATION_STATUS_REVIEW.equals(beforeInfo.getIdentificationStatus())) {
 					// reject by review
+					shouldSaveReReview = true;
 					mailType = CoConstDef.CD_MAIL_TYPE_PROJECT_IDENTIFICATION_REJECT;
-				} else if (CoConstDef.CD_DTL_IDENTIFICATION_STATUS_CONFIRM
-						.equals(beforeInfo.getIdentificationStatus())) {
+				} else if (CoConstDef.CD_DTL_IDENTIFICATION_STATUS_CONFIRM.equals(beforeInfo.getIdentificationStatus())) {
 					// confirm to review
 					mailType = CoConstDef.CD_MAIL_TYPE_PROJECT_IDENTIFICATION_CANCELED_CONF;
 				}
@@ -4392,17 +4777,39 @@ public class ProjectServiceImpl extends CoTopComponent implements ProjectService
 				}
 			}
 			
+			Project prjParamBean = new Project();
+			prjParamBean.setPrjId(project.getPrjId());
+			
+			// confirm 시 다시 DB Data를 가져와서 체크한다.
+			ProjectIdentification param = new ProjectIdentification();
+			param.setReferenceId(project.getPrjId());
+			param.setMerge(CoConstDef.FLAG_NO);
+			param.setReferenceDiv(CoConstDef.CD_DTL_COMPONENT_ID_BOM);
+			
+			boolean hasIdentificationReview = false;
+			if (!isEmpty(project.getIdentificationStatus()) && CoConstDef.CD_DTL_PROJECT_STATUS_REVIEW.equalsIgnoreCase(project.getIdentificationStatus())) {
+				hasIdentificationReview = true;
+			}
+			
+			Map<String, Object> map = null;
+			List<ProjectIdentification> bomList = null;
+			if (!isReopen && (shouldSaveReReview || hasIdentificationReview)) {
+				map = getIdentificationGridList(param);
+				if (map != null && map.containsKey("rows")) {
+					bomList = (List<ProjectIdentification>) map.get("rows");
+				} else {
+					bomList = new ArrayList<>();
+				}
+				if (shouldSaveReReview) {
+					replaceOssComponentsSnapshots(param, bomList, true);
+				}
+			}
+			
 			// 사용자가 reject하는 경우는 validation check 수행하지 않음
 			if (!ignoreValidation) {
-				// Identification Reqeust review인 경우, 필수 항목 체크 추가
-				Map<String, Object> map = null;
-				// confirm 시 다시 DB Data를 가져와서 체크한다.
-				ProjectIdentification param = new ProjectIdentification();
-				param.setReferenceId(project.getPrjId());
-				param.setReferenceDiv(CoConstDef.CD_DTL_COMPONENT_ID_BOM);
-				param.setMerge(CoConstDef.FLAG_NO);
-				map = getIdentificationGridList(param);
-				
+				if (MapUtils.isEmpty(map)) {
+					map = getIdentificationGridList(param);
+				}
 				if (map != null && map.containsKey("rows") && !((List<ProjectIdentification>) map.get("rows")).isEmpty()) {
 					T2CoProjectValidator pv = new T2CoProjectValidator();
 					pv.setProcType(pv.PROC_TYPE_IDENTIFICATION_BOM_MERGE);
@@ -4490,6 +4897,16 @@ public class ProjectServiceImpl extends CoTopComponent implements ProjectService
 				
 				verificationService.updateProjectAllowDownloadBitFlag(project);
 			}
+			
+			if (isIdentificationReject) {
+				deleteStatisticsMostUsedInfo(project);
+			}
+			
+			if (!isReopen && hasIdentificationReview) {
+				if (commentService.checkStatusCommentsHistory(param.getReferenceId(), "prj", CoCodeManager.getCodeExpString(CoConstDef.CD_IDENTIFICATION_STATUS, CoConstDef.CD_DTL_PROJECT_STATUS_PROGRESS)) > 0) {
+					sbomComparisonService(param, bomList);
+				}
+			}
 		}
 		
 		resultMap.put("mailType", mailType);
@@ -4502,7 +4919,7 @@ public class ProjectServiceImpl extends CoTopComponent implements ProjectService
 	
 	@SuppressWarnings("unchecked")
 	@Override
-	@Transactional
+	@Transactional(rollbackFor = Exception.class)
 	public void updateProjectIdentificationConfirm(Project project, boolean isCopyConfirm, boolean isVerificationConfirm, List<ProjectIdentification> rows) {
 		if (CollectionUtils.isEmpty(rows)) {
 			ProjectIdentification param = new ProjectIdentification();
@@ -4515,61 +4932,8 @@ public class ProjectServiceImpl extends CoTopComponent implements ProjectService
 			}
 		}
 		
-		if (CollectionUtils.isNotEmpty(rows)) {
-			rows.forEach(bean -> {
-				OssMaster oss = CoCodeManager.OSS_INFO_BY_ID.get(bean.getOssId());
-				
-				String baseCopyright = "";
-			    String addedCopyright = null;
-				
-			    if (oss != null) {
-			        baseCopyright = avoidNull(oss.getCopyright());
-			        addedCopyright = findAddedOssCopyright(oss, bean.getLicenseId(), bean.getOssCopyright());
-			    } else {
-			        addedCopyright = bean.getOssCopyright();
-			    }
-
-			    if (!isEmpty(addedCopyright)) {
-			        StringBuilder sb = new StringBuilder(baseCopyright);
-			        if (!isEmpty(baseCopyright)) {
-			            sb.append('\n');
-			        }
-			        sb.append(addedCopyright);
-			        bean.setCopyrightText(sb.toString());
-			    } else {
-			        bean.setCopyrightText(baseCopyright);
-			    }
-			    
-//				String ossCopyright = findAddedOssCopyright(bean.getOssId(), bean.getLicenseId(), bean.getOssCopyright());
-//				OssMaster oss = CoCodeManager.OSS_INFO_BY_ID.get(bean.getOssId());
-//				if(oss != null) {
-//					bean.setCopyrightText(avoidNull(oss.getCopyright()));
-//				}
-//				if (!isEmpty(ossCopyright)) {
-//					String addCopyright = avoidNull(bean.getCopyrightText());
-//					if (!isEmpty(bean.getCopyrightText())) {
-//						addCopyright += "\n";
-//					}
-//					addCopyright += ossCopyright;
-//					bean.setCopyrightText(addCopyright);
-//				}
-//				projectMapper.updateComponentsCopyrightInfo(bean);
-			});
-			
-			try (SqlSession sqlSession = sqlSessionFactory.openSession(ExecutorType.BATCH)) {
-	            ProjectMapper mapper = sqlSession.getMapper(ProjectMapper.class);
-	            int saveCnt = 0;
-	            for (ProjectIdentification bean : rows) {
-	                mapper.updateComponentsCopyrightInfo(bean);
-	                if (++saveCnt >= 5000) {
-	                    sqlSession.flushStatements();
-	                }
-	            }
-	            sqlSession.flushStatements();
-	            sqlSession.commit();
-	        }
-		}
-
+		updateComponentsCopyrightBatch(rows);
+		
 		// oss id 등록
 		projectMapper.updateComponentsOssId(project);
 		// downlaod location, homepage등 master 정보로 치환
@@ -4591,7 +4955,7 @@ public class ProjectServiceImpl extends CoTopComponent implements ProjectService
 			List<OssComponents> oldPackagingList = verificationService.getVerifyOssList(project);
 			Map<String, OssComponents> oldPackageInfoMap = new HashMap<>();
 			
-			if (oldPackagingList != null && !oldPackagingList.isEmpty()) {
+			if (CollectionUtils.isNotEmpty(oldPackagingList)) {
 				// key value 형식으로
 				// key = ref + oss name + oss version + license name
 				for (OssComponents oldBean : oldPackagingList) {
@@ -4673,7 +5037,7 @@ public class ProjectServiceImpl extends CoTopComponent implements ProjectService
 			}
 			
 			// 안드로이드 모델인 경우 없을 수도 있음
-			if (!componentList.isEmpty()) {
+			if (!CoConstDef.FLAG_YES.equals(avoidNull(project.getSkipPackageFlag())) && !componentList.isEmpty()) {
 				List<ProjectIdentification> copyComponents = new ArrayList<>();
 				for (String refComponentId : componentList) {
 					ProjectIdentification copyParam = new ProjectIdentification();
@@ -4691,91 +5055,13 @@ public class ProjectServiceImpl extends CoTopComponent implements ProjectService
 					copyComponents.add(copyParam);
 				}
 				
-				try (SqlSession sqlSession = sqlSessionFactory.openSession(ExecutorType.BATCH)) {
-		            ProjectMapper mapper = sqlSession.getMapper(ProjectMapper.class);
-		            
-		            Project param = new Project();
-		            param.setReferenceId(project.getPrjId());
-		    		param.setReferenceDiv(CoConstDef.CD_DTL_COMPONENT_PACKAGING);
-		    		int componentIdx = projectMapper.selectOssComponentMaxIdx(param);
-		            
-		            List<String> refIds = copyComponents.stream().map(ProjectIdentification::getRefComponentId).collect(Collectors.toList());
-		            List<String> refComponentIds = copyComponents.stream().filter(e -> !CoConstDef.FLAG_YES.equals(avoidNull(e.getAdminCheckYn()))).map(ProjectIdentification::getRefComponentId).collect(Collectors.toList());
-		            List<String> refComponentIdsAdmin = copyComponents.stream().filter(e -> CoConstDef.FLAG_YES.equals(avoidNull(e.getAdminCheckYn()))).map(ProjectIdentification::getRefComponentId).collect(Collectors.toList());
-		            List<ProjectIdentification> sources = mapper.selectOssComponentsCopyList(refIds);
-		            
-		            List<OssComponents> copyComponentsList = null;
-		            if (CollectionUtils.isNotEmpty(refComponentIds)) {
-		            	copyComponentsList = mapper.selectOssComponentsLicenseCopyList(refComponentIds, CoConstDef.FLAG_NO);
-		            }
-		            List<OssComponents> copyComponentsList2 = null;
-		            if (CollectionUtils.isNotEmpty(refComponentIdsAdmin)) {
-		            	copyComponentsList2 = mapper.selectOssComponentsLicenseCopyList(refComponentIdsAdmin, CoConstDef.FLAG_YES);
-		            }
-		            if (CollectionUtils.isNotEmpty(copyComponentsList2)) {
-		            	copyComponentsList.addAll(copyComponentsList2);
-		            }
-		            copyComponentsList.sort(Comparator.comparing(OssComponents::getComponentLicenseId));
-		            
-		            Map<String, ProjectIdentification> sourceMap = sources.stream().collect(Collectors.toMap(ProjectIdentification::getComponentId, Function.identity()));
-		            
-		            int saveCnt = 0;
-		            for (ProjectIdentification bean : copyComponents) {
-		            	ProjectIdentification source = sourceMap.get(bean.getRefComponentId());
-		            	
-		            	if (source != null) {
-		            		bean.setComponentIdx(String.valueOf(componentIdx));
-		            		bean.setOssId(source.getOssId());
-		            		bean.setOssName(source.getOssName());
-		            		bean.setOssVersion(source.getOssVersion());
-		            		bean.setDownloadLocation(source.getDownloadLocation());
-		            		bean.setHomepage(source.getHomepage());
-		            		bean.setFilePath(source.getFilePath());
-		            		bean.setCopyright(source.getCopyright());
-		            		bean.setObligationType(source.getObligationType());
-		            		bean.setBinaryName(source.getBinaryName());
-		            		bean.setBinarySize(source.getBinarySize());
-		            		bean.setBinaryNotice(source.getBinaryNotice());
-		            		bean.setRefDiv(source.getRefDiv());
-		            		bean.setObligationType(source.getObligationType());
-		            		bean.setRefOssName(source.getRefOssName());
-		            		bean.setPackageUrl(source.getPackageUrl());
-		            	}
-		            	
-		            	mapper.insertProjectIdentificationCopy(bean);
-		            	componentIdx++;
-		            	
-		                if (++saveCnt >= 5000) {
-		                    sqlSession.flushStatements();
-		                }
-		            }
-		            
-		            sqlSession.flushStatements();
-		            
-		            Map<String, String> refToComponentMap = copyComponents.stream().collect(Collectors.toMap(ProjectIdentification::getRefComponentId, ProjectIdentification::getComponentId, (existing, replacement) -> existing));
-		            
-		            saveCnt = 0;
-		            for (OssComponents bean : copyComponentsList) {
-		            	bean.setComponentId(refToComponentMap.get(bean.getRefComponentId()));
-		            	mapper.insertOssComponentsLicenseCopy2(bean);
-		            	if (++saveCnt >= 5000) {
-		                    sqlSession.flushStatements();
-		                }
-		            }
-		            
-		            sqlSession.flushStatements();
-		            sqlSession.commit();
-		            
-		            copyComponents.clear();
-		            copyComponentsList.clear();
-		            refToComponentMap.clear();
-		        }
+				copyPackagingComponents(copyComponents, project.getPrjId());
 			}
 			
-			if (oldPackageInfoMap != null && !oldPackageInfoMap.isEmpty()) {
+			if (MapUtils.isNotEmpty(oldPackageInfoMap)) {
 				List<OssComponents> afterPackagingList = verificationService.getVerifyOssList(project);
 				
-				if (afterPackagingList != null && !afterPackagingList.isEmpty()) {
+				if (CollectionUtils.isNotEmpty(afterPackagingList)) {
 					// key value 형식으로
 					// key = ref + oss name + oss version + license name
 					for (OssComponents newBean : afterPackagingList) {
@@ -4832,6 +5118,227 @@ public class ProjectServiceImpl extends CoTopComponent implements ProjectService
 		}
 	}
 
+	private void copyPackagingComponents(List<ProjectIdentification> copyComponents, String prjId) {
+		try (SqlSession sqlSession = sqlSessionFactory.openSession(ExecutorType.BATCH)) {
+			try {
+				ProjectMapper mapper = sqlSession.getMapper(ProjectMapper.class);
+	            
+	            Project param = new Project();
+	            param.setReferenceId(prjId);
+	    		param.setReferenceDiv(CoConstDef.CD_DTL_COMPONENT_PACKAGING);
+	    		int componentIdx = projectMapper.selectOssComponentMaxIdx(param);
+	            
+	            List<String> refIds = copyComponents.stream().map(ProjectIdentification::getRefComponentId).collect(Collectors.toList());
+	            List<String> refComponentIds = copyComponents.stream().filter(e -> !CoConstDef.FLAG_YES.equals(avoidNull(e.getAdminCheckYn()))).map(ProjectIdentification::getRefComponentId).collect(Collectors.toList());
+	            List<String> refComponentIdsAdmin = copyComponents.stream().filter(e -> CoConstDef.FLAG_YES.equals(avoidNull(e.getAdminCheckYn()))).map(ProjectIdentification::getRefComponentId).collect(Collectors.toList());
+	            List<ProjectIdentification> sources = mapper.selectOssComponentsCopyList(refIds);
+	            
+	            List<OssComponents> copyComponentsList = new ArrayList<>();
+	            if (CollectionUtils.isNotEmpty(refComponentIds)) {
+	            	List<OssComponents> results = mapper.selectOssComponentsLicenseCopyList(refComponentIds, CoConstDef.FLAG_NO);
+	                if (CollectionUtils.isNotEmpty(results)) {
+	                	copyComponentsList.addAll(results);
+	                }
+	            }
+	            if (CollectionUtils.isNotEmpty(refComponentIdsAdmin)) {
+	            	List<OssComponents> copyComponentsList2 = mapper.selectOssComponentsLicenseCopyList(refComponentIdsAdmin, CoConstDef.FLAG_YES);
+	            	if (CollectionUtils.isNotEmpty(copyComponentsList2)) {
+		            	copyComponentsList.addAll(copyComponentsList2);
+		            }
+	            }
+	            copyComponentsList.sort(Comparator.comparing(OssComponents::getComponentLicenseId));
+	            
+	            Map<String, ProjectIdentification> sourceMap = sources.stream().collect(Collectors.toMap(ProjectIdentification::getComponentId, Function.identity(), (existing, replacement) -> existing));
+	            
+	            int saveCnt = 0;
+	            for (ProjectIdentification bean : copyComponents) {
+	            	ProjectIdentification source = sourceMap.get(bean.getRefComponentId());
+	            	
+	            	if (source != null) {
+	            		bean.setComponentIdx(String.valueOf(componentIdx));
+	            		bean.setOssId(source.getOssId());
+	            		bean.setOssName(source.getOssName());
+	            		bean.setOssVersion(source.getOssVersion());
+	            		bean.setDownloadLocation(source.getDownloadLocation());
+	            		bean.setHomepage(source.getHomepage());
+	            		bean.setFilePath(source.getFilePath());
+	            		bean.setCopyright(source.getCopyright());
+	            		bean.setObligationType(source.getObligationType());
+	            		bean.setBinaryName(source.getBinaryName());
+	            		bean.setBinarySize(source.getBinarySize());
+	            		bean.setBinaryNotice(source.getBinaryNotice());
+	            		bean.setRefDiv(source.getRefDiv());
+	            		bean.setObligationType(source.getObligationType());
+	            		bean.setRefOssName(source.getRefOssName());
+	            		bean.setPackageUrl(source.getPackageUrl());
+	            	}
+	            	
+	            	mapper.insertProjectIdentificationCopy(bean);
+	            	componentIdx++;
+	            	
+	            	if (++saveCnt % 1000 == 0) {
+	                    sqlSession.flushStatements();
+	                }
+	            }
+	            if (saveCnt > 0) {
+	            	sqlSession.flushStatements();
+	            }
+	            
+	            Map<String, String> refToComponentMap = copyComponents.stream().collect(Collectors.toMap(ProjectIdentification::getRefComponentId, ProjectIdentification::getComponentId, (existing, replacement) -> existing));
+	            
+	            saveCnt = 0;
+	            for (OssComponents bean : copyComponentsList) {
+	            	bean.setComponentId(refToComponentMap.get(bean.getRefComponentId()));
+	            	mapper.insertOssComponentsLicenseCopy2(bean);
+	            	if (++saveCnt % 1000 == 0) {
+	                    sqlSession.flushStatements();
+	                }
+	            }
+	            if (saveCnt > 0) {
+		            sqlSession.flushStatements();
+	            }
+	            sqlSession.commit();
+			} catch (Exception e) {
+				sqlSession.rollback();
+	            log.error("Error occurred during Project Identification Confirm batch process: ", e);
+	            throw e;
+	        }
+        }
+	}
+
+	private void updateComponentsCopyrightBatch(List<ProjectIdentification> rows) {
+		if (CollectionUtils.isNotEmpty(rows)) {
+			rows.forEach(bean -> {
+				OssMaster oss = CoCodeManager.OSS_INFO_BY_ID.get(bean.getOssId());
+				
+				String baseCopyright = "";
+			    String addedCopyright = null;
+				
+			    if (oss != null) {
+			        baseCopyright = avoidNull(oss.getCopyright());
+			        addedCopyright = findAddedOssCopyright(oss, bean.getLicenseId(), bean.getOssCopyright());
+			    } else {
+			        addedCopyright = bean.getCopyrightText();
+			    }
+
+			    if (!isEmpty(addedCopyright)) {
+			        StringBuilder sb = new StringBuilder(baseCopyright);
+			        if (!isEmpty(baseCopyright)) {
+			            sb.append('\n');
+			        }
+			        sb.append(addedCopyright);
+			        bean.setCopyrightText(sb.toString());
+			    } else {
+			        bean.setCopyrightText(baseCopyright);
+			    }
+			});
+			
+			try (SqlSession sqlSession = sqlSessionFactory.openSession(ExecutorType.BATCH)) {
+				try {
+					ProjectMapper mapper = sqlSession.getMapper(ProjectMapper.class);
+		            int saveCnt = 0;
+		            for (ProjectIdentification bean : rows) {
+		                mapper.updateComponentsCopyrightInfo(bean);
+		                if (++saveCnt % 1000 == 0) {
+		                    sqlSession.flushStatements();
+		                    saveCnt = 0;
+		                }
+		            }
+		            if (saveCnt > 0) {
+		                sqlSession.flushStatements();
+		            }
+		            sqlSession.commit();
+				} catch (Exception e) {
+					sqlSession.rollback();
+		        	log.error("Failed to update project identification info (Batch processing failed)", e);
+		        	throw e;
+				}
+	        }
+		}
+	}
+
+	@SuppressWarnings("unchecked")
+	@Override
+	public void vulnerabilitySummaryEmailDispatcher(Project prjInfo) {
+		Project project = new Project();
+		project.setPrjId(prjInfo.getPrjId());
+		
+		Map<String, Object> paramMap = new HashMap<>();
+		Map<String, Object> securityMap = getSecurityGridList(project);
+		
+		List<OssComponents> needToResolveList = (List<OssComponents>) securityMap.get("totalList");
+		List<OssComponents> fullDiscoveredList = (List<OssComponents>) securityMap.get("fullDiscoveredList");
+		
+		paramMap.put("isVulnerable", false);
+		paramMap.put("isBelowThreshold", false);
+		paramMap.put("isSafe", false);
+		
+		if (CollectionUtils.isNotEmpty(needToResolveList)) {
+			boolean allFixed = needToResolveList.stream().allMatch(item -> "Fixed".equalsIgnoreCase(item.getVulnerabilityResolution()));
+			if (!allFixed) {
+				paramMap.put("isVulnerable", true);
+			} else {
+				paramMap.put("isBelowThreshold", true);
+			}
+		} else if (CollectionUtils.isNotEmpty(fullDiscoveredList)) {
+			paramMap.put("isBelowThreshold", true);
+		} else {
+			paramMap.put("isSafe", true);
+		}
+		
+		if (securityMap.containsKey("overviewData")) {
+			Map<String, Object> overViewData = (Map<String, Object>) securityMap.get("overviewData");
+			if (overViewData.containsKey("vulnScoreByOssVersion")) {
+				Map<String, Map<String, Object>> vulnScoreByOssVersion = (Map<String, Map<String, Object>>) overViewData.get("vulnScoreByOssVersion");
+				paramMap.put("security_oss_info", vulnScoreByOssVersion);
+			}
+		}
+		
+		if (securityMap.containsKey("msg")) {
+			String msg = String.valueOf(securityMap.get("msg"));
+
+		    String domain = CommonFunction.emptyCheckProperty("server.domain", "https://enterprise.fosslight.org");
+		    Pattern pattern = Pattern.compile("<span[^>]*onclick=\"overview\\.vulnDetailPopup\\('([^']*)',\\s*''\\s*,\\s*''\\s*,\\s*1\\);\"[^>]*>(.*?)</span>");
+
+		    Matcher matcher = pattern.matcher(msg);
+		    StringBuffer sb = new StringBuffer();
+
+		    while (matcher.find()) {
+		        String ossName = matcher.group(1);
+		        String text = matcher.group(2);
+
+		        String linkUrl = domain
+		                + "/vulnerability/vulnpopup"
+		                + "?prjId=" + prjInfo.getPrjId()
+		                + "&ossName=" + URLEncoder.encode(ossName, StandardCharsets.UTF_8)
+		                + "&ossVersion="
+		                + "&vulnType="
+		                + "&range=";
+
+		        String replacement = "<a href=\"" + linkUrl + "\" style=\"color: blue;\" target=\"_blank\">" + text + "</a>";
+		        matcher.appendReplacement(sb, Matcher.quoteReplacement(replacement));
+		    }
+
+		    matcher.appendTail(sb);
+		    paramMap.put("message", sb.toString());
+		}
+		
+		String securityExcelId = ExcelDownLoadUtil.generateSecurityExcelId(securityMap, prjInfo, "fullDiscovered");
+		T2File attachFile = fileService.selectFileInfo(securityExcelId);
+		if (attachFile != null) {
+			paramMap.put("attachFile", attachFile);
+		}
+		
+		if (!isEmpty(CommonFunction.getProperty("fosslight.suffix"))) {
+			paramMap.put("suffix", CoConstDef.FLAG_YES);
+		}
+		
+		CoMail mailBean = new CoMail(CoConstDef.CD_MAIL_TYPE_PROJECT_IDENTIFICATION_CONFIRMED_VULNERABILITY_SUMMARY);
+		mailBean.setParamPrjId(prjInfo.getPrjId());
+		mailBean.setParamMap(paramMap);
+		CoMailManager.getInstance().sendMail(mailBean);
+	}
+	
 	@Override
 	public void updateIdentificationConfirmSkipPackaing(Project project) {
 		projectMapper.updateIdentificationConfirm(project);
@@ -5126,7 +5633,7 @@ public class ProjectServiceImpl extends CoTopComponent implements ProjectService
 			if (!isEmpty(referenceId) && isEmpty(oc.getRefPartnerId())) {
 				oc.setRefPartnerId(referenceId);
 			}
-			if (CoConstDef.FLAG_YES.equals(oc.getExcludeYn())){
+			if (CoConstDef.FLAG_YES.equals(oc.getExcludeYn())) {
 				param.addComponentIdList(oc.getComponentId());
 			}
 		}
@@ -5942,32 +6449,66 @@ public class ProjectServiceImpl extends CoTopComponent implements ProjectService
 		return ossComponentLicenseList;
 	}
 
+	private void validateAddWatcherPermission(Project project) {
+		if (project == null || isEmpty(project.getPrjId())) {
+			throw new AccessDeniedException("Project permission is required to add a watcher.");
+		}
+
+		Project targetProject = projectMapper.selectProjectMaster2(project.getPrjId());
+		if (targetProject == null) {
+			throw new AccessDeniedException("Project permission is required to add a watcher.");
+		}
+
+		String currentUserId = loginUserName();
+		if (isEmpty(currentUserId)) {
+			throw new AccessDeniedException("Project permission is required to add a watcher.");
+		}
+		project.setLoginUserName(currentUserId);
+
+		if (CommonFunction.isAdmin() || currentUserId.equalsIgnoreCase(targetProject.getCreator())) {
+			return;
+		}
+
+		Project watcherParam = new Project();
+		watcherParam.setPrjId(project.getPrjId());
+		List<Project> watcherList = projectMapper.selectWatchersList(watcherParam);
+		boolean isWatcher = watcherList != null && watcherList.stream()
+				.anyMatch(watcher -> currentUserId.equalsIgnoreCase(watcher.getPrjUserId()));
+		if (!isWatcher) {
+			throw new AccessDeniedException("Project permission is required to add a watcher.");
+		}
+	}
+
 	@Override
 	public String addWatcher(Project project) {
+		validateAddWatcherPermission(project);
+
 		String addWatcher = "";
 		
-		if (!isEmpty(project.getPrjEmail())) {
-			if (projectMapper.existsWatcherByEmail(project) == 0) { // 이미 추가된 watcher 체크
-				projectMapper.insertWatcher(project); // watcher 추가
-				
-				// email 발송
-				try {
-					CoMail mailBean = new CoMail(CoConstDef.CD_MAIL_TYPE_PROJECT_WATCHER_INVATED);
-					mailBean.setParamPrjId(project.getPrjId());
-					mailBean.setParamUserId(project.getLoginUserName());
-					mailBean.setParamEmail(project.getPrjEmail());
-					
-					CoMailManager.getInstance().sendMail(mailBean);
-				} catch (Exception e) {
-					log.error(e.getMessage(), e);
-				}
-			}
-		} else {
-			if (projectMapper.existsWatcherByUser(project) == 0) { // 이미 추가된 watcher 체크
-				if (projectMapper.existsWatcherByUserDivistion(project) > 0) { // 이미 추가된 watcher 의 user division 이 변경된 경우
-					projectMapper.updateWatcherDivision(project);
-				} else {
+		if (!isEmpty(project.getPrjId())) {
+			if (!isEmpty(project.getPrjEmail())) {
+				if (projectMapper.existsWatcherByEmail(project) == 0) { // 이미 추가된 watcher 체크
 					projectMapper.insertWatcher(project); // watcher 추가
+					
+					// email 발송
+					try {
+						CoMail mailBean = new CoMail(CoConstDef.CD_MAIL_TYPE_PROJECT_WATCHER_INVATED);
+						mailBean.setParamPrjId(project.getPrjId());
+						mailBean.setParamUserId(project.getLoginUserName());
+						mailBean.setParamEmail(project.getPrjEmail());
+						
+						CoMailManager.getInstance().sendMail(mailBean);
+					} catch (Exception e) {
+						log.error(e.getMessage(), e);
+					}
+				}
+			} else {
+				if (projectMapper.existsWatcherByUser(project) == 0) { // 이미 추가된 watcher 체크
+					if (projectMapper.existsWatcherByUserDivistion(project) > 0) { // 이미 추가된 watcher 의 user division 이 변경된 경우
+						projectMapper.updateWatcherDivision(project);
+					} else {
+						projectMapper.insertWatcher(project); // watcher 추가
+					}
 				}
 			}
 		}
@@ -6298,17 +6839,25 @@ public class ProjectServiceImpl extends CoTopComponent implements ProjectService
 					rtnBean.setObligationType(CoConstDef.CD_DTL_OBLIGATION_DISCLOSURE_ONLY);
 					rtnBean.setObligationLicense(CoConstDef.CD_DTL_OBLIGATION_DISCLOSURE_ONLY);
 					rtnBean.setPreObligationType(CoConstDef.CD_DTL_OBLIGATION_DISCLOSURE_ONLY);
-				}else if (CoConstDef.CD_DTL_OBLIGATION_NOTICE.equals(temp.getObligationType())
-						&& ("").equals(avoidNull(rtnBean.getObligationType(), ""))){
+				} else if (CoConstDef.CD_DTL_OBLIGATION_NOTICE.equals(temp.getObligationType()) && ("").equals(avoidNull(rtnBean.getObligationType(), ""))){
 					rtnBean.setObligationType(CoConstDef.CD_DTL_OBLIGATION_NOTICE);
 					rtnBean.setObligationLicense(CoConstDef.CD_DTL_OBLIGATION_NOTICE);
 					rtnBean.setPreObligationType(CoConstDef.CD_DTL_OBLIGATION_NOTICE);
+				} else if (CoConstDef.CD_DTL_OBLIGATION_NEEDSCHECK_SELECTED.equals(temp.getObligationType())) {
+					rtnBean.setObligationType(CoConstDef.CD_DTL_OBLIGATION_NEEDSCHECK_SELECTED);
+					rtnBean.setObligationLicense(CoConstDef.CD_DTL_OBLIGATION_NEEDSCHECK_SELECTED);
+					rtnBean.setPreObligationType(CoConstDef.CD_DTL_OBLIGATION_NEEDSCHECK_SELECTED);
 				}
 				
 				if (isEmpty(rtnBean.getDependencies())) {
 					if (!isEmpty(temp.getDependencies())) {
 						rtnBean.setDependencies(temp.getDependencies());
 					}
+				}
+				
+				if (CoConstDef.FLAG_NO.equals(rtnBean.getAdminCheckYn()) && CoConstDef.FLAG_YES.equals(temp.getAdminCheckYn())) {
+					rtnBean.setComponentId(temp.getComponentId());
+					rtnBean.setAdminCheckYn(temp.getAdminCheckYn());
 				}
 			}
 			
@@ -6360,63 +6909,54 @@ public class ProjectServiceImpl extends CoTopComponent implements ProjectService
 		List<ProjectIdentification> mainData = (List<ProjectIdentification>) map.get("mainData");
 		Map<String, Object> validData = (Map<String, Object>) map.get("validData");
 		Map<String, Object> diffData = (Map<String, Object>) map.get("diffData");
-		String validMsg = null;
+		String messageCode = null;
 		
-		int emptyBinaryPathCnt = 0;
-		int errCnt = 0;
-		int diffCnt = 0;
-		
-		if (mainData != null) {
-			emptyBinaryPathCnt = mainData.stream()
-											.filter(c -> isEmpty(c.getBinaryName()) && !CoConstDef.FLAG_YES.equals(avoidNull(c.getExcludeYn(), CoConstDef.FLAG_NO)))
-											.collect(Collectors.toList())
-											.size();
+		// Check 0: 기본 데이터 유무 확인 (mainData가 없거나 비어있는 경우)
+		if (mainData == null || mainData.isEmpty()) {
+			messageCode = "msg.project.no.binary";
+			return messageCode;
 		}
 		
-		if (validData != null) {
+		// Check 1: OSS Name, OSS Version, License에 Warning message가 있는지 확인
+		int errCnt = 0;
+		if (validData != null && !validData.isEmpty()) {
 			errCnt = validData.keySet().stream()
-								.filter(c -> c.toUpperCase().contains("OSS_NAME") 
-												|| c.toUpperCase().contains("OSS_VERSION") 
-												|| c.toUpperCase().contains("LICENSE_NAME"))
+								.filter(c -> c.toUpperCase().contains("OSSNAME")
+												|| c.toUpperCase().contains("OSSVERSION")
+												|| c.toUpperCase().contains("LICENSENAME"))
 								.collect(Collectors.toList())
 								.size();
 		}
 		
-		if (diffData != null) {
-			Map<String, Object> diffDataMap = new HashMap<String, Object>();
-			for (String key : diffData.keySet()) {
-				if (key.toUpperCase().contains("LICENSENAME")) {
-					String diffMsg = (String) diffData.get(key);
-					if (!diffMsg.contains("Declared")) {
-						diffDataMap.put(key, diffData.get(key));
-					}
-				} else {
-					diffDataMap.put(key, diffData.get(key));
-				}
-			}
-			
-			if (!diffDataMap.isEmpty()) {
-				diffCnt = diffDataMap.keySet()
-						.stream()
-						.filter(c -> c.toUpperCase().contains("OSSNAME") 
-										|| c.toUpperCase().contains("OSSVERSION") 
-										|| c.toUpperCase().contains("LICENSENAME"))
-						.collect(Collectors.toList())
-						.size();
-			}
+		// Check 2: Binary Path이 공란인 Row 확인 (excludeYn != Y인 행만 체크)
+		int emptyBinaryPathCnt = 0;
+		emptyBinaryPathCnt = mainData.stream()
+										.filter(c -> isEmpty(c.getBinaryName()) && !CoConstDef.FLAG_YES.equals(avoidNull(c.getExcludeYn(), CoConstDef.FLAG_NO)))
+										.collect(Collectors.toList())
+										.size();
+		
+		// Check 1 또는 2 중 하나라도 위반 시: Error Message Code 1 반환
+		if (emptyBinaryPathCnt > 0 || errCnt > 0) {
+			messageCode = "msg.project.download.notice";
+			return messageCode;
 		}
 		
-		// OSS Name, OSS Version, License에 Warning message(빨간색, 파란색)가 있는 Row 또는 Binary Name이 공란인 Row
-		if (emptyBinaryPathCnt > 0 || errCnt > 0 ) {
-			validMsg = "You can download NOTICE only if there is no warning message in OSS Name, OSS Version, License or Binary Name is not null.";
+		// Check 3: 출력 조건을 만족하는 Binary가 있는지 확인 (BINARYNOTICE 메시지 확인)
+		String ruleMsg = (String) T2CoValidationConfig.getInstance().getRuleAllMap().get("BINARY_NOTICE.NOTICE_PERMISSIVE.MSG");
+		int validBinaryCnt = 0;
+		if (ruleMsg != null && diffData != null) {
+			validBinaryCnt = diffData.entrySet().stream()
+									   .filter(c -> ((String) c.getValue()).equals(ruleMsg) && c.getKey().toUpperCase().contains("BINARYNOTICE"))
+									   .collect(Collectors.toList())
+									   .size();
 		}
 		
-		// 출력할 Binary가 없는 경우(= 출력 조건에 해당하는 Row가 없는 경우)
-		if (mainData.size() == 0 || diffData.size() == 0) {
-			validMsg = "There is no binary that meets the conditions for creating NOTICE.";
+		// Check 3 위반 시: Error Message Code 2 반환
+		if (validBinaryCnt == 0) {
+			messageCode = "msg.project.no.binary";
 		}
 		
-		return validMsg;
+		return messageCode;
 	}
 	
 	@Override
@@ -6541,7 +7081,184 @@ public class ProjectServiceImpl extends CoTopComponent implements ProjectService
 			// 파일 등록
 			fileId = fileService.registFileDownload(filePath, fileName, fileName);
 		}
-		
+
+		return fileId;
+	}
+
+	@Override
+	@SuppressWarnings("unchecked")
+	public Map<String, Object> applyAndroidIdentificationGridData(ProjectIdentification identification, Map<String, Object> map) {
+		return applyAndroidIdentificationGridData(identification, map, false);
+	}
+
+	@Override
+	@SuppressWarnings("unchecked")
+	public Map<String, Object> applyAndroidIdentificationGridData(ProjectIdentification identification, Map<String, Object> map, boolean forSupplementNotice) {
+		if (map == null) {
+			return null;
+		}
+
+		List<String> noticeBinaryList = null;
+		List<String> existsBinaryName = null;
+
+		if (!isEmpty(identification.getReferenceId())) {
+			// 다른 project에서 load하는 경우
+			if (CoConstDef.FLAG_YES.equals(identification.getLoadFromAndroidProjectFlag())) {
+				if (!isEmpty(identification.getAndroidNoticeFileId())) {
+					log.info("identification.getAndroidNoticeFileId() : OK");
+					noticeBinaryList = CommonFunction.getNoticeBinaryList(fileService.selectFileInfoById(identification.getAndroidNoticeFileId()));
+				}
+
+				if (!isEmpty(identification.getAndroidResultFileId())) {
+					List<String> removedCheckList = null;
+					List<OssComponents> addCheckList = null;
+					log.info("identification.getAndroidResultFileId() : OK");
+
+					T2File resultFileInfo = fileService.selectFileInfoById(identification.getAndroidResultFileId());
+					existsBinaryName = CommonFunction.getExistsBinaryNames(resultFileInfo);
+
+					List<String> _checkExistsBinaryName = new ArrayList<>();
+					List<ProjectIdentification> _list = (List<ProjectIdentification>) map.get("mainData");
+
+					for (ProjectIdentification bean : _list) {
+						if (!isEmpty(bean.getBinaryName())) {
+							_checkExistsBinaryName.add(bean.getBinaryName());
+						}
+					}
+
+					Map<String, Object> _resultFileInfoMap = CommonFunction.getAndroidResultFileInfo(resultFileInfo,
+							_checkExistsBinaryName);
+
+					if (_resultFileInfoMap.containsKey("removedCheckList")) {
+						removedCheckList = (List<String>) _resultFileInfoMap.get("removedCheckList");
+					}
+
+					if (_resultFileInfoMap.containsKey("addCheckList")) {
+						addCheckList = (List<OssComponents>) _resultFileInfoMap.get("addCheckList");
+					}
+
+					if (removedCheckList != null) {
+						for (ProjectIdentification bean : _list) {
+							if (removedCheckList.contains(bean.getBinaryName())) {
+								bean.setExcludeYn(CoConstDef.FLAG_YES);
+							}
+						}
+					}
+
+					if (addCheckList != null) {
+						try {
+							OssComponentUtil.getInstance().makeOssComponent(addCheckList, true);
+						} catch (IllegalAccessException | InstantiationException | InvocationTargetException
+								| NoSuchMethodException e) {
+							log.error(e.getMessage());
+						}
+
+						for (OssComponents bean : addCheckList) {
+							ProjectIdentification _tempBean = new ProjectIdentification();
+							_tempBean.setBinaryName(bean.getBinaryName());
+							_tempBean.setFilePath(bean.getFilePath());
+							_tempBean.setBinaryNotice(bean.getBinaryNotice());
+							_tempBean.setOssName(bean.getOssName());
+							_tempBean.setOssVersion(bean.getOssVersion());
+							_tempBean.setLicenseName(bean.getLicenseName());
+							_tempBean.setDownloadLocation(bean.getDownloadLocation());
+							_tempBean.setHomepage(bean.getHomepage());
+							_tempBean.setCopyrightText(bean.getCopyrightText());
+							_tempBean.setExcludeYn(bean.getExcludeYn());
+							_tempBean.setEditable(CoConstDef.FLAG_YES);
+
+							_list.add(_tempBean);
+						}
+					}
+
+					map.replace("mainData", _list);
+				}
+			} else {
+				Project prjInfo = projectService.getProjectBasicInfo(identification.getReferenceId());
+
+				if (prjInfo != null) {
+					if (!isEmpty(prjInfo.getSrcAndroidNoticeFileId())) {
+						noticeBinaryList = CommonFunction.getNoticeBinaryList(fileService.selectFileInfoById(prjInfo.getSrcAndroidNoticeFileId()));
+					}
+
+					if (isEmpty(prjInfo.getSrcAndroidNoticeFileId()) && !isEmpty(prjInfo.getSrcAndroidNoticeXmlId())) {
+						noticeBinaryList = CommonFunction.getNoticeBinaryList(fileService.selectFileInfoById(prjInfo.getSrcAndroidNoticeXmlId()));
+					}
+
+					if (!isEmpty(prjInfo.getSrcAndroidResultFileId())) {
+						existsBinaryName = CommonFunction.getExistsBinaryNames(fileService.selectFileInfoById(prjInfo.getSrcAndroidResultFileId()));
+					}
+				}
+			}
+		}
+
+		T2CoProjectValidator pv = new T2CoProjectValidator();
+		pv.setProcType(pv.PROC_TYPE_IDENTIFICATION_ANDROID);
+		pv.setCheckForAdmin(forSupplementNotice);
+		pv.setAppendix("projectId", avoidNull(identification.getReferenceId()));
+		pv.setAppendix("mainList", (List<ProjectIdentification>) map.get("mainData"));
+		pv.setAppendix("subListMap", (Map<String, List<ProjectIdentification>>) map.get("subData"));
+
+		if (noticeBinaryList != null) {
+			pv.setAppendix("noticeBinaryList", noticeBinaryList);
+		}
+
+		if (existsBinaryName != null) {
+			pv.setAppendix("existsResultBinaryName", existsBinaryName);
+		}
+
+		T2CoValidationResult vr = pv.validate(new HashMap<>());
+
+		if (!vr.isValid() || !vr.isDiff() || vr.hasInfo()) {
+			map.replace("mainData", CommonFunction.identificationSortByValidInfo((List<ProjectIdentification>) map.get("mainData"), vr.getValidMessageMap(), vr.getDiffMessageMap(), vr.getInfoMessageMap(), false, true));
+			if (!vr.isValid()) {
+				map.put("validData", vr.getValidMessageMap());
+			}
+			if (!vr.isDiff()) {
+				map.put("diffData", vr.getDiffMessageMap(true));
+			}
+			if (vr.hasInfo()) {
+				map.put("infoData", vr.getInfoMessageMap());
+			}
+		}
+
+		return map;
+	}
+	
+	@Override
+	public String getSupplementNoticeFileId(String prjId, String zipFlag) throws Exception {
+		Project project = new Project();
+		project.setPrjId(prjId);
+
+		Project projectDetail = getProjectDetail(project);
+		if (projectDetail == null) {
+			throw new CProjectNotFoundException("Project not found.");
+		}
+
+		ProjectIdentification identification = new ProjectIdentification();
+		identification.setReferenceId(prjId);
+		identification.setReferenceDiv(CoConstDef.CD_DTL_COMPONENT_ID_ANDROID);
+
+		Map<String, Object> result = getIdentificationGridList(identification, true);
+		result = applyAndroidIdentificationGridData(identification, result, true);
+		String validMsg = checkValidData(result);
+
+		if (!isEmpty(validMsg)) {
+			throw new IllegalArgumentException(validMsg);
+		}
+
+		String fileId;
+		if (CoConstDef.FLAG_YES.equals(zipFlag)) {
+			fileId = makeZipFileId(result, projectDetail);
+		} else {
+			String contents = makeNoticeFileContents(result);
+			fileId = makeSupplementFileId(contents, projectDetail);
+		}
+
+		if (isEmpty(fileId)) {
+			throw new CSupplementNoticeGenerationException("Failed to generate supplement notice file. Please verify that the project contains valid binary components.");
+		}
+
 		return fileId;
 	}
 	
@@ -6713,28 +7430,24 @@ public class ProjectServiceImpl extends CoTopComponent implements ProjectService
 		// aflist loop -> bflist와 ossname & oss version이 완전 일치하는 대상은 제거함.
 		// 이후 delete / change / add 대상 추출함.
 		
-		List<ProjectIdentification> filteredBeforeBomList = beforeBomList
-				.stream()
-				.filter(bfList-> 
-						afterBomList
-								.stream()
-								.filter(afList -> 
-										(bfList.getOssName() + "||" + bfList.getOssVersion() + "||" + getLicenseNameSort(bfList.getLicenseName().trim()))
-										.equalsIgnoreCase(afList.getOssName() + "||" + afList.getOssVersion() + "||" + getLicenseNameSort(afList.getLicenseName().trim()))
-										).collect(Collectors.toList()).size() == 0
-						).collect(Collectors.toList());
+		List<ProjectIdentification> filteredBeforeBomList = beforeBomList.stream()
+																		.filter(bf-> afterBomList.stream()
+																				.noneMatch(af -> {
+																						String bfKey = generateNormalizedKey(bf);
+																						String afKey = generateNormalizedKey(af);
+																			            return bfKey.equalsIgnoreCase(afKey);
+																				})
+																		).collect(Collectors.toList());
 //		filteredBeforeBomList = filteredBeforeBomList.stream().filter(e -> !isEmpty(e.getOssName()) && !e.getOssName().equals("-")).collect(Collectors.toList());
 		
-		List<ProjectIdentification> filteredAfterBomList = afterBomList
-				.stream()
-				.filter(afList-> 
-						beforeBomList
-								.stream()
-								.filter(bfList -> 
-										(afList.getOssName() + "||" + afList.getOssVersion() + "||" + getLicenseNameSort(afList.getLicenseName().trim()))
-										.equalsIgnoreCase(bfList.getOssName() + "||" + bfList.getOssVersion() + "||" + getLicenseNameSort(bfList.getLicenseName().trim()))
-										).collect(Collectors.toList()).size() == 0
-						).collect(Collectors.toList());
+		List<ProjectIdentification> filteredAfterBomList = afterBomList.stream()
+																		.filter(af-> beforeBomList.stream()
+																				.noneMatch(bf -> {
+																					String afKey = generateNormalizedKey(af);
+																					String bfKey = generateNormalizedKey(bf);
+																		            return afKey.equalsIgnoreCase(bfKey);
+																			})
+																		).collect(Collectors.toList());
 //		filteredAfterBomList = filteredAfterBomList.stream().filter(e -> !isEmpty(e.getOssName()) && !e.getOssName().equals("-")).collect(Collectors.toList());
 		
 		// status > add
@@ -6925,6 +7638,13 @@ public class ProjectServiceImpl extends CoTopComponent implements ProjectService
 	}
 
 
+	private String generateNormalizedKey(ProjectIdentification bean) {
+		String rawLicense = bean.getLicenseName() != null ? bean.getLicenseName() : "";
+	    String sortedLicense = getLicenseNameSort(rawLicense.trim());
+	    String cleanLicense = sortedLicense.replaceAll("\\s+", "");
+	    return bean.getOssName() + "||" + bean.getOssVersion() + "||" + cleanLicense;
+	}
+
 	private String getCompareKey(ProjectIdentification param) {
 		return (param.getOssName() + "|" + avoidNull(param.getOssVersion(), "") + "|" + param.getLicenseName()).toLowerCase();
 	}
@@ -6942,23 +7662,16 @@ public class ProjectServiceImpl extends CoTopComponent implements ProjectService
 	}
 	
 	private String getLicenseNameSort(String licenseName) {
-		String sortedValue = "";
-		
-		String splitLicenseNm[] = licenseName.split(",");
+		if (isEmpty(licenseName)) {
+	        return "";
+	    }
+		String[] splitLicenseNm = Arrays.stream(licenseName.split(",")).map(String::trim).toArray(String[]::new);
 		Arrays.sort(splitLicenseNm);
-		
-		for (int i=0; i< splitLicenseNm.length; i++) {
-			sortedValue += splitLicenseNm[i];
-			if (i<splitLicenseNm.length-1) {
-				sortedValue += ", ";
-			}
-		}
-		
-		return sortedValue;
+		return String.join(", ", splitLicenseNm);
 	}
 	
 	private String ossCheck(String flag, String ossNameVersion, String ossLicenseName, String ossNameVersion2, String ossLicenseName2) {
-String splitOssNameVersion[] = ossNameVersion.split("/");
+		String splitOssNameVersion[] = ossNameVersion.split("/");
 		
 		int count = splitOssNameVersion.length;
 		
@@ -7087,6 +7800,7 @@ String splitOssNameVersion[] = ossNameVersion.split("/");
 		partnerList = convertOssNickName3rd(partnerList);
 		
 		// Identification > 3rd Party Tab Insert
+		int componentCount = 0;
 		for (OssComponents bean : partnerList) {
 			bean.setReferenceDiv(CoConstDef.CD_DTL_COMPONENT_ID_PARTNER);
 			bean.setReferenceId(project.getPrjId());
@@ -7094,11 +7808,13 @@ String splitOssNameVersion[] = ossNameVersion.split("/");
 			
 			projectMapper.insertOssComponentsCopy(bean);
 			projectMapper.insertOssComponentsLicenseCopy(bean);
+			componentCount++;
 		}
 		
 		PartnerMaster partnerBean = new PartnerMaster();
 		partnerBean.setPrjId(project.getPrjId());
 		partnerBean.setPartnerId(project.getRefPartnerId());
+		partnerBean.setComponentCount(String.valueOf(componentCount));
 		
 		// project - partner Map Insert
 		partnerMapper.insertPartnerMapList(partnerBean);
@@ -7445,16 +8161,15 @@ String splitOssNameVersion[] = ossNameVersion.split("/");
 	}
 	
 	@Override
-	public Map<String, Object> getSecurityGridList(Project project, boolean isVulnPopup) {
+	public Map<String, Object> getSecurityGridList(Project project, boolean isResolveDataEnabled) {
 		Map<String, Object> rtnMap = new HashMap<>();
 		List<OssComponents> totalList = new ArrayList<>();
 		List<OssComponents> fullDiscoveredList = new ArrayList<>();
 		Map<String, Object> securityGridMap = new HashMap<>();
-		List<String> deduplicatedkey = new ArrayList<>();
-		List<String> caseWithoutVersionKey = new ArrayList<>();
-		List<String> checkOssNameList = new ArrayList<>();
-		List<ProjectIdentification> list = null;
-		List<ProjectIdentification> fullList = null;
+		
+		Set<String> deduplicatedkey = new LinkedHashSet<>();
+	    Set<String> caseWithoutVersionKey = new LinkedHashSet<>();
+	    Set<String> checkOssNameList = new LinkedHashSet<>();
 		
 		List<String> checkVulnScore = new ArrayList<>();
 		Map<String, Object> vulnScore = new LinkedHashMap<>();
@@ -7462,551 +8177,483 @@ String splitOssNameVersion[] = ossNameVersion.split("/");
 		vulnScore.put("High", 0);
 		vulnScore.put("Medium", 0);
 		vulnScore.put("Low", 0);
+		vulnScore.put("?", 0);
 		
 		Map<String, Object> vulnScoreResolution = new LinkedHashMap<>();
 		vulnScoreResolution.put("Unresolved", 0);
 		vulnScoreResolution.put("Fixed", 0);
 		Map<String, Map<String, Object>> vulnScoreByOssVersion = new HashMap<>();
-		
-		OssComponents oc = null;
-		OssComponents bean = null;
-		boolean activateFlag;
-		String ossVersion = "";
-		String vulnerabilityLink = "";
-		ProjectIdentification identification = new ProjectIdentification();
-		identification.setReferenceId(project.getPrjId());
-		if (!isEmpty(project.getOssName())) {
-			identification.setOssName(project.getOssName());
-		}
-		if (!isEmpty(project.getOssVersion())) {
-			identification.setOssVersion(project.getOssVersion());
-		}
-		identification.setStandardScore(Float.valueOf(CoCodeManager.getCodeExpString(CoConstDef.CD_SECURITY_VULNERABILITY_SCORE, CoConstDef.CD_SECURITY_VULNERABILITY_DETAIL_SCORE)));
-		
-		Project prjInfo = projectMapper.selectProjectMaster2(project.getPrjId());
-		if (!prjInfo.getNoticeType().equals(CoConstDef.CD_NOTICE_TYPE_PLATFORM_GENERATED)) {
-			identification.setReferenceDiv(CoConstDef.CD_DTL_COMPONENT_ID_BOM);
-		} else {
-			identification.setReferenceDiv(CoConstDef.CD_DTL_COMPONENT_ID_ANDROID);
-		}
-		if (!isVulnPopup) {
-			list = projectMapper.selectSecurityListForProject(identification);
-		}
-		identification.setStandardScore(Float.valueOf("0.1"));
-		fullList = projectMapper.selectSecurityListForProject(identification);
-		
-		if (fullList != null && !fullList.isEmpty()) {
-			List<OssComponents> securityDatalist = projectMapper.getSecurityDataList(identification);
-			if (securityDatalist != null && !securityDatalist.isEmpty()) {
-				for (OssComponents oss : securityDatalist) {
-					String key = (oss.getOssName() + "_" + oss.getOssVersion() + "_" + oss.getCveId() + "_" + oss.getCvssScore()).toUpperCase();
-					securityGridMap.put(key, oss);
-				}
-			}
-			
-			Map<String, List<Map<String, Object>>> cpeInfoMap = new HashMap<>();
-			Map<String, String> patchLinkMap = new HashMap<>();
-			Map<String, String> runningOnWithMap = new HashMap<>();
-			Map<String, List<String>> versionsForCpeNames = new HashMap<>();
-			
-			List<Map<String, Object>> cpeInfoList = projectMapper.getCpeInfoAndRangeForProject(identification);
-			if (CollectionUtils.isNotEmpty(cpeInfoList)) {
-				List<String> matchCriteriaIds = cpeInfoList.stream().map(m -> m.get("matchCriteriaId")).filter(Objects::nonNull).map(Object::toString).distinct().collect(Collectors.toList());
-				List<Map<String, Object>> versionsForMatchCriteriaIds = projectMapper.selectVersionsForCpeNames(matchCriteriaIds);
-				for (Map<String, Object> versionsMap : versionsForMatchCriteriaIds) {
-				    String matchCriteriaId = String.valueOf(versionsMap.get("matchCriteriaId"));
-				    String versionStr = String.valueOf(versionsMap.get("version"));
-				    versionsForCpeNames.put(matchCriteriaId, Arrays.asList(versionStr.split(",")));
-				}
-			}
-			
-			for (Map<String, Object> cpeInfo : cpeInfoList) {
-				String key = ((String) cpeInfo.get("cveId") + "_" + (String) cpeInfo.get("product")).toUpperCase();
-				String key2 = (String) cpeInfo.get("cveId");
-				String patchLink = (String) cpeInfo.getOrDefault("patchLink", "");
-				String runningOnWith = (String) cpeInfo.getOrDefault("runningOnWith", "");
-				int cpeInfoCnt = Integer.parseInt(cpeInfo.get("cpeInfoCnt").toString()); 
-				if (cpeInfoCnt > 0) {
-					List<Map<String, Object>> cpeInfoMapList = null;
-					if (cpeInfoMap.containsKey(key)) {
-						cpeInfoMapList = cpeInfoMap.get(key);
-					} else {
-						cpeInfoMapList = new ArrayList<>();
-					}
-					cpeInfoMapList.add(cpeInfo);
-					cpeInfoMap.put(key, cpeInfoMapList);
-					
-					if (!patchLinkMap.containsKey(key2) && !isEmpty(patchLink)) {
-						patchLinkMap.put(key2, patchLink);
-					}
-					
-					if (!isEmpty(runningOnWith)) {
-						if (runningOnWithMap.containsKey(key)) {
-							String chkRunningOnWith = runningOnWithMap.get(key);
-							runningOnWith = runningOnWith + "@" + chkRunningOnWith;
-						}
-						runningOnWithMap.put(key, runningOnWith);
-					}
-				}
-			}
-			
-			if (!MapUtils.isEmpty(runningOnWithMap)) {
-				for (String key : runningOnWithMap.keySet()) {
-					String[] value = runningOnWithMap.get(key).split("@");
-					String[] distinctValue = Arrays.stream(value).distinct().toArray(String[]::new);
-					runningOnWithMap.replace(key, String.join(",", distinctValue));
-				}
-			}
-			
-			int gridIdx = 1;
-			for (ProjectIdentification pi : fullList) {
-				activateFlag = false;
-				if (isEmpty(pi.getOssVersion())) {
-					activateFlag = true;
-					String keyWithoutVersion = (pi.getOssName() + "_" + pi.getOssVersion()).toUpperCase();
-					if (!caseWithoutVersionKey.contains(keyWithoutVersion)) {
-						caseWithoutVersionKey.add(keyWithoutVersion);
-					} else {
-						continue;
-					}
-				} 
-					
-				String key = (pi.getOssName() + "_" + pi.getOssVersion() + "_" + pi.getCveId() + "_" + pi.getCvssScore()).toUpperCase();
-				String key2 = (pi.getCveId() + "_" + pi.getOssName().replaceAll(" ", "_")).toUpperCase();
-				
-				if (!deduplicatedkey.contains(key)) {
-					deduplicatedkey.add(key);
-					
-					if (securityGridMap.containsKey(key)) {
-						bean = (OssComponents) securityGridMap.get(key);
-					}
-					
-					if (activateFlag) {
-						checkOssNameList.add(pi.getOssName());
-						vulnerabilityLink = CommonFunction.getProperty("server.domain");
-						vulnerabilityLink += "/vulnerability/vulnpopup?ossName=" + pi.getOssName() + "&ossVersion=" + ossVersion;
-					} else {
-						vulnerabilityLink = "https://nvd.nist.gov/vuln/detail/" + pi.getCveId();
-					}
-					
-					oc = new OssComponents();
-					oc.setGridId("jqg_sec_" + project.getPrjId() + "_" + String.valueOf(gridIdx));
-					oc.setOssName(pi.getOssName());
-					oc.setOssVersion(pi.getOssVersion());
-					
-					if (!activateFlag) {
-						oc.setCveId(pi.getCveId());
-						oc.setCvssScore(pi.getCvssScore());
-						oc.setPublDate(pi.getPublDate());
-					}
-					
-					oc.setActivateFlag(activateFlag ? CoConstDef.FLAG_YES : CoConstDef.FLAG_NO);
-					oc.setVulnerabilityLink(vulnerabilityLink);
-					oc.setVulnerabilityResolution("Unresolved");
-					
-					if (bean != null) {
-						oc.setVulnerabilityResolution(bean.getVulnerabilityResolution());
-						oc.setSecurityComments(bean.getSecurityComments());
-					}
-					
-					if (!activateFlag) {
-						if (cpeInfoMap.containsKey(key2)) {
-							List<Map<String, Object>> matchCpeInfoList = cpeInfoMap.get(key2);
-							String criteria = "";
-							String verStartEndRange = "";
-							String checkUrl = "";
-							
-							boolean emptyFlag = false;
-							for (Map<String, Object> cpeInfo : matchCpeInfoList) {
-//								Map<String, Object> paramMap = new HashMap<>();
-//								paramMap = cpeInfo;
-//								if (!paramMap.containsKey("verStartInc")) {
-//									paramMap.put("verStartInc", "");
-//								}
-//								if (!paramMap.containsKey("verEndInc")) {
-//									paramMap.put("verEndInc", "");
-//								}
-//								if (!paramMap.containsKey("verStartExc")) {
-//									paramMap.put("verStartExc", "");
-//								}
-//								if (!paramMap.containsKey("verEndExc")) {
-//									paramMap.put("verEndExc", "");
-//								}
-//								if (!vulnerabilityService.getCpeMatchForCpeInfoCnt(paramMap)) {
-//									continue;
-//								}
-								
-								if (cpeInfo.containsKey("criteria")) {
-									String cpeInfoCriteria = (String) cpeInfo.get("criteria");
-									String[] url = cpeInfoCriteria.split(":");
-									if (!emptyFlag) {
-										checkUrl = cpeInfoCriteria;
-									}
-									if (!criteria.contains(cpeInfoCriteria) && url[5].equals("*") || url[5].equals(oc.getOssVersion())) {
-										criteria += cpeInfoCriteria + ",";
-									}
-								}
-								if (cpeInfo.containsKey("verStartInc")) {
-									verStartEndRange += "From (including) : " + (String) cpeInfo.get("verStartInc")+"|";
-								}
-								if (cpeInfo.containsKey("verEndInc")) {
-									verStartEndRange += "Up to (including) : " + (String) cpeInfo.get("verEndInc")+"|";
-								}
-								if (cpeInfo.containsKey("verStartExc")) {
-									verStartEndRange += "From (excluding) : " + (String) cpeInfo.get("verStartExc")+"|";
-								}
-								if (cpeInfo.containsKey("verEndExc")) {
-									verStartEndRange += "Up to (excluding) : " + (String) cpeInfo.get("verEndExc")+"|";
-								}
-								
-								emptyFlag = true;
-							}
-							
-							if (!isEmpty(criteria)) {
-								criteria = criteria.substring(0, criteria.length()-1);
-								oc.setCpeName(criteria);
-							} else {
-								if (!isEmpty(checkUrl)) {
-									String[] url = checkUrl.split(":");
-									String changeUrl = "";
-									int i = 0;
-									for (String urlData : url) {
-										if (i == 5) {
-											changeUrl += "*:";
-										} else {
-											changeUrl += urlData + ":";
-										}
-										i++;
-									}
-									changeUrl = changeUrl.substring(0, changeUrl.length()-1);
-									oc.setCpeName(changeUrl);
-								}
-							}
-							
-							if (!isEmpty(verStartEndRange)) {
-								verStartEndRange = verStartEndRange.substring(0, verStartEndRange.length()-1);
-								if (!MapUtils.isEmpty(runningOnWithMap) && runningOnWithMap.containsKey(key2)) {
-									String runningOnWith = "";
-									String[] rows = runningOnWithMap.get(key2).split(",");
-									List<String> deduplicateKey = new ArrayList<>();
-									
-									for (String row : rows) {
-										String[] rowArr = row.split("[|]");
-										String rowStr = rowArr[0];
-										String matchCriteriaId = rowArr[1];
-										
-//										List<String> cpeNameInfos = projectMapper.getVersionsForCpeNames(matchCriteriaId);
-//										if (!CollectionUtils.isEmpty(cpeNameInfos) && cpeNameInfos.contains(oc.getOssVersion()) && !deduplicateKey.contains(rowStr)) {
-										if (versionsForCpeNames.containsKey(matchCriteriaId)) {
-											List<String> cpeNameInfos = versionsForCpeNames.get(matchCriteriaId);
-											if (cpeNameInfos.contains(oc.getOssVersion()) && !deduplicateKey.contains(rowStr)) {
-												deduplicateKey.add(rowStr);
-												runningOnWith += rowStr + ",";
-											}
-										}
-									}
-									
-									if (!isEmpty(runningOnWith)) {
-										runningOnWith = runningOnWith.substring(0, runningOnWith.length()-1);
-										verStartEndRange += "|Running on/with " + runningOnWith;
-									}
-								}
-								oc.setVerStartEndRange(verStartEndRange);
-							} else {
-								if (!MapUtils.isEmpty(runningOnWithMap) && runningOnWithMap.containsKey(key2)) {
-									verStartEndRange = "N/A";
-									String runningOnWith = "";
-									String[] rows = runningOnWithMap.get(key2).split(",");
-									List<String> deduplicateKey = new ArrayList<>();
-									
-									for (String row : rows) {
-										String[] rowArr = row.split("[|]");
-										String rowStr = rowArr[0];
-										String matchCriteriaId = rowArr[1];
-										
-//										List<String> cpeNameInfos = projectMapper.getVersionsForCpeNames(matchCriteriaId);
-//										if (!CollectionUtils.isEmpty(cpeNameInfos) && cpeNameInfos.contains(oc.getOssVersion()) && !deduplicateKey.contains(rowStr)) {
-										if (versionsForCpeNames.containsKey(matchCriteriaId)) {
-											List<String> cpeNameInfos = versionsForCpeNames.get(matchCriteriaId);
-											if (cpeNameInfos.contains(oc.getOssVersion()) && !deduplicateKey.contains(rowStr)) {
-												deduplicateKey.add(rowStr);
-												runningOnWith += rowStr + ",";
-											}
-										}
-									}
-									
-									if (!isEmpty(runningOnWith)) {
-										runningOnWith = runningOnWith.substring(0, runningOnWith.length()-1);
-										verStartEndRange += "|Running on/with " + runningOnWith;
-									}
-								}
-								oc.setVerStartEndRange(verStartEndRange);
-							}
-						}
-					}
-					
-					if (!activateFlag && !isVulnPopup) {
-						generateDataToDisplayOverView(oc, checkVulnScore, vulnScore, vulnScoreResolution, vulnScoreByOssVersion);
-					}
-					fullDiscoveredList.add(oc);
-					
-					bean = null;
-					gridIdx++;
-				}
-			}
-			checkVulnScore.clear();
-			
-			if (!isVulnPopup && CollectionUtils.isNotEmpty(list)) {
-				gridIdx = 1;
-				caseWithoutVersionKey.clear();
-				deduplicatedkey.clear();
-				
-				for (ProjectIdentification pi : list) {
-					activateFlag = false;
-					
-					if (isEmpty(pi.getOssVersion())) {
-						activateFlag = true;
-						String keyWithoutVersion = (pi.getOssName() + "_" + pi.getOssVersion()).toUpperCase();
-						if (!caseWithoutVersionKey.contains(keyWithoutVersion)) {
-							caseWithoutVersionKey.add(keyWithoutVersion);
-						} else {
-							continue;
-						}
-					}
-					
-					String key = (pi.getOssName() + "_" + pi.getOssVersion() + "_" + pi.getCveId() + "_" + pi.getCvssScore()).toUpperCase();
-					String key2 = (pi.getCveId() + "_" + pi.getOssName().replaceAll(" ", "_")).toUpperCase();
-					
-					if (!deduplicatedkey.contains(key)) {
-						deduplicatedkey.add(key);
-						
-						if (securityGridMap.containsKey(key)) {
-							bean = (OssComponents) securityGridMap.get(key);
-						}
-						
-						if (activateFlag) {
-							checkOssNameList.add(pi.getOssName());
-							vulnerabilityLink = CommonFunction.getProperty("server.domain");
-							vulnerabilityLink += "/vulnerability/vulnpopup?ossName=" + pi.getOssName() + "&ossVersion=" + ossVersion;
-						} else {
-							vulnerabilityLink = "https://nvd.nist.gov/vuln/detail/" + pi.getCveId();
-						}
-						
-						oc = new OssComponents();
-						oc.setGridId("jqg_sec_" + project.getPrjId() + "_" + String.valueOf(gridIdx));
-						oc.setOssId(pi.getOssId());
-						oc.setOssName(pi.getOssName());
-						oc.setOssVersion(pi.getOssVersion());
-						
-						if (!activateFlag) {
-							oc.setCveId(pi.getCveId());
-							oc.setCvssScore(pi.getCvssScore());
-							oc.setPublDate(pi.getPublDate());
-						}
-						
-						oc.setActivateFlag(activateFlag ? CoConstDef.FLAG_YES : CoConstDef.FLAG_NO);
-						oc.setVulnerabilityLink(vulnerabilityLink);
-						oc.setVulnerabilityResolution("Unresolved");
-						
-						if (bean != null) {
-							oc.setVulnerabilityResolution(bean.getVulnerabilityResolution());
-							oc.setSecurityComments(bean.getSecurityComments());
-						}
-						
-						if (!activateFlag) {
-							if (cpeInfoMap.containsKey(key2)) {
-								List<Map<String, Object>> matchCpeInfoList = cpeInfoMap.get(key2);
-								String criteria = "";
-								String verStartEndRange = "";
-								String checkUrl = "";
-								
-								boolean emptyFlag = false;
-								for (Map<String, Object> cpeInfo : matchCpeInfoList) {
-//									Map<String, Object> paramMap = new HashMap<>();
-//									paramMap = cpeInfo;
-//									if (!paramMap.containsKey("verStartInc")) {
-//										paramMap.put("verStartInc", "");
-//									}
-//									if (!paramMap.containsKey("verEndInc")) {
-//										paramMap.put("verEndInc", "");
-//									}
-//									if (!paramMap.containsKey("verStartExc")) {
-//										paramMap.put("verStartExc", "");
-//									}
-//									if (!paramMap.containsKey("verEndExc")) {
-//										paramMap.put("verEndExc", "");
-//									}
-//									if (!vulnerabilityService.getCpeMatchForCpeInfoCnt(paramMap)) {
-//										continue;
-//									}
-									
-									if (cpeInfo.containsKey("criteria")) {
-										String cpeInfoCriteria = (String) cpeInfo.get("criteria");
-										String[] url = cpeInfoCriteria.split(":");
-										if (!emptyFlag) {
-											checkUrl = cpeInfoCriteria;
-										}
-										if (!criteria.contains(cpeInfoCriteria) && url[5].equals("*") || url[5].equals(oc.getOssVersion())) {
-											criteria += cpeInfoCriteria + ",";
-										}
-									}
-									if (cpeInfo.containsKey("verStartInc")) {
-										verStartEndRange += "From (including) : " + (String) cpeInfo.get("verStartInc")+"|";
-									}
-									if (cpeInfo.containsKey("verEndInc")) {
-										verStartEndRange += "Up to (including) : " + (String) cpeInfo.get("verEndInc")+"|";
-									}
-									if (cpeInfo.containsKey("verStartExc")) {
-										verStartEndRange += "From (excluding) : " + (String) cpeInfo.get("verStartExc")+"|";
-									}
-									if (cpeInfo.containsKey("verEndExc")) {
-										verStartEndRange += "Up to (excluding) : " + (String) cpeInfo.get("verEndExc")+"|";
-									}
-									
-									emptyFlag = true;
-								}
-								
-								if (!isEmpty(criteria)) {
-									criteria = criteria.substring(0, criteria.length()-1);
-									oc.setCpeName(criteria);
-								} else {
-									if (!isEmpty(checkUrl)) {
-										String[] url = checkUrl.split(":");
-										String changeUrl = "";
-										int i = 0;
-										for (String urlData : url) {
-											if (i == 5) {
-												changeUrl += "*:";
-											} else {
-												changeUrl += urlData + ":";
-											}
-											i++;
-										}
-										changeUrl = changeUrl.substring(0, changeUrl.length()-1);
-										oc.setCpeName(changeUrl);
-									}
-								}
-								
-								if (!isEmpty(verStartEndRange)) {
-									verStartEndRange = verStartEndRange.substring(0, verStartEndRange.length()-1);
-									if (!MapUtils.isEmpty(runningOnWithMap) && runningOnWithMap.containsKey(key2)) {
-										String runningOnWith = "";
-										String[] rows = runningOnWithMap.get(key2).split(",");
-										List<String> deduplicateKey = new ArrayList<>();
-										
-										for (String row : rows) {
-											String[] rowArr = row.split("[|]");
-											String rowStr = rowArr[0];
-											String matchCriteriaId = rowArr[1];
-											
-//											List<String> cpeNameInfos = projectMapper.getVersionsForCpeNames(matchCriteriaId);
-//											if (!CollectionUtils.isEmpty(cpeNameInfos) && cpeNameInfos.contains(oc.getOssVersion()) && !deduplicateKey.contains(rowStr)) {
-											if (versionsForCpeNames.containsKey(matchCriteriaId)) {
-												List<String> cpeNameInfos = versionsForCpeNames.get(matchCriteriaId);
-												if (cpeNameInfos.contains(oc.getOssVersion()) && !deduplicateKey.contains(rowStr)) {
-													deduplicateKey.add(rowStr);
-													runningOnWith += rowStr + ",";
-												}
-											}
-										}
-										
-										if (!isEmpty(runningOnWith)) {
-											runningOnWith = runningOnWith.substring(0, runningOnWith.length()-1);
-											verStartEndRange += "|Running on/with " + runningOnWith;
-										}
-									}
-									oc.setVerStartEndRange(verStartEndRange);
-								} else {
-									verStartEndRange = "N/A";
-									if (!MapUtils.isEmpty(runningOnWithMap) && runningOnWithMap.containsKey(key2)) {
-										String runningOnWith = "";
-										String[] rows = runningOnWithMap.get(key2).split(",");
-										List<String> deduplicateKey = new ArrayList<>();
-										
-										for (String row : rows) {
-											String[] rowArr = row.split("[|]");
-											String rowStr = rowArr[0];
-											String matchCriteriaId = rowArr[1];
-											
-//											List<String> cpeNameInfos = projectMapper.getVersionsForCpeNames(matchCriteriaId);
-//											if (!CollectionUtils.isEmpty(cpeNameInfos) && cpeNameInfos.contains(oc.getOssVersion()) && !deduplicateKey.contains(rowStr)) {
-											if (versionsForCpeNames.containsKey(matchCriteriaId)) {
-												List<String> cpeNameInfos = versionsForCpeNames.get(matchCriteriaId);
-												if (cpeNameInfos.contains(oc.getOssVersion()) && !deduplicateKey.contains(rowStr)) {
-													deduplicateKey.add(rowStr);
-													runningOnWith += rowStr + ",";
-												}
-											}
-										}
-										
-										if (!isEmpty(runningOnWith)) {
-											runningOnWith = runningOnWith.substring(0, runningOnWith.length()-1);
-											verStartEndRange += "|Running on/with " + runningOnWith;
-										}
-									}
-									oc.setVerStartEndRange(verStartEndRange);
-								}
-							}
-						}
-						
-						totalList.add(oc);
-						
-						bean = null;
-						gridIdx++;
-					}
-				}
-			}
-			
-			versionsForCpeNames.clear();
-		}
-		
-		if (!isVulnPopup) {
-			if (CollectionUtils.isNotEmpty(checkOssNameList)) {
-				checkOssNameList = checkOssNameList.stream().distinct().collect(Collectors.toList());
-				String warningMsg = getMessage("msg.project.security.check.version");
-				int size = checkOssNameList.size();
-				int idx = 0;
-				warningMsg += "<br/><br/>";
-				for (String key : checkOssNameList) {
-					String vulnLink = "<span style=\"cursor: pointer; color: blue;\" onclick=\"overview.vulnDetailPopup('" + key + "', '', '', 1);\">" + key + "</span>";
-					warningMsg += vulnLink;
-					if (idx < size-1) {
-						warningMsg += ", ";
-					}
-					idx++;
-				}
-				rtnMap.put("msg", warningMsg);
-			}
-			
-			Map<String, Object> overViewData = new HashMap<>();
-			overViewData.put("vulnScore", vulnScore);
-			overViewData.put("vulnScoreResolution", vulnScoreResolution);
-			overViewData.put("vulnScoreByOssVersion", vulnScoreByOssVersion);
-			
-			rtnMap.put("totalList", totalList);
-			rtnMap.put("overviewData", overViewData);
-		}
-		
+
+	    OssComponents oc = null;
+
+	    ProjectIdentification identification = new ProjectIdentification();
+	    identification.setReferenceId(project.getPrjId());
+
+	    if (!isEmpty(project.getOssName())) {
+	        identification.setOssName(project.getOssName());
+	    }
+
+	    identification.setOssVersion(avoidNull(project.getOssVersion()));
+
+	    Project prjInfo = projectMapper.selectProjectMaster2(project.getPrjId());
+	    if (!prjInfo.getNoticeType().equals(CoConstDef.CD_NOTICE_TYPE_PLATFORM_GENERATED)) {
+	        identification.setReferenceDiv(CoConstDef.CD_DTL_COMPONENT_ID_BOM);
+	    } else {
+	        identification.setReferenceDiv(CoConstDef.CD_DTL_COMPONENT_ID_ANDROID_BOM);
+	    }
+
+	    identification.setSkipVulnerabilityResolution(CoConstDef.FLAG_YES);
+	    List<Vulnerability> fullList = projectMapper.selectSecurityListForProject(identification);
+	    
+	    List<OssComponents> securityDatalist = projectMapper.getSecurityDataList(identification);
+	    if (CollectionUtils.isNotEmpty(securityDatalist)) {
+	        for (OssComponents oss : securityDatalist) {
+	            String ossVersionVal = oss.getOssVersion();
+	            String key;
+	            if (!isEmpty(ossVersionVal)) {
+	                key = (oss.getOssName() + "_" + ossVersionVal + "_" + oss.getCveId() + "_" + oss.getCvssScore()).toUpperCase();
+	            } else {
+	                key = (oss.getOssName() + "_" + avoidNull(ossVersionVal) + "_" + oss.getCvssScore()).toUpperCase();
+	            }
+	            securityGridMap.put(key, oss);
+	        }
+	    }
+
+	    int gridIdx = 1;
+	    if (CollectionUtils.isNotEmpty(fullList)) {
+	        Map<String, List<Map<String, Object>>> cpeInfoMap = new HashMap<>();
+	        Map<String, String> patchLinkMap = new HashMap<>();
+	        Map<String, Set<String>> runningOnWithMap = new HashMap<>();
+	        Map<String, Set<String>> versionsForCpeNames = new HashMap<>();
+
+	        List<Map<String, Object>> cpeInfoList = projectMapper.getCpeInfoAndRangeForProject(identification);
+	        if (CollectionUtils.isNotEmpty(cpeInfoList)) {
+	        	Set<String> matchCriteriaIdSet = new HashSet<>();
+	            for (Map<String, Object> cpeInfo : cpeInfoList) {
+	                Object matchCriteriaId = cpeInfo.get("matchCriteriaId");
+	                if (matchCriteriaId != null) {
+	                    matchCriteriaIdSet.add(matchCriteriaId.toString());
+	                }
+	            }
+
+	            if (!matchCriteriaIdSet.isEmpty()) {
+	                List<String> matchCriteriaIds = new ArrayList<>(matchCriteriaIdSet);
+	                int chunkSize = 500;
+
+	                for (int i = 0; i < matchCriteriaIds.size(); i += chunkSize) {
+	                    List<String> chunkedIds = matchCriteriaIds.subList(i, Math.min(i + chunkSize, matchCriteriaIds.size()));
+	                    List<Map<String, Object>> versionsForMatchCriteriaIds = projectMapper.selectVersionsForCpeNames(chunkedIds);
+
+	                    for (Map<String, Object> versionsMap : versionsForMatchCriteriaIds) {
+	                        Object matchCriteriaIdObj = versionsMap.get("matchCriteriaId");
+	                        Object versionObj = versionsMap.get("version");
+	                        if (matchCriteriaIdObj == null || versionObj == null) {
+	                            continue;
+	                        }
+
+	                        String matchCriteriaId = matchCriteriaIdObj.toString();
+	                        String versionStr = versionObj.toString();
+
+	                        Set<String> versionSet = new HashSet<>(Arrays.asList(versionStr.split(",")));
+	                        versionsForCpeNames.put(matchCriteriaId, versionSet);
+	                    }
+	                }
+	            }
+	        }
+
+	        for (Map<String, Object> cpeInfo : cpeInfoList) {
+	            String cveId = (String) cpeInfo.get("cveId");
+	            String product = (String) cpeInfo.get("product");
+
+	            if (cveId == null || product == null) {
+	                continue;
+	            }
+
+	            String key = (cveId + "_" + product).toUpperCase();
+	            String key2 = cveId;
+	            String patchLink = (String) cpeInfo.getOrDefault("patchLink", "");
+	            String runningOnWith = (String) cpeInfo.getOrDefault("runningOnWith", "");
+	            Object cntObj = cpeInfo.get("cpeInfoCnt");
+
+	            int cpeInfoCnt = (cntObj != null) ? Integer.parseInt(cntObj.toString()) : 0;
+	            if (cpeInfoCnt <= 0) {
+	                continue;
+	            }
+
+	            cpeInfoMap.computeIfAbsent(key, k -> new ArrayList<>()).add(cpeInfo);
+
+	            if (!isEmpty(patchLink)) {
+	                patchLinkMap.putIfAbsent(key2, patchLink);
+	            }
+
+	            if (!isEmpty(runningOnWith)) {
+	                Set<String> runningSet = runningOnWithMap.computeIfAbsent(key, k -> new LinkedHashSet<>());
+	                String[] runningValues = runningOnWith.split("@");
+	                Collections.addAll(runningSet, runningValues);
+	            }
+	        }
+
+	        Map<String, String> runningOnWithStringMap = new HashMap<>();
+	        if (!runningOnWithMap.isEmpty()) {
+	            for (Map.Entry<String, Set<String>> entry : runningOnWithMap.entrySet()) {
+	                Set<String> runningSet = entry.getValue();
+	                if (!runningSet.isEmpty()) {
+	                    runningOnWithStringMap.put(entry.getKey(), String.join(",", runningSet));
+	                }
+	            }
+	        }
+
+	        String serverDomain = CommonFunction.getProperty("server.domain");
+	        StringBuilder sbKey = new StringBuilder();
+	        StringBuilder sbKey2 = new StringBuilder();
+	        StringBuilder sbKey3 = new StringBuilder();
+	        StringBuilder sbCriteria = new StringBuilder();
+	        StringBuilder sbVerRange = new StringBuilder();
+	        StringBuilder sbRunning = new StringBuilder();
+
+	        for (Vulnerability pi : fullList) {
+	            boolean activateFlag = false;
+
+	            String ossName = pi.getOssName();
+	            String ossVersion = pi.getOssVersion();
+	            String cveId = pi.getCveId();
+	            String cvssScore = pi.getCvssScore();
+
+	            if (isEmpty(ossVersion)) {
+	                activateFlag = true;
+	                sbKey3.setLength(0);
+	                String keyWithoutVersion = sbKey3.append(ossName).append("_").append(ossVersion).toString().toUpperCase();
+	                if (!caseWithoutVersionKey.add(keyWithoutVersion)) {
+	                    continue;
+	                }
+	            }
+
+	            sbKey.setLength(0);
+	            
+	            String key = sbKey.append(ossName).append("_").append(ossVersion).append("_").append(cveId).append("_").append(cvssScore).toString().toUpperCase();
+
+	            if (!deduplicatedkey.add(key)) {
+	                continue;
+	            }
+
+	            sbKey2.setLength(0);
+
+	            String ossNameClean = (!isEmpty(ossName)) ? ossName.replace(' ', '_') : "";
+	            String key2 = sbKey2.append(cveId).append("_").append(ossNameClean).toString().toUpperCase();
+	            OssComponents bean = null;
+	            
+	            if (activateFlag) {
+	                sbKey3.setLength(0);
+	                String key3 = sbKey3.append(ossName).append("_").append(avoidNull(ossVersion)).append("_").append(cvssScore).toString().toUpperCase();
+	                bean = (OssComponents) securityGridMap.get(key3);
+	            } else {
+	            	bean = (OssComponents) securityGridMap.get(key);
+	            }
+
+	            String vulnerabilityLink;
+	            if (activateFlag) {
+	                checkOssNameList.add(ossName);
+	                vulnerabilityLink = serverDomain + "/vulnerability/vulnpopup?ossName=" + ossName + "&ossVersion=" + ossVersion;
+	            } else {
+	                vulnerabilityLink = "https://nvd.nist.gov/vuln/detail/" + cveId;
+	            }
+
+	            oc = new OssComponents();
+	            oc.setGridId("jqg_sec_" + project.getPrjId() + "_" + gridIdx);
+	            oc.setOssName(ossName);
+	            oc.setOssVersion(ossVersion);
+	            oc.setCvssScore(cvssScore);
+
+	            if (!activateFlag) {
+	                oc.setCveId(cveId);
+	                oc.setPublDate(pi.getPublDate());
+	            }
+
+	            oc.setModiDate(pi.getModiDate());
+	            oc.setVulnSummary(pi.getVulnSummary());
+
+	            oc.setActivateFlag(activateFlag ? CoConstDef.FLAG_YES : CoConstDef.FLAG_NO);
+
+	            oc.setVulnerabilityLink(vulnerabilityLink);
+	            oc.setGroupKeyId(cveId);
+	            oc.setSource("NVD");
+
+	            if (!activateFlag) {
+	                List<Map<String, Object>> matchCpeInfoList = cpeInfoMap.get(key2);
+	                if (matchCpeInfoList != null) {
+	                    sbCriteria.setLength(0);
+	                    sbVerRange.setLength(0);
+
+	                    String checkUrl = "";
+	                    boolean emptyFlag = false;
+
+	                    Set<String> criteriaSet = new LinkedHashSet<>();
+	                    for (Map<String, Object> cpeInfo : matchCpeInfoList) {
+	                        Object criteriaObj = cpeInfo.get("criteria");
+	                        if (criteriaObj != null) {
+	                            String cpeInfoCriteria = criteriaObj.toString();
+	                            int firstIdx = cpeInfoCriteria.indexOf(':');
+	                            int secondIdx = cpeInfoCriteria.indexOf(':', firstIdx + 1);
+	                            int thirdIdx = cpeInfoCriteria.indexOf(':', secondIdx + 1);
+	                            int fourthIdx = cpeInfoCriteria.indexOf(':', thirdIdx + 1);
+	                            int fifthIdx = cpeInfoCriteria.indexOf(':', fourthIdx + 1);
+	                            if (fifthIdx != -1) {
+	                                int nextColonIdx = cpeInfoCriteria.indexOf(':', fifthIdx + 1);
+	                                String versionPart = cpeInfoCriteria.substring(fifthIdx + 1, nextColonIdx == -1 ? cpeInfoCriteria.length() : nextColonIdx);
+
+	                                if (!emptyFlag) {
+	                                    checkUrl = cpeInfoCriteria;
+	                                }
+
+	                                if ((versionPart.equals("*") || versionPart.equals(ossVersion)) && criteriaSet.add(cpeInfoCriteria)) {
+	                                    sbCriteria.append(cpeInfoCriteria).append(",");
+	                                }
+	                            }
+	                        }
+
+	                        boolean isFirstInRange = true;
+
+	                        Object verStartInc = cpeInfo.get("verStartInc");
+	                        if (verStartInc != null) {
+	                            sbVerRange.append(isFirstInRange? "#" : "").append("From (including) : ").append(verStartInc).append("|");
+	                            isFirstInRange = false;
+	                        }
+
+	                        Object verEndInc = cpeInfo.get("verEndInc");
+	                        if (verEndInc != null) {
+	                            sbVerRange.append(isFirstInRange ? "#" : "").append("Up to (including) : ").append(verEndInc).append("|");
+	                            isFirstInRange = false;
+	                        }
+
+	                        Object verStartExc = cpeInfo.get("verStartExc");
+	                        if (verStartExc != null) {
+	                            sbVerRange.append(isFirstInRange ? "#" : "").append("From (excluding) : ").append(verStartExc).append("|");
+	                            isFirstInRange = false;
+	                        }
+
+	                        Object verEndExc = cpeInfo.get("verEndExc");
+	                        if (verEndExc != null) {
+	                            sbVerRange.append(isFirstInRange ? "#" : "").append("Up to (excluding) : ").append(verEndExc).append("|");
+	                            isFirstInRange = false;
+	                        }
+
+	                        emptyFlag = true;
+	                    }
+
+	                    if (sbCriteria.length() > 0) {
+	                        oc.setCpeName(sbCriteria.substring(0, sbCriteria.length() - 1));
+	                    } else if (!isEmpty(checkUrl)) {
+	                        int firstColon = checkUrl.indexOf(':');
+	                        int secondColon = checkUrl.indexOf(':', firstColon + 1);
+	                        int thirdColon = checkUrl.indexOf(':', secondColon + 1);
+	                        int fourthColon = checkUrl.indexOf(':', thirdColon + 1);
+	                        int fifthColon = checkUrl.indexOf(':', fourthColon + 1);
+	                        if (fifthColon != -1) {
+	                            oc.setCpeName(checkUrl.substring(0, fifthColon) + ":*");
+	                        } else {
+	                            oc.setCpeName(checkUrl);
+	                        }
+	                    }
+
+	                    String runningOnWithStr = "";
+	                    String runningOnWith = runningOnWithStringMap.get(key2);
+	                    if (!isEmpty(runningOnWith)) {
+	                        sbRunning.setLength(0);
+	                        Set<String> deduplicateKey = new HashSet<>();
+	                        String[] rows = runningOnWith.split(",");
+	                        
+	                        for (String row : rows) {
+	                            int pipeIdx = row.indexOf('|');
+	                            if (pipeIdx == -1) {
+	                                continue;
+	                            }
+
+	                            String rowStr = row.substring(0, pipeIdx);
+	                            String matchCriteriaId = row.substring(pipeIdx + 1);
+
+	                            Set<String> cpeNameInfos = versionsForCpeNames.get(matchCriteriaId);
+	                            if (cpeNameInfos != null && cpeNameInfos.contains(ossVersion) && deduplicateKey.add(rowStr)) {
+	                                sbRunning.append(rowStr).append(",");
+	                            }
+	                        }
+
+	                        if (sbRunning.length() > 0) {
+	                            runningOnWithStr = sbRunning.substring(0, sbRunning.length() - 1);
+	                        }
+	                    }
+
+	                    if (sbVerRange.length() > 0) {
+	                        String verRangeFinal = sbVerRange.substring(0, sbVerRange.length() - 1);
+	                        if (!isEmpty(runningOnWithStr)) {
+	                            verRangeFinal += "|Running on/with " + runningOnWithStr;
+	                        }
+	                        oc.setVerStartEndRange(verRangeFinal);
+	                    } else {
+	                        String verRangeFinal = "N/A";
+	                        if (!isEmpty(runningOnWithStr)) {
+	                            verRangeFinal = "Running on/with " + runningOnWithStr;
+	                        }
+	                        oc.setVerStartEndRange(verRangeFinal);
+	                    }
+	                }
+
+	                String patchLink = patchLinkMap.get(cveId);
+	                if (!isEmpty(patchLink)) {
+	                    oc.setOfficialPatchLink(patchLink);
+	                    oc.setVulnerabilityResolution("Unresolved");
+	                } else {
+	                    oc.setOfficialPatchLink("N/A");
+	                    oc.setVulnerabilityResolution("Deferred (Not Available)");
+	                }
+
+	                oc.setSecurityPatchLink("N/A");
+	            } else {
+	                oc.setVulnerabilityResolution("");
+	            }
+
+	            if (bean != null) {
+	                oc.setSecurityComments(bean.getSecurityComments());
+	                if (!activateFlag) {
+	                    oc.setVulnerabilityResolution(bean.getVulnerabilityResolution());
+	                    if (!isEmpty(bean.getSecurityPatchLink()) || ("Fixed".equals(oc.getVulnerabilityResolution()) && isEmpty(bean.getSecurityPatchLink()))) {
+	                        oc.setSecurityPatchLink(bean.getSecurityPatchLink());
+	                    }
+	                }
+	            }
+
+	            if (!activateFlag && !isResolveDataEnabled) {
+	                generateDataToDisplayOverView(oc, checkVulnScore, vulnScore, vulnScoreResolution, vulnScoreByOssVersion);
+	            }
+
+	            fullDiscoveredList.add(oc);
+	            gridIdx++;
+	        }
+
+	        checkVulnScore.clear();
+	        caseWithoutVersionKey.clear();
+	        deduplicatedkey.clear();
+	        versionsForCpeNames.clear();
+	        fullList.clear();
+	    }
+
+	    List<OssComponents> osvVulnerabilityDataList = osvDataService.getSecurityVulnerabilityList(securityGridMap, identification, project.getPrjId(), gridIdx, true);
+	    if (CollectionUtils.isNotEmpty(osvVulnerabilityDataList)) {
+	        Set<String> existingKeys = new HashSet<>(fullDiscoveredList.size() + osvVulnerabilityDataList.size());
+	        for (OssComponents item : fullDiscoveredList) {
+	            existingKeys.add(generateKey(item.getOssName(), item.getOssVersion(), item.getCveId(), null));
+	        }
+
+	        for (OssComponents item : osvVulnerabilityDataList) {
+	            item.setSource("OSV");
+
+	            String itemOssVersion = item.getOssVersion();
+	            if (isEmpty(itemOssVersion)) {
+	                checkOssNameList.add(item.getOssName());
+	            }
+
+	            String uniqueKey = generateKey(item.getOssName(), itemOssVersion, item.getCveId(), null);
+	            if (existingKeys.add(uniqueKey)) {
+	                if (!isEmpty(itemOssVersion) && !isResolveDataEnabled) {
+	                    generateDataToDisplayOverView(item, checkVulnScore, vulnScore, vulnScoreResolution, vulnScoreByOssVersion);
+	                }
+
+	                fullDiscoveredList.add(item);
+	            }
+	        }
+
+	        fullDiscoveredList.sort(Comparator
+	                        .comparing(OssComponents::getOssName, Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER))
+	                        .thenComparing(OssComponents::getOssVersion, Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER))
+	                        .thenComparing(OssComponents::getGroupKeyId, Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER))
+	                        .thenComparing(item -> {
+	                            String cveId = item.getCveId();
+	                            String groupKeyId = item.getGroupKeyId();
+	                            return (!isEmpty(cveId) && !isEmpty(groupKeyId) && cveId.trim().equalsIgnoreCase(groupKeyId.trim())) ? 0 : 1;
+	                        })
+	                        .thenComparing(OssComponents::getCveId, Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER))
+	        );
+
+	        osvVulnerabilityDataList.clear();
+	    }
+
+	    if (!isResolveDataEnabled) {
+	        if (CollectionUtils.isNotEmpty(fullDiscoveredList)) {
+	            double thresholdScore = Double.parseDouble(CoCodeManager.getCodeExpString(CoConstDef.CD_SECURITY_VULNERABILITY_SCORE, CoConstDef.CD_SECURITY_VULNERABILITY_DETAIL_SCORE));
+	            totalList = fullDiscoveredList.stream()
+	                            .filter(oss -> {
+	                                String scoreStr = oss.getCvssScore();
+	                                if (scoreStr == null || scoreStr.isEmpty()) {
+	                                    return false;
+	                                }
+	                                try {
+	                                    return Double.parseDouble(scoreStr) >= thresholdScore;
+	                                } catch (NumberFormatException e) {
+	                                    return false;
+	                                }
+	                            })
+	                            .collect(Collectors.toList());
+	        }
+
+	        if (CollectionUtils.isNotEmpty(checkOssNameList)) {
+	            List<String> distinctOssNames = new ArrayList<>(checkOssNameList);
+	            StringBuilder sbWarning = new StringBuilder(getMessage("msg.project.security.check.version"));
+	            sbWarning.append("<br/><br/>- ");
+
+	            int size = distinctOssNames.size();
+	            for (int i = 0; i < size; i++) {
+	                String key = distinctOssNames.get(i);
+	                sbWarning.append("<span style=\"cursor: pointer; color: blue;\" onclick=\"overview.vulnDetailPopup('")
+	                        .append(key)
+	                        .append("', '', '', 1);\">")
+	                        .append(key)
+	                        .append("</span>");
+	                if (i < size - 1) {
+	                    sbWarning.append(", ");
+	                }
+	            }
+
+	            rtnMap.put("msg", sbWarning.toString());
+	        }
+
+	        Map<String, Object> overViewData = new HashMap<>();
+	        overViewData.put("vulnScore", vulnScore);
+	        overViewData.put("vulnScoreResolution", vulnScoreResolution);
+	        overViewData.put("vulnScoreByOssVersion", vulnScoreByOssVersion);
+
+	        rtnMap.put("totalList", totalList);
+	        rtnMap.put("overviewData", overViewData);
+	    }
+
 		rtnMap.put("fullDiscoveredList", fullDiscoveredList);
 		return rtnMap;
 	}
 
+	private String generateKey(String ossName, String ossVersion, String cveId, String cvssScore) {
+		return String.format("%s_%s_%s_%s", String.valueOf(ossName), String.valueOf(ossVersion), String.valueOf(cveId), String.valueOf(cvssScore));
+	}
+	
 	private void generateDataToDisplayOverView(OssComponents oc, List<String> checkVulnScore, Map<String, Object> vulnScore, Map<String, Object> vulnScoreResolution, Map<String, Map<String, Object>> vulnScoreByOssVersion) {
 		// Count graph by vulnerability score range for all CVE IDs
 		String cveId = (oc.getOssName() + "_" + oc.getOssVersion() + "_" + oc.getCveId()).toUpperCase();
 		String cvssScore = oc.getCvssScore();
+		String vulnerabilityResolution = avoidNull(oc.getVulnerabilityResolution());
+		boolean isFixed = !isEmpty(vulnerabilityResolution) && "Fixed".equalsIgnoreCase(vulnerabilityResolution);
 		String scoreStr = "";
 		
-		if (!isEmpty(cvssScore)) {
-			BigDecimal score = new BigDecimal(cvssScore);
-			if (score.compareTo(new BigDecimal("9.0")) >= 0) {
-				scoreStr = "Critical";
-			} else if (score.compareTo(new BigDecimal("7.0")) >= 0) {
-				scoreStr = "High";
-			} else if (score.compareTo(new BigDecimal("4.0")) >= 0) {
-				scoreStr = "Medium";
-			} else if (score.compareTo(new BigDecimal("0.0")) >= 0) {
-				scoreStr = "Low";
+		if (!isFixed && !isEmpty(cvssScore)) {
+			if (CommonFunction.isBigDecimal(cvssScore)) {
+				BigDecimal score = new BigDecimal(cvssScore);
+				if (score.compareTo(new BigDecimal("9.0")) >= 0) {
+					scoreStr = "Critical";
+				} else if (score.compareTo(new BigDecimal("7.0")) >= 0) {
+					scoreStr = "High";
+				} else if (score.compareTo(new BigDecimal("4.0")) >= 0) {
+					scoreStr = "Medium";
+				} else if (score.compareTo(new BigDecimal("0.0")) >= 0) {
+					scoreStr = "Low";
+				}
+			} else {
+				scoreStr = "?";
 			}
 			if (!isEmpty(scoreStr) && !checkVulnScore.contains(cveId)) {
 				if (vulnScore.containsKey(scoreStr)) {
@@ -8021,8 +8668,7 @@ String splitOssNameVersion[] = ossNameVersion.split("/");
 		}
 		
 		// Vulnerability resolution graph
-		if (!isEmpty(oc.getVulnerabilityResolution())) {
-			String vulnerabilityResolution = oc.getVulnerabilityResolution();
+		if (!isEmpty(vulnerabilityResolution)) {
 			if (vulnScoreResolution.containsKey(vulnerabilityResolution)) {
 				int count = (int) vulnScoreResolution.get(vulnerabilityResolution);
 				count++;
@@ -8042,6 +8688,7 @@ String splitOssNameVersion[] = ossNameVersion.split("/");
 				vulnScoreByOssVersionMap.put("High", 0);
 				vulnScoreByOssVersionMap.put("Medium", 0);
 				vulnScoreByOssVersionMap.put("Low", 0);
+				vulnScoreByOssVersionMap.put("?", 0);
 				if (vulnScoreByOssVersionMap.containsKey(scoreStr)) {
 					vulnScoreByOssVersionMap.replace(scoreStr, 1);
 				}
@@ -8078,10 +8725,11 @@ String splitOssNameVersion[] = ossNameVersion.split("/");
 			List<OssComponents> securityDatalist = projectMapper.getSecurityDataList(pi);
 			if (securityDatalist != null) {
 				for (OssComponents oss : securityDatalist) {
-					String ossVersion = oss.getOssVersion();
+					String ossVersion = avoidNull(oss.getOssVersion());
 					if (ossVersion.equals("-")) {
 						ossVersion = "";
 					}
+					oss.setOssVersion(ossVersion);
 					String key = (oss.getOssName() + "_" + ossVersion + "_" + oss.getCveId()).toUpperCase();
 					securityGridMap.put(key, oss);
 				}
@@ -8090,10 +8738,11 @@ String splitOssNameVersion[] = ossNameVersion.split("/");
 		
 		for (OssComponents oc : ossComponents) {
 			oc.setReferenceId(prjId);
-			String ossVersion = oc.getOssVersion();
-			if (ossVersion.equals("-")) {
+			String ossVersion = avoidNull(oc.getOssVersion());
+			if (!isEmpty(ossVersion) && ossVersion.equals("-")) {
 				ossVersion = "";
 			}
+			oc.setOssVersion(ossVersion);
 			String key = (oc.getOssName() + "_" + ossVersion + "_" + oc.getCveId()).toUpperCase();
 			if (securityGridMap.containsKey(key)) {
 				deleteDataList.add(oc);
@@ -8187,8 +8836,61 @@ String splitOssNameVersion[] = ossNameVersion.split("/");
 		Map<String, OssComponents> srcInfo = new HashMap<>();
 		Map<String, OssComponents> notObligationInfo = new HashMap<>();
 		
-		OssComponents ossComponent;
+		if (CoConstDef.CD_DTL_COMPONENT_ID_BOM.equals(identification.getReferenceDiv()) && CollectionUtils.isNotEmpty(ossComponentList)) {
+			Map<String, OssComponents> ossComponentMap = new LinkedHashMap<>();
+			OssComponents ossComponent;
+			
+			for (OssComponents bean : ossComponentList) {
+				String componentKey = "";
+				if (isEmpty(bean.getOssName()) || isEmpty(bean.getLicenseName())) {
+					continue;
+				}
+				componentKey = (bean.getOssName() + "|" + bean.getOssVersion()).toUpperCase();
+				if ("-".equals(bean.getOssName())) {
+					componentKey += dashSeq++;
+				}
+				
+				if (ossComponentMap.containsKey(componentKey)) {
+					ossComponent = ossComponentMap.get(componentKey);
+				} else {
+					ossComponent = bean;
+				}
+				
+				OssComponentsLicense license = new OssComponentsLicense();
+				license.setLicenseId(bean.getLicenseId());
+				license.setLicenseName(bean.getLicenseName());
+				license.setLicenseText(bean.getLicenseText());
+				license.setAttribution(bean.getAttribution());
+				
+				if (!checkLicenseDuplicated(ossComponent.getOssComponentsLicense(), license)) {
+					ossComponent.addOssComponentsLicense(license);
+					
+					if (CoConstDef.FLAG_NO.equals(ossComponent.getAdminCheckYn())) {
+						bean.setOssCopyright(findAddedOssCopyright(bean.getOssId(), bean.getLicenseId(), bean.getOssCopyright()));
+						
+						if (!isEmpty(bean.getOssCopyright())) {
+							String addCopyright = avoidNull(ossComponent.getCopyrightText());
+							
+							if (!isEmpty(ossComponent.getCopyrightText())) {
+								addCopyright += "\r\n";
+							}
+							 
+							addCopyright += bean.getOssCopyright();
+							ossComponent.setCopyrightText(addCopyright);
+						}
+					}
+				}
+				
+				if (!isEmpty(bean.getPackageUrl()) && isEmpty(ossComponent.getPackageUrl())) {
+					ossComponent.setPackageUrl(bean.getPackageUrl());
+				}
+				
+				ossComponentMap.put(componentKey, ossComponent);
+			}
+			ossComponentList = ossComponentMap.values().stream().collect(Collectors.toList());
+		}
 		
+		OssComponents ossComponent;
 		for (OssComponents bean : ossComponentList) {
 			String componentKey = "";
 			if (isEmpty(bean.getOssName()) || isEmpty(bean.getLicenseName())) {
@@ -8201,25 +8903,6 @@ String splitOssNameVersion[] = ossNameVersion.split("/");
 			if (CoConstDef.CD_DTL_COMPONENT_ID_BOM.equals(identification.getReferenceDiv()) && !isEmpty(bean.getPackageUrl())) {
 				componentKey = bean.getPackageUrl().toUpperCase();
 			}
-			
-//			om.setOssNames(new String[] {bean.getOssName()});
-//			List<OssMaster> ossList = projectMapper.checkOssNickName(om);
-//			if (ossList != null && !ossList.isEmpty()) {
-//				om = ossList.get(0);
-//				OssMaster ossInfo = CoCodeManager.OSS_INFO_BY_ID.get(om.getOssId());
-//				if (ossInfo != null) {
-//					String copyright = ossInfo.getCopyright();
-//					String homepage = ossInfo.getHomepage();
-//					
-//					if (isEmpty(bean.getCopyrightText()) && !isEmpty(copyright)) {
-//						bean.setCopyrightText(copyright);
-//					}
-//					
-//					if (isEmpty(bean.getHomepage()) && !isEmpty(homepage)) {
-//						bean.setHomepage(homepage);
-//					}
-//				}
-//			}
 			
 			// type
 			boolean isDisclosure = CoConstDef.CD_DTL_OBLIGATION_DISCLOSURE.equals(bean.getObligationType()) || CoConstDef.CD_DTL_OBLIGATION_DISCLOSURE_ONLY.equals(bean.getObligationType());
@@ -8355,13 +9038,14 @@ String splitOssNameVersion[] = ossNameVersion.split("/");
 				bean.setLicenseText(CommonFunction.lineReplaceToBR(StringEscapeUtils.escapeHtml4(avoidNull(bean.getLicenseText()))));
 				bean.setOssAttribution(CommonFunction.lineReplaceToBR(StringEscapeUtils.escapeHtml4(avoidNull(bean.getOssAttribution()))));
 			}
-
 			if (!isEmpty(bean.getOssAttribution()) && !ossAttributionMap.containsKey(avoidNull(bean.getOssName()) + "_" + avoidNull(bean.getOssVersion()))) {
 				ossAttributionMap.put(avoidNull(bean.getOssName()) + "_" + avoidNull(bean.getOssVersion()), avoidNull(bean.getOssName(), "") + "__" + bean.getOssAttribution());
 			}
-			
 			if (!isEmpty(bean.getOssName())) {
 				bean.setOssName(StringUtil.replaceHtmlEscape(bean.getOssName()));
+			}
+			if (isEmpty(bean.getPackageUrl())) {
+				bean.setPackageUrl(CommonFunction.configurePackageUrl(bean));
 			}
 			
 			noticeList.add(bean);
@@ -8386,14 +9070,14 @@ String splitOssNameVersion[] = ossNameVersion.split("/");
 				bean.setLicenseText(CommonFunction.lineReplaceToBR(StringEscapeUtils.escapeHtml4(avoidNull(bean.getLicenseText()))));
 				bean.setOssAttribution(CommonFunction.lineReplaceToBR(StringEscapeUtils.escapeHtml4(avoidNull(bean.getOssAttribution()))));
 			}
-			
-
 			if (!isEmpty(bean.getOssAttribution()) && !ossAttributionMap.containsKey(avoidNull(bean.getOssName()) + "_" + avoidNull(bean.getOssVersion()))) {
 				ossAttributionMap.put(avoidNull(bean.getOssName()) + "_" + avoidNull(bean.getOssVersion()), avoidNull(bean.getOssName(), "") + "__" + bean.getOssAttribution());
 			}
-			
 			if (!isEmpty(bean.getOssName())) {
 				bean.setOssName(StringUtil.replaceHtmlEscape(bean.getOssName()));
+			}
+			if (isEmpty(bean.getPackageUrl())) {
+				bean.setPackageUrl(CommonFunction.configurePackageUrl(bean));
 			}
 			
 			srcList.add(bean);
@@ -8418,14 +9102,14 @@ String splitOssNameVersion[] = ossNameVersion.split("/");
 				bean.setLicenseText(CommonFunction.lineReplaceToBR(StringEscapeUtils.escapeHtml4(avoidNull(bean.getLicenseText()))));
 				bean.setOssAttribution(CommonFunction.lineReplaceToBR(StringEscapeUtils.escapeHtml4(avoidNull(bean.getOssAttribution()))));
 			}
-			
-
 			if (!isEmpty(bean.getOssAttribution()) && !ossAttributionMap.containsKey(avoidNull(bean.getOssName()) + "_" + avoidNull(bean.getOssVersion()))) {
 				ossAttributionMap.put(avoidNull(bean.getOssName()) + "_" + avoidNull(bean.getOssVersion()), avoidNull(bean.getOssName(), "") + "__" + bean.getOssAttribution());
 			}
-			
 			if (!isEmpty(bean.getOssName())) {
 				bean.setOssName(StringUtil.replaceHtmlEscape(bean.getOssName()));
+			}
+			if (isEmpty(bean.getPackageUrl())) {
+				bean.setPackageUrl(CommonFunction.configurePackageUrl(bean));
 			}
 			
 			notObligationList.add(bean);
@@ -8651,50 +9335,44 @@ String splitOssNameVersion[] = ossNameVersion.split("/");
 		// check project notice
 		Project project = new Project();
 		project.setPrjId(prjId);
-		project = getProjectDetail(project);
 		project.setStandardScore(Float.valueOf(CoCodeManager.getCodeExpString(CoConstDef.CD_VULNERABILITY_MAILING_SCORE, CoConstDef.CD_VULNERABILITY_MAILING_SCORE_STANDARD)));
 		
-		if (CoConstDef.FLAG_NO.equals(project.getAndroidFlag())) {
-			project.setReferenceDiv(CoConstDef.CD_DTL_COMPONENT_ID_BOM);
-		} else {
-			project.setReferenceDiv(CoConstDef.CD_DTL_COMPONENT_ID_ANDROID);
-		}
-		
 		// set vulnerability resolution
-		checkIfVulnerabilityResolutionIsFixed(project);
-		
-		if (!CoConstDef.FLAG_NO.equals(project.getSecCode())) {
-			if (project.getSecCode().equals("Fixed")) {
-				project.setVulnerabilityResolution("Resolved");
-				if (CoConstDef.FLAG_NO.equals(project.getCvssScore())) {
-					project.setCvssScoreMax("N/A");
-				} else {
-					project.setCvssScoreMax(project.getCvssScore());
-				}
-			} else {
-				if (!project.getCvssScore().equals("0") && !project.getCvssScore().equals("N")) {
-					if (new BigDecimal(project.getCvssScore()).compareTo(new BigDecimal(project.getStandardScore())) > 0) {
-						project.setVulnerabilityResolution("Need to resolve");
+		Project securityBean = checkIfVulnerabilityResolutionIsFixed(project);
+		if (securityBean != null) {
+			if (!CoConstDef.FLAG_NO.equals(securityBean.getSecCode())) {
+				if (securityBean.getSecCode().equals("Fixed")) {
+					securityBean.setVulnerabilityResolution("Resolved");
+					if (CoConstDef.FLAG_NO.equals(securityBean.getCvssScore())) {
+						securityBean.setCvssScoreMax("N/A");
 					} else {
-						project.setVulnerabilityResolution("Discovered");
+						securityBean.setCvssScoreMax(securityBean.getCvssScore());
 					}
-					project.setCvssScoreMax(project.getCvssScore());
 				} else {
-					project.setVulnerabilityResolution("Discovered");
-					project.setCvssScoreMax("N/A");
+					if (!securityBean.getCvssScore().equals("0") && !CoConstDef.FLAG_NO.equals(securityBean.getCvssScore())) {
+						if (new BigDecimal(securityBean.getCvssScore()).compareTo(new BigDecimal(project.getStandardScore())) > 0) {
+							securityBean.setVulnerabilityResolution("Need to resolve");
+						} else {
+							securityBean.setVulnerabilityResolution("Discovered");
+						}
+						securityBean.setCvssScoreMax(securityBean.getCvssScore());
+					} else {
+						securityBean.setVulnerabilityResolution("Discovered");
+						securityBean.setCvssScoreMax("N/A");
+					}
+				}
+			} else {
+				securityBean.setVulnerabilityResolution("Discovered");
+				if (!securityBean.getCvssScore().equals("0") && !CoConstDef.FLAG_NO.equals(securityBean.getCvssScore())) {
+					securityBean.setCvssScoreMax(securityBean.getCvssScore());
+				} else {
+					securityBean.setCvssScoreMax("N/A");
 				}
 			}
-		} else {
-			project.setVulnerabilityResolution("Discovered");
-			if (!project.getCvssScore().equals("0") && !project.getCvssScore().equals("N")) {
-				project.setCvssScoreMax(project.getCvssScore());
-			} else {
-				project.setCvssScoreMax("N/A");
-			}
+			
+			// update security data for project
+			projectMapper.updateProjectForSecurity(securityBean);
 		}
-		
-		// update security data for project
-		projectMapper.updateProjectForSecurity(project);
 	}
 
 	@Override
@@ -9132,11 +9810,15 @@ String splitOssNameVersion[] = ossNameVersion.split("/");
 	}
 
 	@Override
-	public boolean initAutoReview(String prjId) {
+	public boolean initAutoReview(String prjId, String userId, Integer jobSeq) {
 		log.info("[CoReviewer][PRJ-" + prjId + "] Click CoReviewer");
-		ossService.setOssAnalysisStatus(prjId);
+		if (isEmpty(userId)) {
+			ossService.setOssAnalysisStatus(prjId);
+		} else {
+			ossService.setOssAnalysisStatus(prjId, userId, jobSeq);
+		}
 		
-        String userName = loginUserName();
+        String userName = !isEmpty(userId) ? userId : loginUserName();
         String targetName = CoConstDef.CD_CHECK_OSS_IDENTIFICATION;
         
         if (prjId.contains("3rd_")){
@@ -9165,7 +9847,7 @@ String splitOssNameVersion[] = ossNameVersion.split("/");
                     PartnerMaster partnerMaster = new PartnerMaster();
                     partnerMaster.setPartnerId(prjId);
                     partnerMaster.setStatus("REV");
-                    partnerService.changeStatus(partnerMaster, true);
+                    partnerService.changeStatus(partnerMaster);
                     break;
             }
         }
@@ -9182,31 +9864,40 @@ String splitOssNameVersion[] = ossNameVersion.split("/");
             Map<String, Object> resMap = new HashMap<>();
             ProjectIdentification paramBean = new ProjectIdentification();
             Map<String, String> diffMap = new HashMap<>();
-            List<String> diffComponentIdList = new ArrayList<>();
+            Map<String, String> validMap = new HashMap<>();
+            List<String> exceptComponents = new ArrayList<>();
             paramBean.setReferenceId(prjId);
             String refId = "";
             switch(targetName.toUpperCase()){
                 case CoConstDef.CD_CHECK_OSS_IDENTIFICATION:
                     String[] referenceDiv = new String[] {CoConstDef.CD_DTL_COMPONENT_ID_SRC, CoConstDef.CD_DTL_COMPONENT_ID_BIN, CoConstDef.CD_DTL_COMPONENT_ID_DEP, CoConstDef.CD_DTL_COMPONENT_ID_ANDROID};
                     for (int i=0; i<referenceDiv.length; i++) {
-                        diffComponentIdList.clear();
+                        exceptComponents.clear();
                         paramBean.setReferenceDiv(referenceDiv[i]);
                         resMap = ossService.getCheckOssNameAjax(paramBean, targetName, false);
                         diffMap = (Map<String, String>) resMap.get("diffMap");
                         if (diffMap != null) {
                             for (String key : diffMap.keySet()) {
                                 if (key.indexOf("downloadLocation") == 0) {
-                                    diffComponentIdList.add(key.split("[.]")[1]);
+                                    exceptComponents.add(key.split("[.]")[1]);
                                 }
                             }
-                            diffComponentIdList = diffComponentIdList.stream().distinct().collect(Collectors.toList());
                         }
+                        validMap = (Map<String, String>) resMap.get("validMap");
+                        if(validMap != null) {
+                            for(String key : validMap.keySet()) {
+                                if(key.indexOf("ossVersion") == 0 ) {
+                                    exceptComponents.add(key.split("[.]")[1]);
+                                }
+                            }
+                        }
+                        exceptComponents = exceptComponents.stream().distinct().collect(Collectors.toList());
                         if (resMap.containsKey("list")) {
                         	List<ProjectIdentification> prjList = (List<ProjectIdentification>) resMap.get("list");
                             List<ProjectIdentification> changeList = new ArrayList<>();
                         	if (!CollectionUtils.isEmpty(prjList)) {
                         		for (ProjectIdentification prj : prjList) {
-                                    if (prj.getCheckName().indexOf("|") > -1 || diffComponentIdList.contains(prj.getComponentId())
+                                    if (prj.getCheckName().indexOf("|") > -1 || exceptComponents.contains(prj.getComponentId())
                                             || prj.getLicenseName().toUpperCase().equals("LGE PROPRIETARY LICENSE") || prj.getLicenseName().toUpperCase().equals("OTHER PROPRIETARY LICENSE")) {
                                         continue;
                                     }
@@ -9214,7 +9905,7 @@ String splitOssNameVersion[] = ossNameVersion.split("/");
                                     prj.setReferenceId(refId);
                                     changeList.add(prj);
                                 }
-                        		
+
                         		Map<String, Object> save = ossService.saveOssCheckName(changeList, targetName);
                                 if (!(boolean) save.get("isValid")) {
                                     return false;
@@ -9242,16 +9933,24 @@ String splitOssNameVersion[] = ossNameVersion.split("/");
                     if(diffMap != null) {
                         for (String key : diffMap.keySet()) {
                             if (key.indexOf("downloadLocation") == 0) {
-                                diffComponentIdList.add(key.split("[.]")[1]);
+                                exceptComponents.add(key.split("[.]")[1]);
                             }
                         }
-                        diffComponentIdList = diffComponentIdList.stream().distinct().collect(Collectors.toList());
                     }
+                    validMap = (Map<String, String>) resMap.get("validMap");
+                    if(validMap != null) {
+                        for(String key : validMap.keySet()) {
+                            if(key.indexOf("ossVersion") == 0 ) {
+                                exceptComponents.add(key.split("[.]")[1]);
+                            }
+                        }
+                    }
+                    exceptComponents = exceptComponents.stream().distinct().collect(Collectors.toList());
                     if (resMap.containsKey("list")) {
                     	List<ProjectIdentification> prjList = (List<ProjectIdentification>) resMap.get("list");
                     	if (!CollectionUtils.isEmpty(prjList)) {
                     		for (ProjectIdentification prj : prjList) {
-                                if (prj.getCheckName().indexOf("|") > -1 || diffComponentIdList.contains(prj.getComponentId())) {
+                                if (prj.getCheckName().indexOf("|") > -1 || exceptComponents.contains(prj.getComponentId())) {
                                     continue;
                                 }
                                 prj.setRefPrjId(refId);
@@ -9281,6 +9980,14 @@ String splitOssNameVersion[] = ossNameVersion.split("/");
 			String userComment = (String) param.get("userComment");
 			String commentDiv = (String) param.get("commentDiv");
 			String status = (String) param.get("status");
+			String loginUserName = (String) param.get("loginUserName");
+			if (isEmpty(loginUserName)) {
+				loginUserName = project.getLoginUserName();
+			}
+			if (!isEmpty(loginUserName)) {
+				project.setLoginUserName(loginUserName);
+				project.setModifier(loginUserName);
+			}
 			
 			try {
 				History h = new History();
@@ -9299,6 +10006,10 @@ String splitOssNameVersion[] = ossNameVersion.split("/");
 					CoMail mailBean = new CoMail(mailType);
 					mailBean.setParamPrjId(project.getPrjId());
 					mailBean.setComment(userComment);
+					if (!isEmpty(loginUserName)) {
+						mailBean.setLoginUserName(loginUserName);
+						mailBean.setModifier(loginUserName);
+					}
 					
 					CoMailManager.getInstance().sendMail(mailBean);
 				} catch (Exception e) {
@@ -9313,6 +10024,10 @@ String splitOssNameVersion[] = ossNameVersion.split("/");
 					commHisBean.setReferenceId(project.getPrjId());
 					commHisBean.setContents(userComment);
 					commHisBean.setStatus(status);
+					if (!isEmpty(loginUserName)) {
+						commHisBean.setLoginUserName(loginUserName);
+						commHisBean.setModifier(loginUserName);
+					}
 					log.info(status + " 상태 comment 저장!!");
 					commentService.registComment(commHisBean);
 				} catch (Exception e) {
@@ -9325,6 +10040,10 @@ String splitOssNameVersion[] = ossNameVersion.split("/");
 					commHisBean.setReferenceId(project.getPrjId());
 					commHisBean.setContents(userComment);
 					commHisBean.setStatus(status);
+					if (!isEmpty(loginUserName)) {
+						commHisBean.setLoginUserName(loginUserName);
+						commHisBean.setModifier(loginUserName);
+					}
 					log.info("comment empty, " + status + " 상태 comment 저장!!");
 					commentService.registComment(commHisBean);
 				} catch (Exception e) {
@@ -9358,7 +10077,7 @@ String splitOssNameVersion[] = ossNameVersion.split("/");
 	}
 
 	@Override
-	public Map<String, Object> requestProjectPermission(String prjId, String userId, String status) {
+	public Map<String, Object> requestProjectPermission(String prjId, String comment, String userId, String status) {
 		Map<String, Object> rtnMap = new HashMap<>();
 
 		try {
@@ -9404,6 +10123,10 @@ String splitOssNameVersion[] = ossNameVersion.split("/");
 					en = en.replace("User", user.getUserName());
 					ko = messageSource.getMessage("msg.common.approve.permission", null, Locale.KOREAN);
 					ko = ko.replace("User", user.getUserName());
+					if (!isEmpty(comment)) {
+						comment += "<br>";
+					}
+					comment += "<p>" + en + "<br>" + ko + "</p>";
 
 					mailType = !prjId.startsWith("3rd_") ? CoConstDef.CD_MAIL_PROJECT_REQUEST_PERMISSION : CoConstDef.CD_MAIL_PARTNER_REQUEST_PERMISSION;
 					CoMail mailBean = new CoMail(mailType);
@@ -9413,7 +10136,7 @@ String splitOssNameVersion[] = ossNameVersion.split("/");
 					} else {
 						mailBean.setParamPartnerId(prjId.replaceFirst("3rd_", ""));
 					}
-					mailBean.setComment("<p>" + en + "<br>" + ko + "</p>");
+					mailBean.setComment(comment);
 					CoMailManager.getInstance().sendMail(mailBean);
 
 					rtnMap.put("isValid", true);
@@ -9461,17 +10184,17 @@ String splitOssNameVersion[] = ossNameVersion.split("/");
 			if (CollectionUtils.isNotEmpty(partnerList)) {
 				for (PartnerMaster bean : partnerList) {
 					int existCnt = projectMapper.checkAddProject(project.getPrjId(), bean.getPartnerId(), CoConstDef.CD_DTL_COMPONENT_ID_PARTNER);
-					String softwareName = bean.getSoftwareName();
+					String softwareName = bean.getPartnerName() + " - " + bean.getSoftwareName();
 					if (!isEmpty(bean.getSoftwareVersion())) {
 						softwareName += "(" + bean.getSoftwareVersion() + ")";
 					}
 					String loadedTab = "";
 					if (existCnt > 0) {
-						loadedTab = "3rdParty(" + bean.getComponentCount() + ")";
-						partyCnt += Integer.parseInt(bean.getComponentCount());
-					} else {
 						loadedTab = "3rdParty(" + existCnt + ")";
 						partyCnt += existCnt;
+					} else {
+						loadedTab = "3rdParty(" + bean.getComponentCount() + ")";
+						partyCnt += Integer.parseInt(avoidNull(bean.getComponentCount(), "0"));
 					}
 					
 					Map<String, Object> map = new LinkedHashMap<>();
@@ -9491,43 +10214,46 @@ String splitOssNameVersion[] = ossNameVersion.split("/");
 				if (CollectionUtils.isNotEmpty(list)) {
 					for (Project bean : list) {
 						int existCnt = projectMapper.checkAddProject(project.getPrjId(), bean.getReferenceId(), referenceDiv);
-						if (existCnt > 0) {
-							if (prjAddMap.containsKey(bean.getReferenceId())) {
-								Map<String, Object> existsMap = prjAddMap.get(bean.getReferenceId());
-								String loadedTab = (String) existsMap.get("loadedTab");
-								if (loadedTab.indexOf(refDivNameMap.get(referenceDiv)) == -1) {
-									loadedTab += "," + refDivNameMap.get(referenceDiv) + "(" + bean.getComponentCount() + ")";
-									existsMap.put("loadedTab", loadedTab);
-								}
-								prjAddMap.put(bean.getReferenceId(), existsMap);
-							} else {
-								String prjName = bean.getPrjName();
-								if (!isEmpty(bean.getPrjVersion())) {
-									prjName += "(" + bean.getPrjVersion() + ")";
-								}
-								String loadedTab = refDivNameMap.get(referenceDiv);
-								loadedTab += "(" + avoidNull(bean.getComponentCount(), "0") + ")";
-								
-								Map<String, Object> map = new LinkedHashMap<>();
-								map.put("id", "prj-" + bean.getReferenceId());
-								map.put("item", "prj-" + bean.getReferenceId());
-								map.put("loadedItem", prjName);
-								map.put("loadedTab", loadedTab);
-								prjAddMap.put(bean.getReferenceId(), map);
+						String componentCount = String.valueOf(existCnt);
+						if (existCnt == 0) {
+							componentCount = bean.getComponentCount();
+						}
+						
+						if (prjAddMap.containsKey(bean.getReferenceId())) {
+							Map<String, Object> existsMap = prjAddMap.get(bean.getReferenceId());
+							String loadedTab = (String) existsMap.get("loadedTab");
+							if (loadedTab.indexOf(refDivNameMap.get(referenceDiv)) == -1) {
+								loadedTab += "," + refDivNameMap.get(referenceDiv) + "(" + componentCount + ")";
+								existsMap.put("loadedTab", loadedTab);
 							}
+							prjAddMap.put(bean.getReferenceId(), existsMap);
+						} else {
+							String prjName = bean.getPrjName();
+							if (!isEmpty(bean.getPrjVersion())) {
+								prjName += "(" + bean.getPrjVersion() + ")";
+							}
+							String loadedTab = refDivNameMap.get(referenceDiv);
+							loadedTab += "(" + componentCount + ")";
 							
-							switch (referenceDiv) {
-								case CoConstDef.CD_DTL_COMPONENT_ID_PARTNER : partyCnt += Integer.parseInt(bean.getComponentCount());
-									break;
-								case CoConstDef.CD_DTL_COMPONENT_ID_DEP : depCnt += Integer.parseInt(bean.getComponentCount());
-									break;
-								case CoConstDef.CD_DTL_COMPONENT_ID_SRC : srcCnt += Integer.parseInt(bean.getComponentCount());
-									break;
-								case CoConstDef.CD_DTL_COMPONENT_ID_BIN : binCnt += Integer.parseInt(bean.getComponentCount());
-									break;
-								default :
-									break;
-							}
+							Map<String, Object> map = new LinkedHashMap<>();
+							map.put("id", "prj-" + bean.getReferenceId());
+							map.put("item", "prj-" + bean.getReferenceId());
+							map.put("loadedItem", prjName);
+							map.put("loadedTab", loadedTab);
+							prjAddMap.put(bean.getReferenceId(), map);
+						}
+						
+						switch (referenceDiv) {
+							case CoConstDef.CD_DTL_COMPONENT_ID_PARTNER : partyCnt += Integer.parseInt(componentCount);
+								break;
+							case CoConstDef.CD_DTL_COMPONENT_ID_DEP : depCnt += Integer.parseInt(componentCount);
+								break;
+							case CoConstDef.CD_DTL_COMPONENT_ID_SRC : srcCnt += Integer.parseInt(componentCount);
+								break;
+							case CoConstDef.CD_DTL_COMPONENT_ID_BIN : binCnt += Integer.parseInt(componentCount);
+								break;
+							default :
+								break;
 						}
 					}
 				}
@@ -9651,10 +10377,10 @@ String splitOssNameVersion[] = ossNameVersion.split("/");
 		
 		Project project = new Project();
 		project.setPrjId(prjId);
-		List<Map<String, Object>> addFileList = new ArrayList<>();
+		List<Map<String, Object>> delFileList = new ArrayList<>();
 		
 		if (param.containsKey("reset")) {
-			addFileList = projectMapper.selectFileList(project);
+			delFileList = projectMapper.selectFileList(project);
 			
 			List<String> fileSeqList = new ArrayList<>();
 			List<String> itemList = (List<String>) param.get("items");
@@ -9664,7 +10390,7 @@ String splitOssNameVersion[] = ossNameVersion.split("/");
 				}
 			}
 			if (CollectionUtils.isNotEmpty(fileSeqList)) {
-				addFileList = addFileList.stream().filter(e -> fileSeqList.stream().anyMatch(f -> f.equals(String.valueOf(e.get("fileSeq"))))).collect(Collectors.toList());
+				delFileList = delFileList.stream().filter(e -> fileSeqList.stream().anyMatch(f -> f.equals(String.valueOf(e.get("fileSeq"))))).collect(Collectors.toList());
 			}
 		} else {
 			String fileSeq = (String) param.get("fileSeq");
@@ -9675,29 +10401,40 @@ String splitOssNameVersion[] = ossNameVersion.split("/");
 				Map<String, Object> map = new HashMap<>();
 				map.put("fileSeq", fileSeq);
 				map.put("referenceDiv", referenceDiv);
-				addFileList.add(map);
+				delFileList.add(map);
 			}
 		}
 		
-		for (Map<String, Object> addFile : addFileList) {
-			String referenceDiv = String.valueOf(addFile.get("referenceDiv"));
-			String fileSeq = String.valueOf(addFile.get("fileSeq"));
-			projectMapper.deleteProjectFileList(prjId, referenceDiv, fileSeq);
-			projectMapper.deleteLoadedOssComponents(prjId, referenceDiv, fileSeq);
+		for (Map<String, Object> delFileInfo : delFileList) {
+			String referenceDiv = String.valueOf(delFileInfo.get("referenceDiv"));
+			String fileSeq = String.valueOf(delFileInfo.get("fileSeq"));
+			String refFileSeq = projectMapper.selectRefFileSeq(fileSeq);
+			String fileSeqStr = fileSeq;
+			if (!isEmpty(refFileSeq)) {
+				fileSeqStr = refFileSeq;
+			}
+			projectMapper.deleteProjectFileList(prjId, referenceDiv, fileSeqStr);
+			projectMapper.deleteLoadedOssComponents(prjId, referenceDiv, fileSeqStr);
 			
 			// delete Physical File
-			T2File file = fileService.selectFileInfo(fileSeq);
+			T2File file = fileService.selectFileInfo(fileSeqStr);
 			if (file != null) {
 				int cnt = projectMapper.selectProjectFileList(prjId, file.getFileId());
+				List<T2File> delFile = new ArrayList<>();
 				if (cnt == 0) {
-					List<T2File> delFile = new ArrayList<>();
 					delFile.add(file);
-					deleteFiles(delFile);
 					
 					project.setPrjId(prjId);
 					project.setIdentificationCsvFileFlag(CoConstDef.FLAG_YES);
 					projectMapper.updateFileId2(project);
 				}
+				if (!isEmpty(refFileSeq)) {
+					T2File fileInfo = fileService.selectFileInfo(fileSeq);
+					if (fileInfo != null) {
+						delFile.add(fileInfo);
+					}
+				}
+				deleteFiles(delFile, CoConstDef.CD_CHECK_OSS_IDENTIFICATION);
 			}
 		}
 	}
@@ -9726,7 +10463,10 @@ String splitOssNameVersion[] = ossNameVersion.split("/");
 			if (CollectionUtils.isNotEmpty(projectAddList)) {
 				for (Project bean : projectAddList) {
 					projectMapper.deleteProjectAddList(prjId, bean.getReferenceId(), bean.getReferenceDiv());
-					projectMapper.deleteLoadedOssComponents(prjId, bean.getReferenceDiv(), bean.getReferenceId());
+					int result = projectMapper.deleteLoadedOssComponents(prjId, bean.getReferenceDiv(), bean.getReferenceId());
+					if (result == 0) {
+						projectMapper.removeLoadedOssComponents(prjId, bean.getReferenceDiv(), bean.getReferenceId());
+					}
 				}
 			}
 			
@@ -9738,7 +10478,10 @@ String splitOssNameVersion[] = ossNameVersion.split("/");
 			if (CollectionUtils.isNotEmpty(partnerAddList)) {
 				for (PartnerMaster bean : partnerAddList) {
 					projectMapper.deleteProjectPartnerAddList(prjId, bean.getPartnerId());
-					projectMapper.deleteLoadedOssComponents(prjId, CoConstDef.CD_DTL_COMPONENT_ID_PARTNER, bean.getPartnerId());
+					int result = projectMapper.deleteLoadedOssComponents(prjId, CoConstDef.CD_DTL_COMPONENT_ID_PARTNER, bean.getPartnerId());
+					if (result == 0) {
+						projectMapper.removeLoadedOssComponents(prjId, CoConstDef.CD_DTL_COMPONENT_ID_PARTNER, bean.getPartnerId());
+					}
 				}
 			}
 		} else {
@@ -9752,12 +10495,18 @@ String splitOssNameVersion[] = ossNameVersion.split("/");
 				List<String> referenceDivs = (List<String>) param.get("referenceDiv");
 				for (String referenceDiv : referenceDivs) {
 					projectMapper.deleteProjectAddList(prjId, referenceId, referenceDiv);
-					projectMapper.deleteLoadedOssComponents(prjId, referenceDiv, referenceId);
+					int result = projectMapper.deleteLoadedOssComponents(prjId, referenceDiv, referenceId);
+					if (result == 0) {
+						projectMapper.removeLoadedOssComponents(prjId, referenceDiv, referenceId);
+					}
 				}
 			} else {
 				// delete loaded partner
 				projectMapper.deleteProjectPartnerAddList(prjId, referenceId);
-				projectMapper.deleteLoadedOssComponents(prjId, CoConstDef.CD_DTL_COMPONENT_ID_PARTNER, referenceId);
+				int result = projectMapper.deleteLoadedOssComponents(prjId, CoConstDef.CD_DTL_COMPONENT_ID_PARTNER, referenceId);
+				if (result == 0) {
+					projectMapper.removeLoadedOssComponents(prjId, CoConstDef.CD_DTL_COMPONENT_ID_PARTNER, referenceId);
+				}
 			}
 		}
 	}
@@ -9790,5 +10539,357 @@ String splitOssNameVersion[] = ossNameVersion.split("/");
     public void updateRequestProjectPermission(String prjId, String userId, String status, String rejPerUserNm) {
     	projectMapper.updateRequestProjectPermission(prjId, userId, status, rejPerUserNm);
     }
+
+	@Override
+	public void sbomComparisonService(ProjectIdentification bean, List<ProjectIdentification> bomList) {
+		try {
+			List<ProjectIdentification> rejectedBomList = projectMapper.selectOssComponentsSnapshot(bean);
+			if (CollectionUtils.isNotEmpty(rejectedBomList)) {
+				List<ProjectIdentification> list = new ArrayList<>();
+				if (CollectionUtils.isNotEmpty(bomList)) {
+					list = bomList.stream().collect(Collectors.collectingAndThen(Collectors.toMap(p -> Arrays.asList(p.getOssName(), p.getOssVersion(), p.getLicenseName()), p -> p, (existing, replacement) -> existing), dataMap -> new ArrayList<>(dataMap.values())));
+				}
+				List<Map<String, String>> bomCompareListExcel = getBomCompare(rejectedBomList, list, "excel");
+				boolean hasSameStatus = bomCompareListExcel.stream().anyMatch(map -> "same".equalsIgnoreCase(String.valueOf(map.get("status"))));
+				String fileName = ExcelDownLoadUtil.getExcelDownloadFileName(bean, bomCompareListExcel);
+				String comments = "SBOM Compare";
+				
+				if (hasSameStatus) {
+					comments += " - SAME"; 
+				} else {
+					Map<String, Long> statusCounts = bomCompareListExcel.stream().filter(map -> map.get("status") != null).collect(Collectors.groupingBy(map -> map.get("status"), Collectors.counting()));
+					long addCount = statusCounts.getOrDefault("add", 0L);
+					long deleteCount = statusCounts.getOrDefault("delete", 0L);
+					long changeCount = statusCounts.getOrDefault("change", 0L);
+					comments += " - ADD : " + String.valueOf(addCount) + ", DELETE : " + String.valueOf(deleteCount) + " , UPDATE : " + String.valueOf(changeCount);
+				}
+				try {
+					CoMail mailBean = new CoMail(CoConstDef.CD_DTL_COMPONENT_PARTNER_BOM.equals(bean.getReferenceDiv()) ? CoConstDef.CD_MAIL_TYPE_PARTNER_IDENTIFICATION_BOM_COMPARE : CoConstDef.CD_MAIL_TYPE_PROJECT_IDENTIFICATION_BOM_COMPARE);
+					if (!CoConstDef.CD_DTL_COMPONENT_PARTNER_BOM.equals(bean.getReferenceDiv())) {
+						mailBean.setParamPrjId(bean.getReferenceId());
+					} else {
+						mailBean.setParamPartnerId(bean.getReferenceId());
+					}
+					if (!hasSameStatus) {
+						mailBean.setAttachmentFileName(fileName);
+					}
+					mailBean.setComment(comments);
+					mailBean.setReceiveFlag("R");
+					CoMailManager.getInstance().sendMail(mailBean);
+				} catch (Exception e) {
+					log.error("Error sending bom compare email for project: " + bean.getReferenceId());
+				}
+			}
+		} catch (Exception e) {
+			log.error(e.getMessage(), e);
+		}
+	}
+
+	@Override
+	public void replaceOssComponentsSnapshots(ProjectIdentification bean, List<ProjectIdentification> bomList, boolean shouldMerge) {
+		List<ProjectIdentification> groupBomList = bomList.stream().collect(Collectors.collectingAndThen(Collectors.toMap(p -> Arrays.asList(p.getOssName(), p.getOssVersion(), p.getLicenseName()), p -> p, (existing, replacement) -> existing), dataMap -> new ArrayList<>(dataMap.values())));
+		projectMapper.deleteOssComponentsSnapshot(bean);
+		
+		int batchSize = 1000; 
+        int totalSize = groupBomList.size();
+
+        for (int i = 0; i < totalSize; i += batchSize) {
+            int end = Math.min(i + batchSize, totalSize);
+            List<ProjectIdentification> batchList = groupBomList.subList(i, end);
+            projectMapper.insertOssComponentsSnapshot(batchList);
+        }
+	}
+
+	@SuppressWarnings("unchecked")
+	@Override
+	public Map<String, Object> validateAnalysisProgress(Map<String, Object> param) {
+		Map<String, Object> rtnMap = new HashMap<>();
+		String prjId = String.valueOf(param.getOrDefault("prjId", ""));
+		String processor = String.valueOf(param.getOrDefault("processor", ""));
+		
+		if (isEmpty(prjId) || isEmpty(flScanServiceUrl)) {
+	        return rtnMap;
+	    }
+		
+		List<String> ossComponentIdList = null;
+		ObjectMapper mapper = new ObjectMapper();
+
+	    try {
+	    	ossComponentIdList = ossService.selectAnalysisListWithoutCoReviewer(prjId);
+	    	
+	        String requestUrl = flScanServiceUrl + "/api/project/" + prjId + "/status";
+	        String response = internalApiRestTemplate.getForObject(requestUrl, String.class);
+	        Map<String, Object> statusMap = mapper.readValue(response, new TypeReference<Map<String, Object>>() {});
+	        String apiStatus = String.valueOf(statusMap.getOrDefault("project_status", ""));
+	        String ossAnalysisStatus = avoidNull(ossService.getOssAnalysisStatus(prjId), "");
+	        rtnMap.put("ossAnalysisStatus", ossAnalysisStatus);
+	        rtnMap.put("coReviewerStatus", apiStatus);
+
+	        if (!"PROGRESS".equalsIgnoreCase(ossAnalysisStatus) || !"None".equalsIgnoreCase(apiStatus)) {
+	            return rtnMap;
+	        }
+
+			if (CollectionUtils.isEmpty(ossComponentIdList)) {
+		        log.info("No OSS components pending co-review for project: {}", prjId);
+		        return rtnMap;
+		    }
+	        
+	        String logUrl = flScanServiceUrl + "/api/project/" + prjId + "/logs";
+	        ResponseEntity<Resource> responseResource = internalApiRestTemplate.getForEntity(logUrl, Resource.class);
+	        
+	        if (!responseResource.getStatusCode().is2xxSuccessful() || responseResource.getBody() == null) {
+	            log.error("Failed to retrieve scanner logs. Status Code: {}", responseResource.getStatusCode());
+	            if (CollectionUtils.isNotEmpty(ossComponentIdList)) {
+	            	updateAllComponentsWithError(prjId, ossComponentIdList, "Scanner Log API Response Error (" + responseResource.getStatusCode() + ")");
+	            }
+	        }
+	        
+	        Map<String, Object> scannerMap;
+	        try {
+	            scannerMap = mapper.readValue(responseResource.getBody().getInputStream(), new TypeReference<Map<String, Object>>() {});
+	        } catch (Exception e) {
+	            log.error("FL Scanner JSON parsing error: {}", e.getMessage());
+	            updateAllComponentsWithError(prjId, ossComponentIdList, "Parsing Exception [JSON Error]");
+	            return rtnMap;
+	        }
+	        
+	        Map<String, Object> logsMap = (Map<String, Object>) scannerMap.get("logs");
+	        Set<String> apiGridIds = new HashSet<>();
+	        
+	        if (MapUtils.isNotEmpty(logsMap)) {
+	        	for (Object val : logsMap.values()) {
+	                if (!(val instanceof Map)) {
+	                	continue;
+	                }
+	                Map<String, Object> logEntry = (Map<String, Object>) val;
+	                String gridId = String.valueOf(logEntry.getOrDefault("grid_id", ""));
+	                String link = String.valueOf(logEntry.getOrDefault("link", ""));
+	                Map<String, Object> callback = (Map<String, Object>) logEntry.get("callback_result");
+	                
+	                if (!isEmpty(gridId) && MapUtils.isNotEmpty(callback)) {
+	                    apiGridIds.add(gridId);
+	                    
+	                    if (ossComponentIdList.contains(gridId)) {
+	                    	callback.put("project_id", prjId);
+	                    	callback.put("link", link);
+	                    	callback.put("processor", processor);
+	                    	callback.put("toSend", true);
+	                        sendCallbackApi(callback);
+	                    }
+	                }
+	            }
+	        }
+	        
+	        for (String dbId : ossComponentIdList) {
+	            if (!apiGridIds.contains(dbId)) {
+	                handleSingleComponentError(prjId, dbId, "ID Mismatch or Missing in Logs");
+	            }
+	        }
+	    } catch (Exception e) {
+	        log.error("Parsing Exception occurred. Updating all IDs in list: {}", e.getMessage());
+	        if (CollectionUtils.isNotEmpty(ossComponentIdList)) {
+	        	updateAllComponentsWithError(prjId, ossComponentIdList, "Parsing Error [Exception]");
+	        }
+	    }
+		
+		return rtnMap;
+	}
+
+	private void sendCallbackApi(Map<String, Object> callback) {
+		try {
+	        String port = CommonFunction.getProperty("server.port");
+	        String url = "http://127.0.0.1:" + port + "/api/v2/coReviewer/ossAnalysis/complete";
+	        
+	        HttpHeaders headers = new HttpHeaders();
+	        headers.setContentType(MediaType.APPLICATION_JSON);
+	        HttpEntity<Map<String, Object>> entity = new HttpEntity<>(callback, headers);
+	        internalApiRestTemplate.postForEntity(url, entity, Map.class);
+	        
+	        log.info("Successfully sent callback for gridId: {}", callback.get("grid_id"));
+	    } catch (Exception e) {
+	        log.error("Callback API Post Error: {}", e.getMessage());
+	    }
+	}
+
+	private void updateAllComponentsWithError(String prjId, List<String> ossComponentIdList, String reason) {
+		for (String componentId : ossComponentIdList) {
+	        handleSingleComponentError(prjId, componentId, reason);
+	    }
+		log.info("Successfully updated error comments for {} component(s). Reason: {}", ossComponentIdList.size(), reason);
+	}
+
+	private void handleSingleComponentError(String prjId, String componentId, String reason) {
+		String errorComment = "<li><b>Parsing Error</b><br/>reason : [Failed] " + reason + "<br/><br/></li>";
+	    ossService.updateAnalysisComments(componentId, prjId, errorComment, "R");
+	}
+
+	@Override
+	public String exportDependencyTreeToTxt(String prjId, List<ProjectIdentification> ossComponents) {
+		if (ossComponents == null || ossComponents.isEmpty()) {
+	        return "No Data";
+	    }
+
+	    Map<String, String> packageUrlToDeps = new HashMap<>(ossComponents.size());
+	    Map<String, ProjectIdentification> componentMap = new HashMap<>(ossComponents.size());
+	    
+	    for (ProjectIdentification bean : ossComponents) {
+	        String url = bean.getPackageUrl();
+	        if (url != null && !url.isEmpty()) {
+	            packageUrlToDeps.put(url, bean.getDependencies() != null ? bean.getDependencies() : "");
+	            componentMap.put(url, bean);
+	        }
+	    }
+
+	    String title = "=== ";
+	    if (!isEmpty(prjId)) {
+	    	title += " [PRJ-" + prjId + "] ";
+	    }
+	    title += "Project Dependency Tree Export ===";
+	    
+	    StringBuilder sb = new StringBuilder();
+	    sb.append(title).append("\n");
+	    sb.append("Generated at: ").append(new Date()).append("\n\n");
+
+	    Set<Integer> visitedPathHashes = new HashSet<>();
+	    for (ProjectIdentification bean : ossComponents) {
+	        if (bean.getPackageUrl() != null && !bean.getPackageUrl().isEmpty() && bean.getComments() != null && bean.getComments().trim().contains("direct")) {
+	            generateTxtRow(bean, 0, sb, packageUrlToDeps, componentMap, visitedPathHashes);
+	        }
+	    }
+
+	    return sb.toString();
+	}
+
+	private void generateTxtRow(ProjectIdentification current, int level, StringBuilder sb, Map<String, String> packageUrlToDeps, Map<String, ProjectIdentification> componentMap, Set<Integer> visitedPathHashes) {
+	    if (level >= 50) {
+	        return;
+	    }
+
+	    for (int i = 0; i < level; i++) {
+	        sb.append("    ");
+	    }
+	    
+	    if (level > 0) {
+	        sb.append("ㄴ ");
+	    }
+	    sb.append(current.getPackageUrl()).append("\n");
+
+	    String depsString = packageUrlToDeps.getOrDefault(current.getPackageUrl(), "");
+	    if (depsString == null || depsString.isEmpty()) {
+	        return;
+	    }
+
+	    String[] childrenUrls = depsString.split(",");
+	    for (String childUrl : childrenUrls) {
+	        childUrl = childUrl.trim();
+	        if (childUrl.isEmpty()) {
+	            continue;
+	        }
+
+	        int edgeHash = (current.getPackageUrl() + childUrl).hashCode();
+	        if (!visitedPathHashes.add(edgeHash)) {
+	            continue;
+	        }
+
+	        ProjectIdentification childBean = componentMap.get(childUrl);
+	        if (childBean != null) {
+	            generateTxtRow(childBean, level + 1, sb, packageUrlToDeps, componentMap, visitedPathHashes);
+	        } else {
+	            for (int i = 0; i <= level; i++) {
+	                sb.append("    ");
+	            }
+	            sb.append("ㄴ ").append(childUrl).append("\n");
+	        }
+	    }
+	}
+
+	@Override
+	public List<String> getAllowedProjectReportExtensions() {
+		List<String> fileExtList = new ArrayList<>();
+		addAllowedProjectReportExtensions(fileExtList, "12");
+		addAllowedProjectReportExtensions(fileExtList, "42");
+		addAllowedProjectReportExtensions(fileExtList, "43");
+		return fileExtList.stream().distinct().collect(Collectors.toList());
+	}
+
+	@Override
+	public boolean isAllowedProjectReportExtension(String fileExtension) {
+		if (isEmpty(fileExtension)) {
+			return false;
+		}
+		return getAllowedProjectReportExtensions().contains(fileExtension.trim().toLowerCase(Locale.ROOT));
+	}
+
+	private void addAllowedProjectReportExtensions(List<String> fileExtList, String codeDetail) {
+		String codeExp = CoCodeManager.getCodeExpString(CoConstDef.CD_FILE_ACCEPT, codeDetail);
+		if (isEmpty(codeExp)) {
+			return;
+		}
+		fileExtList.addAll(Arrays.stream(codeExp.split(",")).map(String::trim).filter(s -> !s.isEmpty()).map(s -> s.toLowerCase(Locale.ROOT)).collect(Collectors.toList()));
+	}
+
+	@Override
+	public Double selectMaxProjectVersion(String prjName) {
+		return projectMapper.selectMaxProjectVersion(prjName);
+	}
+
+	@Override
+	public List<OssComponents> filterMaxScoreWithoutVersion(List<OssComponents> list) {
+		if (CollectionUtils.isEmpty(list)) {
+	        return new ArrayList<>();
+	    }
+
+		// Group items without an ossVersion by ossName
+	    Map<String, List<OssComponents>> groupWithoutVersion = list.stream().filter(vo -> isEmpty(vo.getOssVersion())).collect(Collectors.groupingBy(OssComponents::getOssName));
+												            
+	    // Set to store items that should be kept from the non-version group
+	    Set<OssComponents> keepWithoutVersionSet = new HashSet<>();
+		
+	    for (Map.Entry<String, List<OssComponents>> entry : groupWithoutVersion.entrySet()) {
+	        List<OssComponents> groupList = entry.getValue();
+	        
+	        // Case 1: If there is only one item, keep it as is (whether it's numeric or non-numeric)
+	        if (groupList.size() == 1) {
+	            keepWithoutVersionSet.add(groupList.get(0));
+	            continue;
+	        }
+
+	        // Separate items into numeric (valid BigDecimal) and non-numeric
+	        List<OssComponents> numericList = new ArrayList<>();
+	        List<OssComponents> nonNumericList = new ArrayList<>();
+
+	        for (OssComponents vo : groupList) {
+	            if (CommonFunction.isBigDecimal(vo.getCvssScore())) {
+	                numericList.add(vo);
+	            } else {
+	                nonNumericList.add(vo);
+	            }
+	        }
+
+	        // Case 2: If there are numeric items, pick the one with the maximum cvssScore among them
+	        if (!numericList.isEmpty()) {
+	            OssComponents maxNumeric = numericList.stream().max(Comparator.comparing(vo -> new BigDecimal(vo.getCvssScore()))).orElse(null);
+	            if (maxNumeric != null) {
+	                keepWithoutVersionSet.add(maxNumeric);
+	            }
+	        } 
+	        // Case 3: If only non-numeric items exist (and size > 1), keep only the first item
+	        else if (!nonNumericList.isEmpty()) {
+	            keepWithoutVersionSet.add(nonNumericList.get(0));
+	        }
+	    }
+
+	    // 2. Iterate through the original list to preserve the initial order while filtering
+	    return list.stream()
+	            .filter(vo -> {
+	                // Condition A: Keep items that have an ossVersion as they are
+	                if (!isEmpty(vo.getOssVersion())) {
+	                    return true;
+	                }
+	                
+	                // Condition B: For items without an ossVersion, keep only if they are selected in the logic above
+	                return keepWithoutVersionSet.contains(vo);
+	            })
+	            .collect(Collectors.toList());
+	}
 }
- 

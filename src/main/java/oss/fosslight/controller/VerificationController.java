@@ -107,7 +107,7 @@ public class VerificationController extends CoTopComponent {
 		
 		List<OssComponents> list = null;
 		try {
-			if (!projectMaster.getDistributionType().equals(CoConstDef.CD_DTL_NOTICE_TYPE_CONTRIBUTION)) {
+			if (!projectMaster.getDistributionType().equals(CoConstDef.CD_DTL_NOTICE_TYPE_CONTRIBUTION) && !projectMaster.getDistributionType().equals(CoConstDef.CD_DTL_NOTICE_TYPE_SECURITYONLY)) {
 				list = verificationService.getVerifyOssList(projectMaster);
 				if (CollectionUtils.isNotEmpty(list)) {
 					list = verificationService.setMergeGridData(list);
@@ -229,7 +229,7 @@ public class VerificationController extends CoTopComponent {
 
 		List<OssComponents> list = null;
 		try {
-			if(!projectMaster.getDistributionType().equals(CoConstDef.CD_DTL_NOTICE_TYPE_CONTRIBUTION)) {
+			if(!projectMaster.getDistributionType().equals(CoConstDef.CD_DTL_NOTICE_TYPE_CONTRIBUTION) && !projectMaster.getDistributionType().equals(CoConstDef.CD_DTL_NOTICE_TYPE_SECURITYONLY)) {
 				list = verificationService.getVerifyOssList(projectMaster);
 				if (list != null) list = verificationService.setMergeGridData(list);
 			}
@@ -445,6 +445,7 @@ public class VerificationController extends CoTopComponent {
 		
 		List<String> fileSeqs =	(List<String>) map.get("fileSeqs");
 		String prjId = (String) map.get("prjId");
+		String flBinaryInstalled = "";
 		
 		try {
 			
@@ -471,7 +472,7 @@ public class VerificationController extends CoTopComponent {
 				String exceptFileContent = "";
 				String readmeFileName = "";
 				String verifyBinary = "";
-				
+
 				for (Map<String, Object> resultMap : result) {
 					if (isEmpty(verifyChkList) && resultMap.containsKey("verifyChkList")) {
 						verifyChkList = String.valueOf(resultMap.get("verifyChkList"));
@@ -484,6 +485,9 @@ public class VerificationController extends CoTopComponent {
 					}
 					if(isEmpty(verifyBinary) && resultMap.containsKey("verifyBinary")) {
 						verifyBinary = String.valueOf(resultMap.get("verifyBinary"));
+					}
+					if(isEmpty(flBinaryInstalled) && resultMap.containsKey("flBinaryInstalled")){
+						flBinaryInstalled = String.valueOf(resultMap.get("flBinaryInstalled"));
 					}
 				}
 				
@@ -506,6 +510,10 @@ public class VerificationController extends CoTopComponent {
 			
 			resMap = result.get(0);
 			
+			if (!isEmpty(flBinaryInstalled)) {
+				resMap.put("flBinaryInstalled", flBinaryInstalled);
+			}
+
 			Map<String, Object> fileCountsMap = new HashMap<>();
 			List<String> verifyValidChkList = new ArrayList<>();
 			
@@ -612,9 +620,11 @@ public class VerificationController extends CoTopComponent {
 			if ("conf".equals(confirm)){
 				boolean ignoreMailSend = false;
 				
-				Map<String, Object> checkMap = verificationService.checkNoticeHtmlInfo(ossNotice);
-				if (!(boolean) checkMap.get("isValid")) {
-					return makeJsonResponseHeader((boolean) checkMap.get("isValid"), null, (List<String>) checkMap.get("data"));
+				if (!CoConstDef.CD_DTL_NOTICE_TYPE_SECURITYONLY.equals(prjMasterInfo.getDistributionType())) {
+					Map<String, Object> checkMap = verificationService.checkNoticeHtmlInfo(ossNotice);
+					if (!(boolean) checkMap.get("isValid")) {
+						return makeJsonResponseHeader((boolean) checkMap.get("isValid"), null, (List<String>) checkMap.get("data"));
+					}
 				}
 				
 				String userComment = ossNotice.getUserComment();
@@ -757,12 +767,8 @@ public class VerificationController extends CoTopComponent {
 	}
 
 	@ResponseBody
-	@GetMapping(value = VERIFICATION.DOWNLOAD_FILE,  produces = {
-			MimeTypeUtils.TEXT_HTML_VALUE+"; charset=utf-8", 
-			MimeTypeUtils.APPLICATION_JSON_VALUE+"; charset=utf-8"})
-	public ResponseEntity<FileSystemResource> downloadFile (
-			HttpServletRequest req,
-			HttpServletResponse res, Model model) throws Exception{
+	@GetMapping(value = VERIFICATION.DOWNLOAD_FILE,  produces = {MimeTypeUtils.TEXT_HTML_VALUE+"; charset=utf-8", MimeTypeUtils.APPLICATION_JSON_VALUE+"; charset=utf-8"})
+	public ResponseEntity<FileSystemResource> downloadFile (HttpServletRequest req, HttpServletResponse res, Model model) throws Exception {
 		log.info("URI: "+ "/project/verification/downloadFile");
 		
 		String prjId = req.getParameter("prjId");
@@ -773,11 +779,8 @@ public class VerificationController extends CoTopComponent {
 	}
 	
 	@ResponseBody
-	@PostMapping(value=VERIFICATION.WGET_URL,  produces = {
-					MimeTypeUtils.TEXT_HTML_VALUE+"; charset=utf-8", 
-					MimeTypeUtils.APPLICATION_JSON_VALUE+"; charset=utf-8"})
-	public String wgetUrl(@RequestBody Map<Object, Object> map, T2File file, HttpServletRequest request,
-			HttpServletResponse res, Model model) throws Exception {
+	@PostMapping(value=VERIFICATION.WGET_URL,  produces = {MimeTypeUtils.TEXT_HTML_VALUE+"; charset=utf-8", MimeTypeUtils.APPLICATION_JSON_VALUE+"; charset=utf-8"})
+	public String wgetUrl(@RequestBody Map<Object, Object> map, T2File file, HttpServletRequest request, HttpServletResponse res, Model model) throws Exception {
 		log.info("URI: "+ "/project/verification/wgetUrl");
 		
 		//파일 등록
@@ -879,9 +882,7 @@ public class VerificationController extends CoTopComponent {
 	}
 	
 	@PostMapping(value = VERIFICATION.MAKE_NOTICE_PREVIEW)
-	public @ResponseBody ResponseEntity<Object>  makeNoticePreview(OssNotice ossNotice, HttpServletRequest req,
-			@RequestParam(value="useCustomNoticeYn", defaultValue="")String useCustomNoticeYn, //
-			HttpServletResponse res, Model model) throws IOException {
+	public @ResponseBody ResponseEntity<Object>  makeNoticePreview(OssNotice ossNotice, HttpServletRequest req, @RequestParam(value="useCustomNoticeYn", defaultValue="") String useCustomNoticeYn, HttpServletResponse res, Model model) throws IOException {
 		log.info("URI: "+ "/project/verification/makeNoticePreview");
 		
 		String downloadId = null;

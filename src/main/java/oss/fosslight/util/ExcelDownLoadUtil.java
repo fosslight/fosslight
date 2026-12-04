@@ -14,6 +14,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.lang.reflect.Type;
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Paths;
 import java.text.SimpleDateFormat;
@@ -55,6 +56,7 @@ import org.apache.poi.ss.usermodel.SheetVisibility;
 import org.apache.poi.ss.usermodel.VerticalAlignment;
 import org.apache.poi.ss.usermodel.Workbook;
 import org.apache.poi.ss.usermodel.WorkbookFactory;
+import org.apache.poi.ss.util.CellRangeAddress;
 import org.apache.poi.ss.util.CellRangeAddressList;
 import org.apache.poi.xssf.usermodel.XSSFDataValidation;
 import org.apache.poi.xssf.usermodel.XSSFRichTextString;
@@ -155,8 +157,12 @@ public class ExcelDownLoadUtil extends CoTopComponent {
 
 	private static String msgGridId;
 	
-	@SuppressWarnings("unchecked")
 	private static String getReportExcelPost (String prjId, String type) throws IOException, InvalidFormatException {
+		return getReportExcelPost(prjId, type, null);
+	}
+	
+	@SuppressWarnings("unchecked")
+	private static String getReportExcelPost (String prjId, String type, Object Object) throws IOException, InvalidFormatException {
 		Workbook wb = null;
 		Sheet sheet1 = null;
 		FileInputStream inFile=null;
@@ -168,8 +174,12 @@ public class ExcelDownLoadUtil extends CoTopComponent {
 			//cover
 			// Android Model의 Report에만 vulnerability score를 추가 표시하기 위해 type이 null인 경우 Android model 여부를 사전에 확인할 필요가 있음
 			Project projectInfo = new Project();
-			projectInfo.setPrjId(prjId);
-			projectInfo = projectService.getProjectDetail(projectInfo);
+			if (Object != null) {
+				projectInfo = (Project) Object;
+			} else {
+				projectInfo.setPrjId(prjId);
+				projectInfo = projectService.getProjectDetail(projectInfo);
+			}
 			
 			if (isEmpty(type) && CoConstDef.FLAG_YES.equals(projectInfo.getAndroidFlag())) {
 				type = CoConstDef.CD_DTL_COMPONENT_ID_ANDROID;
@@ -502,7 +512,7 @@ public class ExcelDownLoadUtil extends CoTopComponent {
 				Map<String, String> errCodeMap = vr.getErrorCodeMap();
 				boolean distributionFlag = CommonFunction.propertyFlagCheck("distribution.use.flag", CoConstDef.FLAG_YES);
 				for (ProjectIdentification bean : list) {
-					if (CoConstDef.CD_DTL_COMPONENT_ID_PARTNER.equals(type) && CoConstDef.FLAG_YES.equals(bean.getExcludeYn())) {
+					if ( CoConstDef.FLAG_YES.equals(bean.getExcludeYn())) {
 						continue;
 					}
 					setExcelDataForOssComponents(idx, type, isSelfCheck, validMsgMap, diffMsgMap, errCodeMap, bean, distributionFlag, SEP);
@@ -608,29 +618,7 @@ public class ExcelDownLoadUtil extends CoTopComponent {
 			sb.append(SEP).append(isMainRow ? (!isEmpty(bean.getDownloadLocation()) ? bean.getDownloadLocation() : " ") : " "); // download url
 			sb.append(SEP).append(isMainRow ? (!isEmpty(bean.getHomepage()) ? bean.getHomepage() : " ") : " "); // home page url
 			sb.append(SEP).append(isMainRow ? (!isEmpty(bean.getCopyrightText()) ? bean.getCopyrightText() : " ") : " ");
-			
-			String licenseTextUrl = "";
-			
-			for (String licenseName : bean.getLicenseName().split(",")) {
-				String licenseUrl = CommonFunction.getLicenseUrlByName(licenseName.trim());
-				
-				if (isEmpty(licenseUrl)) {
-					boolean distributionFlag = CommonFunction.propertyFlagCheck("distribution.use.flag", CoConstDef.FLAG_YES);
-					
-					licenseUrl = CommonFunction.makeLicenseInternalUrl(CoCodeManager.LICENSE_INFO_UPPER.get(avoidNull(licenseName).toUpperCase()), distributionFlag);
-				}
-				
-				if (!isEmpty(licenseUrl)) {
-					if (!isEmpty(licenseTextUrl)) {
-						licenseTextUrl += ", ";
-					}
-					
-					licenseTextUrl += licenseUrl;
-				}
-			}
-			
-			sb.append(SEP).append(!isEmpty(licenseTextUrl) ? licenseTextUrl : " "); //license text => license homepage
-			
+
 			String refSrcTab = "";
 			String thirdKey = "3rd";
 			
@@ -688,7 +676,11 @@ public class ExcelDownLoadUtil extends CoTopComponent {
 			// main 정보 (license 정보 후처리)
 //			params.add(isMainRow ? bean.getFilePath() : ""); // path
 			// vulnerability
-			sb.append(SEP).append(isMainRow ? (new BigDecimal(avoidNull(bean.getCvssScore(), "0.0")).equals(new BigDecimal("0.0")) ? " " : bean.getCvssScore()) : " ");
+			if (CommonFunction.isBigDecimal(bean.getCvssScore())) {
+				sb.append(SEP).append(isMainRow ? (new BigDecimal(avoidNull(bean.getCvssScore(), "0.0")).equals(new BigDecimal("0.0")) ? " " : bean.getCvssScore()) : " ");
+			} else {
+				sb.append(SEP).append(" ");
+			}
 			// dependencies
 //			params.add(isMainRow ? (isEmpty(bean.getDependencies()) ? "" : bean.getDependencies()) : "");
 			// notice
@@ -786,8 +778,7 @@ public class ExcelDownLoadUtil extends CoTopComponent {
 		sb.append(SEP).append(!isEmpty(bean.getHomepage()) ? bean.getHomepage() : " "); // home page url
 		sb.append(SEP).append(!isEmpty(bean.getCopyrightText()) ? bean.getCopyrightText() : " ");
 		
-		if (!(CoConstDef.CD_DTL_COMPONENT_ID_PARTNER.equals(type) || CoConstDef.CD_DTL_COMPONENT_ID_DEP.equals(type) || CoConstDef.CD_DTL_COMPONENT_ID_SRC.equals(type) || CoConstDef.CD_DTL_COMPONENT_ID_BIN.equals(type))
-			|| isSelfCheck) {
+		if (isSelfCheck) {
 			String licenseTextUrl = "";
 			
 			for (String licenseName : licenseNameList.split(",")) {
@@ -809,11 +800,7 @@ public class ExcelDownLoadUtil extends CoTopComponent {
 			sb.append(SEP).append(!isEmpty(licenseTextUrl) ? licenseTextUrl : " ");
 		}
 		
-		if (CoConstDef.CD_DTL_COMPONENT_PARTNER.equals(type)) {
-			sb.append(SEP).append(isEmpty(bean.getCvssScore()) ? " " : bean.getCvssScore()); // Vuln
-		}
-		
-		if (!CoConstDef.CD_DTL_COMPONENT_ID_PARTNER.equals(type) && !isSelfCheck) { // selfcheck에서는 출력하지 않음.
+		if (!isSelfCheck) { // selfcheck에서는 출력하지 않음.
 			if (CoConstDef.FLAG_YES.equals(bean.getExcludeYn())) {
 				sb.append(SEP).append("Exclude");
 			} else {
@@ -827,12 +814,6 @@ public class ExcelDownLoadUtil extends CoTopComponent {
 		if (!isSelfCheck && (CoConstDef.CD_DTL_COMPONENT_ID_DEP.equals(type) || CoConstDef.CD_DTL_COMPONENT_ID_SRC.equals(type) || CoConstDef.CD_DTL_COMPONENT_ID_BIN.equals(type) || CoConstDef.CD_DTL_COMPONENT_ID_ANDROID.equals(type))) {
 			_comm = avoidNull(bean.getComments().trim());
 			sb.append(SEP).append(!isEmpty(_comm) ? _comm : " "); 
-		}
-		
-		// Vulnerability
-		if (CoConstDef.CD_DTL_COMPONENT_ID_ANDROID.equals(type)) {
-			sb.append(SEP).append(isEmpty(bean.getCvssScore()) ? " " : bean.getCvssScore()); // Vuln
-			sb.append(SEP).append(isEmpty(bean.getRestriction()) ? " " : bean.getRestriction());
 		}
 		
 		if (isSelfCheck){
@@ -1572,49 +1553,73 @@ public class ExcelDownLoadUtil extends CoTopComponent {
 				expParam.addPrjIdList(p.getPrjId());
 			}
 			
-			Map<String, Map<String, String>> projectExpandInfo = projectService.getProjectDownloadExpandInfo(expParam);
-			
 			List<String[]> rows = new ArrayList<>();
-			
-			List<String> customNvdMaxScoreInfoList = new ArrayList<>();
-			Map<String, OssMaster> ossInfoMap = CoCodeManager.OSS_INFO_UPPER;
 			
 			for (int i = 0; i < projectList.size(); i++){
 				Project param = projectList.get(i);
-				Map<String, String> expandInfo = projectExpandInfo.get(param.getPrjId());
-				String nvdMaxScore = "";
-				String conversionCveInfo = cacheService.findIdentificationMaxNvdInfo(param.getPrjId(), null);
-				if (conversionCveInfo != null) {
-					String[] conversionCveData = conversionCveInfo.split("\\@");
-					nvdMaxScore = conversionCveData[3];
+				
+				String status = param.getStatus();
+				String statusRequestYn = param.getStatusRequestYn();
+				String identificationStatus = param.getIdentificationStatus();
+				String verificationStatus = param.getVerificationStatus();
+				String distributionStatus = param.getDistributionStatus();
+				
+				if (isEmpty(identificationStatus)) {
+					identificationStatus = "Progress";
+				}
+				if (identificationStatus.equalsIgnoreCase("Confirm")) {
+					if (isEmpty(verificationStatus) && (!CoConstDef.CD_DTL_PROJECT_STATUS_COMPLETE.equals(status.toUpperCase()) && !CoConstDef.FLAG_YES.equals(statusRequestYn))) {
+						verificationStatus = "Progress";
+					}
+				} else {
+					verificationStatus = "";
+				}
+				if (verificationStatus.equalsIgnoreCase("Confirm")) {
+					if (isEmpty(distributionStatus)) {
+						distributionStatus = "Progress";
+					}
+				} else {
+					distributionStatus = "";
+				}
+				
+				String fosslightReportFile = "X";
+				if ("Confirm".equalsIgnoreCase(param.getIdentificationStatus()) || !isEmpty(param.getReviewReportFileId())) {
+					fosslightReportFile = "O";
+				}
+				String ossNoticeFile = "";
+				if (!isEmpty(param.getNoticeFileId())) {
+					ossNoticeFile = "O";
+				} else if ("N/A".equalsIgnoreCase(avoidNull(param.getVerificationStatus()))) {
+					ossNoticeFile = "N/A";
+				} else {
+					ossNoticeFile = "X";
+				}
+				String ossPackagingFile = "";
+				if (!isEmpty(param.getPackageFileId())) {
+					ossPackagingFile = "O";
+				} else if ("N/A".equalsIgnoreCase(avoidNull(param.getVerificationStatus()))) {
+					ossPackagingFile = "N/A";
+				} else {
+					ossPackagingFile = "X";
 				}
 				
 				String[] rowParam = {
 					param.getPrjId()
-					, param.getStatus()
 					, param.getPrjName()
-					, param.getPrjVersion()
-					, CoConstDef.COMMON_SELECTED_ETC.equals(avoidNull(param.getOsType(), CoConstDef.COMMON_SELECTED_ETC)) ? param.getOsTypeEtc() : CoCodeManager.getCodeString(CoConstDef.CD_OS_TYPE, param.getOsType())
+					, param.getStatus()
+					, identificationStatus
+					, verificationStatus
+					, distributionStatus
+					, fosslightReportFile
+					, ossNoticeFile
+					, ossPackagingFile
 					, param.getDistributionType()
-					, param.getIdentificationStatus()
-					, getExpandProjectInfo(expandInfo, "PARTNER_CNT")
-					, getExpandProjectInfo(expandInfo, "SRC_CNT")
-					, getExpandProjectInfo(expandInfo, "BAT_CNT")
-					, getExpandProjectInfo(expandInfo, "BOM_CNT") + "(" + getExpandProjectInfo(expandInfo, "DISCLOSE_CNT") + ")"
-					, param.getVerificationStatus()
-					, getExpandProjectInfo(expandInfo, "NOTICE_TYPE")
-					, getExpandProjectInfo(expandInfo, "NOTICE_FILE_NAME")
-					, getExpandProjectInfo(expandInfo, "PACKAGE_FILE_NAME")
-//					, param.getDistributionStatus()
-//					, getExpandProjectInfo(expandInfo, "DISTRIBUTE_TARGET")
-//					, getExpandProjectInfo(expandInfo, "DISTRIBUTE_NAME")
-//					, getExpandProjectInfo(expandInfo, "DISTRIBUTE_MASTER_CATEGORY")
-//					, getExpandProjectInfo(expandInfo, "MODEL_INFO")
-//					, getExpandProjectInfo(expandInfo, "DISTRIBUTE_DEPLOY_TIME")
-					, nvdMaxScore
+					, avoidNull(param.getCvssScoreMax(), "N/A")
 					, param.getDivision()
 					, param.getCreator()
-					, CommonFunction.formatDate(param.getCreatedDate())
+					, param.getPriority()
+					, CommonFunction.formatDateSimple(param.getCreatedDate())
+					, CommonFunction.formatDateSimple(param.getModifiedDate())
 					, param.getReviewer()
 				};
 				
@@ -2075,9 +2080,13 @@ public class ExcelDownLoadUtil extends CoTopComponent {
 	public static String getExcelDownloadId(String type, String dataStr, String filepath) throws Exception {
 		return getExcelDownloadId(type, dataStr, filepath, null);
 	}
+	
+	public static String getExcelDownloadId(String type, String dataStr, String filepath, String extParam) throws Exception {
+		return getExcelDownloadId(type, dataStr, filepath, extParam, null);
+	}
 
 	@SuppressWarnings({ "unchecked" })
-	public static String getExcelDownloadId(String type, String dataStr, String filepath, String extParam) throws Exception {
+	public static String getExcelDownloadId(String type, String dataStr, String filepath, String extParam, Object object) throws Exception {
 		downloadpath = filepath;
 		String downloadId = null;
 		
@@ -2099,6 +2108,14 @@ public class ExcelDownLoadUtil extends CoTopComponent {
 						if (!isEmpty(statuses)){
 							String[] arrStatuses = statuses.split(",");
 							projectMap.put("arrStatuses", arrStatuses);
+						}
+					}
+					
+					String distributionType = String.valueOf(projectMap.getOrDefault("distributionType", ""));
+					if (!isEmpty(distributionType)) {
+						String[] distributionTypes = distributionType.split(",");
+						if (distributionTypes.length > 1) {
+							projectMap.put("distributionTypes", distributionTypes);
 						}
 					}
 					
@@ -2128,7 +2145,7 @@ public class ExcelDownLoadUtil extends CoTopComponent {
 				break;
 			case "report" :		//project report
 			case "bom" :		//project bom
-				downloadId = getReportExcelPost(dataStr, null);
+				downloadId = getReportExcelPost(dataStr, null, object);
 				
 				break;
 			case "dep" :		//DEP List
@@ -2148,7 +2165,7 @@ public class ExcelDownLoadUtil extends CoTopComponent {
 				
 				break;
 			case "binAndroidBom" :	//bin android bom List
-				downloadId = getReportExcelPost(dataStr, CoConstDef.CD_DTL_COMPONENT_ID_ANDROID_BOM);
+				downloadId = getReportExcelPost(dataStr, CoConstDef.CD_DTL_COMPONENT_ID_ANDROID_BOM, object);
 				
 				break;
 			case "partner" :		//identification > 3rd List
@@ -2198,7 +2215,7 @@ public class ExcelDownLoadUtil extends CoTopComponent {
 				break;
 			case "partnerBomList" :
 			case "partnerBomList_demo" :
-				downloadId = getPartnerChecklistReportExcelPost(dataStr, null);
+				downloadId = getPartnerChecklistReportExcelPost(dataStr, null, object);
 				
 				break;
 			case "spdx" :
@@ -2334,7 +2351,7 @@ public class ExcelDownLoadUtil extends CoTopComponent {
 				vulnerability.setSidx("cveId");
 				vulnerability.setPageListSize(MAX_RECORD_CNT_LIST);
 				
-				Map<String, Object> vulnerabilityMap =	vulnerabilityService.getVulnerabilityList(vulnerability, true);
+				Map<String, Object> vulnerabilityMap = vulnerabilityService.getVulnerabilityListTest(vulnerability, true);
 				
 				if (isMaximumRowCheck((int) vulnerabilityMap.get("records"))){
 					downloadId = getVulnerabilityExcel((List<Vulnerability>) vulnerabilityMap.get("rows"), false);
@@ -2410,16 +2427,14 @@ public class ExcelDownLoadUtil extends CoTopComponent {
 	
 	@SuppressWarnings("unchecked")
 	private static String getSecurityExcelId(Map<String, Object> result, Project projectMaster, String code) throws IOException {
-		List<OssComponents> securityGridList = null;
-		switch (code) {
-			case "total" : securityGridList = (List<OssComponents>) result.get("totalList");
-				break;
-			default : securityGridList = (List<OssComponents>) result.get("fullDiscoveredList");
-				break;
-		}
+		List<OssComponents> needToResolveList = (List<OssComponents>) result.get("totalList");
+		List<OssComponents> fullDiscoveredList = (List<OssComponents>) result.get("fullDiscoveredList");
+		
+		boolean isVulnerable = false;
+		boolean isNotVulnerability = false;
+		boolean isFile = !isEmpty(projectMaster.getIdentificationCsvFileId()) ? true : false;
 		
 		Workbook wb = null;
-		Sheet sheet = null;
 		FileInputStream inFile=null;
 		
 		// download file name
@@ -2427,54 +2442,155 @@ public class ExcelDownLoadUtil extends CoTopComponent {
 		downloadFileName += "_" + CommonFunction.getCurrentDateTime() + "_prj-" + StringUtil.deleteWhitespaceWithSpecialChar(projectMaster.getPrjId());
 		
 		try {
+			String type = CoConstDef.CD_DTL_COMPONENT_ID_BOM;
+			if (CoConstDef.FLAG_YES.equals(projectMaster.getAndroidFlag())) {
+				type = CoConstDef.CD_DTL_COMPONENT_ID_ANDROID_BOM;
+			}
+			
+			boolean sbomAbsent = false;
+			
 			inFile= new FileInputStream(new File(downloadpath+"/Security.xlsx"));
 			wb = WorkbookFactory.create(inFile);
+			
+			ProjectIdentification ossListParam = new ProjectIdentification();
+			ossListParam.setReferenceId(projectMaster.getPrjId());
+			
+			if (CoConstDef.CD_DTL_COMPONENT_ID_BOM.equals(type)) {
+				// bom
+				{
+					ossListParam.setReferenceDiv(type);
+					ossListParam.setMerge(CoConstDef.FLAG_NO);
+					
+					Map<String, Object> map = projectService.getIdentificationGridList(ossListParam);
+					List<ProjectIdentification> rows = (List<ProjectIdentification>) map.get("rows");
+					if (CollectionUtils.isEmpty(rows)) {
+						sbomAbsent = true;
+					}
+					map.replace("rows", projectService.setMergeGridData(rows));
+					ExcelDownLoadUtil.reportIdentificationSheet(CoConstDef.CD_DTL_COMPONENT_ID_BOM, wb.getSheetAt(2), map, projectMaster);
+				}
+			} else {
+				// binAndroid bom
+				{
+					ossListParam.setReferenceDiv(CoConstDef.CD_DTL_COMPONENT_ID_ANDROID_BOM);
+					ossListParam.setMerge(CoConstDef.FLAG_NO);
+					Map<String, Object> map = projectService.getIdentificationGridList(ossListParam);
+					List<ProjectIdentification> rows = (List<ProjectIdentification>) map.get("rows");
+					if (CollectionUtils.isEmpty(rows)) {
+						sbomAbsent = true;
+					}
+					ExcelDownLoadUtil.reportIdentificationSheet(CoConstDef.CD_DTL_COMPONENT_ID_ANDROID_BOM, wb.getSheetAt(2), map, projectMaster);
+				}
+			}
+			
 			CreationHelper creationHelper = wb.getCreationHelper();
 			CellStyle style = wb.createCellStyle();
+			CellStyle style2 = wb.createCellStyle();
 			CellStyle hyperLinkStyle = wb.createCellStyle();
 			Font hyperLinkFont = wb.createFont();
 			hyperLinkFont.setUnderline(Font.U_SINGLE);
 			hyperLinkFont.setColor(IndexedColors.BLUE.getIndex());
 			hyperLinkStyle.setFont(hyperLinkFont);
-			sheet = wb.getSheetAt(7);
 			
-			if (securityGridList != null){
-				List<String[]> rowInfoData = new ArrayList<>();
-				List<String[]> rowDatas = new ArrayList<>();
-				
-				SimpleDateFormat format = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss");
-				Date now = new Date();
-				String now_dt = format.format(now);
-				
-				String[] rowInfoParam = {
-						now_dt
-						, projectMaster.getPrjName()
-						, projectMaster.getPrjVersion()
-						, projectMaster.getPrjUserName()
-						, CoCodeManager.getCodeString(CoConstDef.CD_USER_DIVISION, projectMaster.getDivision())
-				};
-				
-				rowInfoData.add(rowInfoParam);
-				
-				int num = 1;
-				for (OssComponents bean : securityGridList) {
-					String[] rowParam = {
-						String.valueOf(num++)
-						, bean.getOssName()
-						, bean.getOssVersion()
-						, bean.getCveId()
-						, bean.getPublDate()
-						, bean.getCvssScore()
-						, bean.getVulnerabilityResolution()
-						, bean.getVulnerabilityLink()
-						, bean.getSecurityComments()
-					};
-					
-					rowDatas.add(rowParam);
+			if (!CollectionUtils.isEmpty(needToResolveList)) {
+				boolean allFixed = needToResolveList.stream().allMatch(item -> "Fixed".equals(item.getVulnerabilityResolution()));
+			    if (!allFixed) {
+			    	isVulnerable = true;
+			    }
+			}
+			if (!isVulnerable && !CollectionUtils.isEmpty(fullDiscoveredList)) {
+				isNotVulnerability = true;
+			}
+			
+			String vulnerabilityStatus = "";
+			if (!isFile && sbomAbsent) {
+				vulnerabilityStatus = "등록된 SBOM 없음";
+			} else {
+				if (isVulnerable) {
+					vulnerabilityStatus = "취약";
+				} else if (isNotVulnerability) {
+					vulnerabilityStatus = "양호";
+				} else {
+					vulnerabilityStatus = "안전";
+				}
+			}
+			
+			List<String[]> rowInfoData = new ArrayList<>();
+			List<String[]> rowDatas = new ArrayList<>();
+			
+			SimpleDateFormat format = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss");
+			Date now = new Date();
+			String now_dt = format.format(now);
+			
+			String[] rowInfoParam = {
+					now_dt
+					, projectMaster.getPrjId()
+					, projectMaster.getPrjName()
+					, projectMaster.getPrjVersion()
+					, projectMaster.getPrjUserName()
+					, CoCodeManager.getCodeString(CoConstDef.CD_USER_DIVISION, projectMaster.getDivision())
+					, vulnerabilityStatus
+			};
+			
+			rowInfoData.add(rowInfoParam);
+			
+			int num = 1;
+			for (OssComponents bean : needToResolveList) {
+				String verRange = bean.getVerStartEndRange();
+				if (!isEmpty(verRange) && verRange.endsWith("|")) {
+				    verRange = verRange.substring(0, verRange.length() - 1);
 				}
 				
-				makeSecuritySheet(creationHelper, sheet, style, hyperLinkStyle, rowInfoData, rowDatas, true, false);
+				String[] rowParam = {
+					String.valueOf(num++)
+					, bean.getOssName()
+					, bean.getOssVersion()
+					, bean.getCveId()
+					, bean.getCvssScore()
+					, bean.getCpeName()
+					, bean.getPublDate()
+					, bean.getVulnerabilityResolution()
+					, bean.getVulnerabilityLink()
+					, bean.getOfficialPatchLink()
+					, bean.getSecurityPatchLink()
+					, verRange
+					, bean.getSecurityComments()
+				};
+				
+				rowDatas.add(rowParam);
 			}
+			
+			makeSecuritySheetV2(creationHelper, wb.getSheetAt(0), style, style2, hyperLinkStyle, rowInfoData, rowDatas);
+			
+			rowDatas.clear();
+			
+			num = 1;
+			for (OssComponents bean : fullDiscoveredList) {
+				String verRange = bean.getVerStartEndRange();
+				if (!isEmpty(verRange) && verRange.endsWith("|")) {
+				    verRange = verRange.substring(0, verRange.length() - 1);
+				}
+				
+				String[] rowParam = {
+					String.valueOf(num++)
+					, bean.getOssName()
+					, bean.getOssVersion()
+					, bean.getCveId()
+					, bean.getCvssScore()
+					, bean.getCpeName()
+					, bean.getPublDate()
+					, bean.getVulnerabilityResolution()
+					, bean.getVulnerabilityLink()
+					, bean.getOfficialPatchLink()
+					, bean.getSecurityPatchLink()
+					, verRange
+					, bean.getSecurityComments()
+				};
+				
+				rowDatas.add(rowParam);
+			}
+			
+			makeSecuritySheetV2(creationHelper, wb.getSheetAt(1), style, style2, hyperLinkStyle, rowInfoData, rowDatas);
 		} catch (Exception e) {
 			log.error(e.getMessage(), e);
 		} finally {
@@ -2488,6 +2604,153 @@ public class ExcelDownLoadUtil extends CoTopComponent {
 		return makeExcelFileId(wb, downloadFileName);
 	}
 	
+	private static void makeSecuritySheetV2(CreationHelper creationHelper, Sheet sheet, CellStyle style, CellStyle style2, CellStyle hyperLinkStyle, List<String[]> infoRows, List<String[]> rows) {
+		int infoStartRow = 1;
+		int startCol = 0;
+		int endCol = 0;
+		
+		int dateRow = findRowByLabel(sheet, 1, "Date");
+		if (dateRow >= 0) {
+			infoStartRow = dateRow;
+		}
+		
+		int headerRow = findRowByLabel(sheet, 0, "ID");
+		int startRow = headerRow >= 0 ? headerRow + 1 : 9;
+		
+		if (!infoRows.isEmpty()) {
+			String[] rowParam = infoRows.get(0);
+			String[][] infoByLabel = new String[][] {
+				{ "Date", rowParam.length > 0 ? rowParam[0] : "" },
+				{ "Project ID", rowParam.length > 1 ? rowParam[1] : "" },
+				{ "Project Name", rowParam.length > 2 ? rowParam[2] : "" },
+				{ "Project Version", rowParam.length > 3 ? rowParam[3] : "" },
+				{ "Creator", rowParam.length > 4 ? rowParam[4] : "" },
+				{ "Division", rowParam.length > 5 ? rowParam[5] : "" },
+				{ "Vulnerability Status", rowParam.length > 6 ? rowParam[6] : "" }
+			};
+			for (String[] info : infoByLabel) {
+				int rowNum = findRowByLabel(sheet, 1, info[0]);
+				if (rowNum < 0) {
+					continue;
+				}
+				Row row = sheet.getRow(rowNum);
+				if (row == null) {
+					row = sheet.createRow(rowNum);
+				}
+				Cell templateCell = row.getCell(3);
+				CellStyle st = templateCell != null ? templateCell.getCellStyle() : null;
+				Cell cell = getCell(row, 3);
+				if (st != null) {
+					cell.setCellStyle(st);
+				}
+				cell.setCellType(CellType.STRING);
+				if (!isEmpty(info[1])) {
+					cell.setCellValue(info[1]);
+				} else {
+					cell.setBlank();
+				}
+			}
+		}
+		
+		if (!rows.isEmpty()) {
+			endCol = rows.get(0).length-1;
+		}
+		
+		Hyperlink hyperlink = creationHelper.createHyperlink(HyperlinkType.DOCUMENT);
+		int rowIndex = 0;
+		for (int i = startRow; i < startRow + rows.size(); i++){
+			Row row = sheet.createRow(i);
+			for (int colNum=startCol; colNum<=endCol; colNum++){
+				Cell cell = row.createCell(colNum);
+				style.setWrapText(false);
+				if (colNum == 5) {
+					String cellData = rows.get(rowIndex)[colNum];
+					if (!isEmpty(cellData)) {
+						if (cellData.contains(",")) {
+							String[] splitData = cellData.split(",");
+							String sData = "";
+							for (int j=0; j<splitData.length; j++) {
+								sData += splitData[j];
+								sData += "\n";
+							}
+							cellData = sData.substring(0, sData.length()-1);
+							style.setWrapText(true);
+						}
+					}
+					cell.setCellValue(cellData);
+					cell.setCellStyle(style);
+				} else if (colNum == 8 || colNum == 9 || colNum == 10) {
+					String cellData = rows.get(rowIndex)[colNum];
+					if (!isEmpty(cellData)) {
+						if (!"N/A".equalsIgnoreCase(cellData)) {
+							if (cellData.contains(",")) {
+								String[] splitData = cellData.split(",");
+								String sData = "";
+								for (int j=0; j<splitData.length; j++) {
+									sData += splitData[j];
+									sData += "\n";
+								}
+								cellData = sData.substring(0, sData.length()-1);
+								hyperLinkStyle.setWrapText(true);
+							}
+							hyperlink.setAddress(cell.getStringCellValue());
+							cell.setCellValue(cellData);
+							cell.setCellStyle(hyperLinkStyle);
+						} else {
+							cell.setCellValue(cellData);
+							cell.setCellStyle(style);
+						}
+					}
+				} else if (colNum == 11) {
+					String cellData = rows.get(rowIndex)[colNum];
+					if (!isEmpty(cellData)) {
+						if (cellData.contains("|")) {
+							String[] splitData = cellData.split("[|]");
+							String sData = "";
+							for (int j=0; j<splitData.length; j++) {
+								if (!isEmpty(splitData[j])) {
+									sData += splitData[j];
+									if (j<splitData.length-1) {
+										sData += "\n";
+									}
+								}
+							}
+							cellData = sData;
+							style2.setWrapText(true);
+						}
+						cell.setCellValue(cellData);
+						cell.setCellStyle(style2);
+					}
+				} else {
+					cell.setCellValue(rows.get(rowIndex)[colNum]);
+					cell.setCellStyle(style2);
+				}
+			}
+			rowIndex++;
+		}
+	}
+
+	private static int findRowByLabel(Sheet sheet, int colNum, String label) {
+		for (int rowNum = 0; rowNum <= sheet.getLastRowNum(); rowNum++) {
+			Row row = sheet.getRow(rowNum);
+			if (row == null) {
+				continue;
+			}
+			
+			Cell cell = row.getCell(colNum);
+			if (cell == null) {
+				continue;
+			}
+			
+			String value = avoidNull(cell.toString()).trim();
+			if (label.equalsIgnoreCase(value)) {
+				return rowNum;
+			}
+		}
+		
+		return -1;
+	}
+
 	private static void makeSecuritySheet(CreationHelper creationHelper, Sheet sheet, CellStyle style, CellStyle hyperLinkStyle, List<String[]> infoRows, List<String[]> rows, boolean isProject, boolean isDemo) {
 		int infoStartRow= 1;
 		int startRow= 8;
@@ -2645,14 +2908,12 @@ public class ExcelDownLoadUtil extends CoTopComponent {
 	 */
 	@SuppressWarnings("unchecked")
 	private static String getVerificationSPDX_SpreadSheetExcelPost(String dataStr) throws IOException {
-		Workbook wb = null;
 		Sheet sheetDoc = null; // Document info
 		Sheet sheetPackage = null; // Package Info
 		Sheet sheetExternalRefs = null; // ExternalRefs
 		Sheet sheetLicense = null; // Extracted License Info
 		Sheet sheetPerFile = null; // Per File Info
 		Sheet sheetRelationships = null; // Relationships
-		FileInputStream inFile=null;
 
 		// download file name
 		String downloadFileName = "SPDXRdf-"; // Default
@@ -2664,10 +2925,8 @@ public class ExcelDownLoadUtil extends CoTopComponent {
 
 		String prjId = ossNotice.getPrjId();
 
-		try {
-			inFile= new FileInputStream(new File(downloadpath+"/SPDXRdf_2.2.2.xls"));
-
-			wb = WorkbookFactory.create(inFile);
+		Workbook wb = SPDXUtil2.openSpreadsheetTemplate(downloadpath);
+		try (Workbook workbook = wb) {
 			sheetDoc = wb.getSheetAt(0);
 			sheetPackage = wb.getSheetAt(1);
 			sheetExternalRefs = wb.getSheetAt(2);
@@ -2675,8 +2934,8 @@ public class ExcelDownLoadUtil extends CoTopComponent {
 			sheetPerFile = wb.getSheetAt(4);
 			sheetRelationships = wb.getSheetAt(5);
 
-			String createdTime = CommonFunction.getCurrentDateTime("yyyyMMddhhmm");
-			String createdTimeFull = CommonFunction.getCurrentDateTime("yyyy-MM-dd hh:mm:ss");
+			String createdTime = CommonFunction.getCurrentDateTime("yyyyMMddHHmm");
+			String createdTimeFull = CommonFunction.getCurrentDateTime("yyyy-MM-dd HH:mm:ss");
 			Date createdDateTime = DateUtil.getCurrentDate();
 
 			Project projectInfo = new Project();
@@ -2786,11 +3045,11 @@ public class ExcelDownLoadUtil extends CoTopComponent {
 
 					// Package Name
 					Cell cellPackageName = getCell(row, cellIdx); cellIdx++;
-					cellPackageName.setCellValue(bean.getOssName());
+					String ossName = StringUtil.removeEscapeChar(bean.getOssName());
+					cellPackageName.setCellValue(ossName);
 
 					// SPDX Identifier
 					Cell cellSPDXIdentifier = getCell(row, cellIdx); cellIdx++;
-					String ossName = bean.getOssName().replace("&#39;", "\'"); // ossName에 '가 들어갈 경우 정상적으로 oss Info를 찾지 못하는 증상이 발생하여 현재 값으로 치환.
 
 					String relationshipsKey = "";
 					if (!isEmpty(bean.getPackageUrl())) {
@@ -2825,11 +3084,11 @@ public class ExcelDownLoadUtil extends CoTopComponent {
 
 					// Package Supplier
 					Cell packageSupplier = getCell(row, cellIdx); cellIdx++;
-					packageSupplier.setCellValue("Person: \"\"");
+					packageSupplier.setCellValue("");
 
 					// Package Originator
 					Cell packageOriginator = getCell(row, cellIdx); cellIdx++;
-					packageOriginator.setCellValue("Organization: \"\"");
+					packageOriginator.setCellValue("");
 
 					// Home Page
 					Cell cellHomePage = getCell(row, cellIdx); cellIdx++;
@@ -2922,6 +3181,9 @@ public class ExcelDownLoadUtil extends CoTopComponent {
 					cellLicenseConcluded.setCellValue(CommonFunction.licenseStrToSPDXLicenseFormat(srtLicenseName));
 
 					// License Info From Files
+					// "Files Analyzed"가 true로 될 때를 대비해 원본 코드를 주석으로 남겨 둔다.
+					// 주석 해제 시 아래의 별도 cellIdx++는 제거한다.
+					/*
 					Cell licenseInfoFromFiles = getCell(row, cellIdx); cellIdx++;
 
 					if (ossName.equals("-")) {
@@ -2929,6 +3191,8 @@ public class ExcelDownLoadUtil extends CoTopComponent {
 					} else {
 						licenseInfoFromFiles.setCellValue(CommonFunction.makeLicenseFromFiles(_ossBean, true)); // Declared & Detected License Info (중복제거)
 					}
+					*/
+					cellIdx++;
 
 					// License Comments
 					cellIdx++;
@@ -2985,7 +3249,7 @@ public class ExcelDownLoadUtil extends CoTopComponent {
 									
 						// Category
 						Cell cellCategory = getCell(row, cellIdx); cellIdx++;
-						cellCategory.setCellValue("PACKAGE_MANAGER");
+						cellCategory.setCellValue("PACKAGE-MANAGER");
 									
 						// Type
 						Cell cellType = getCell(row, cellIdx); cellIdx++;
@@ -3013,7 +3277,7 @@ public class ExcelDownLoadUtil extends CoTopComponent {
 				Map<String, LicenseMaster> nonIdetifierNoticeList = new HashMap<>();
 
 				for (OssComponents ocBean : noticeList) {
-					String ossName = ocBean.getOssName().replace("&#39;", "\'");
+					String ossName = StringUtil.removeEscapeChar(ocBean.getOssName());
 
 					List<String> licenseList = new ArrayList<>();
 					if (ossName.equals("-")) {
@@ -3251,29 +3515,20 @@ public class ExcelDownLoadUtil extends CoTopComponent {
 					}
 				}
 			}
+			return makeExcelFileId(workbook, downloadFileName, "xlsx");
 		} catch (Exception e) {
-			log.error(e.getMessage(), e);
-		} finally {
-			if (inFile != null) {
-				try {
-					inFile.close();
-				} catch (Exception e) {}
-			}
+			throw new IOException("Failed to export verification SPDX spreadsheet", e);
 		}
-
-		return makeExcelFileId(wb,downloadFileName, "xls");
 	}
 	
 	@SuppressWarnings("unchecked")
 	private static String getSBOMSPDX_SpreadSheetExcelPost(String dataStr) throws IOException {
-		Workbook wb = null;
 		Sheet sheetDoc = null; // Document info
 		Sheet sheetPackage = null; // Package Info
 		Sheet sheetExternalRefs = null;
 		Sheet sheetLicense = null; // Extracted License Info
 		Sheet sheetPerFile = null; // Per File Info
 		Sheet sheetRelationships = null; // Relationships
-		FileInputStream inFile=null;
 
 		// download file name
 		String downloadFileName = "SPDXRdf-"; // Default
@@ -3291,10 +3546,8 @@ public class ExcelDownLoadUtil extends CoTopComponent {
 		ossNotice.setPrjId(dataStr);
 		ossNotice.setFileType("text");
 
-		try {
-			inFile= new FileInputStream(new File(downloadpath+"/SPDXRdf_2.2.2.xls"));
-
-			wb = WorkbookFactory.create(inFile);
+		Workbook wb = SPDXUtil2.openSpreadsheetTemplate(downloadpath);
+		try (Workbook workbook = wb) {
 			sheetDoc = wb.getSheetAt(0);
 			sheetPackage = wb.getSheetAt(1);
 			sheetExternalRefs = wb.getSheetAt(2);
@@ -3302,8 +3555,8 @@ public class ExcelDownLoadUtil extends CoTopComponent {
 			sheetPerFile = wb.getSheetAt(4);
 			sheetRelationships = wb.getSheetAt(5);
 
-			String createdTime = CommonFunction.getCurrentDateTime("yyyyMMddhhmm");
-			String createdTimeFull = CommonFunction.getCurrentDateTime("yyyy-MM-dd hh:mm:ss");
+			String createdTime = CommonFunction.getCurrentDateTime("yyyyMMddHHmm");
+			String createdTimeFull = CommonFunction.getCurrentDateTime("yyyy-MM-dd HH:mm:ss");
 			Date createdDateTime = DateUtil.getCurrentDate();
 
 			List<OssComponents> dependenciesDataList = null;
@@ -3314,8 +3567,9 @@ public class ExcelDownLoadUtil extends CoTopComponent {
 			String creator = "";
 			T2Users userInfo = new T2Users();
 			
+			Project projectInfo = null;
 			if (!thirdPartyCheckFlag) {
-				Project projectInfo = new Project();
+				projectInfo = new Project();
 				projectInfo.setPrjId(prjId);
 				projectInfo = projectService.getProjectDetail(projectInfo);
 				
@@ -3408,7 +3662,7 @@ public class ExcelDownLoadUtil extends CoTopComponent {
 
 				List<OssComponents> sourceList = (List<OssComponents>) packageInfo.get("disclosureObligationList");
 
-				boolean hideOssVersionFlag = CoConstDef.FLAG_YES.equals(ossNotice.getHideOssVersionYn());
+				boolean hideOssVersionFlag = false;
 
 				if (sourceList != null && !sourceList.isEmpty()) {
 					noticeList.addAll(sourceList);
@@ -3439,11 +3693,11 @@ public class ExcelDownLoadUtil extends CoTopComponent {
 
 					// Package Name
 					Cell cellPackageName = getCell(row, cellIdx); cellIdx++;
-					cellPackageName.setCellValue(bean.getOssName());
+					String ossName = StringUtil.removeEscapeChar(bean.getOssName());
+					cellPackageName.setCellValue(ossName);
 
 					// SPDX Identifier
 					Cell cellSPDXIdentifier = getCell(row, cellIdx); cellIdx++;
-					String ossName = bean.getOssName().replace("&#39;", "\'");
 
 //					String relationshipsKey = (ossName + "(" + avoidNull(bean.getOssVersion()) + ")").toUpperCase();
 					String relationshipsKey = "";
@@ -3478,11 +3732,11 @@ public class ExcelDownLoadUtil extends CoTopComponent {
 
 					// Package Supplier
 					Cell packageSupplier = getCell(row, cellIdx); cellIdx++;
-					packageSupplier.setCellValue("Person: \"\"");
+					packageSupplier.setCellValue("");
 
 					// Package Originator
 					Cell packageOriginator = getCell(row, cellIdx); cellIdx++;
-					packageOriginator.setCellValue("Organization: \"\"");
+					packageOriginator.setCellValue("");
 
 					// Home Page
 					Cell cellHomePage = getCell(row, cellIdx); cellIdx++;
@@ -3630,6 +3884,9 @@ public class ExcelDownLoadUtil extends CoTopComponent {
 					cellLicenseConcluded.setCellValue(srtLicenseName);
 
 					// License Info From Files
+					// "Files Analyzed"가 true로 될 때를 대비해 원본 코드를 주석으로 남겨 둔다.
+					// 주석 해제 시 아래의 별도 cellIdx++는 제거한다.
+					/*
 					Cell licenseInfoFromFiles = getCell(row, cellIdx); cellIdx++;
 
 					if (ossName.equals("-")) {
@@ -3647,6 +3904,8 @@ public class ExcelDownLoadUtil extends CoTopComponent {
 					} else {
 						licenseInfoFromFiles.setCellValue(""); // OSS Info가 없으므로 빈값이 들어감.
 					}
+					*/
+					cellIdx++;
 
 					// License Comments
 					cellIdx++;
@@ -3703,7 +3962,7 @@ public class ExcelDownLoadUtil extends CoTopComponent {
 									
 						// Category
 						Cell cellCategory = getCell(row, cellIdx); cellIdx++;
-						cellCategory.setCellValue("PACKAGE_MANAGER");
+						cellCategory.setCellValue("PACKAGE-MANAGER");
 									
 						// Type
 						Cell cellType = getCell(row, cellIdx); cellIdx++;
@@ -3728,17 +3987,25 @@ public class ExcelDownLoadUtil extends CoTopComponent {
 			{
 				// BOM에 사용된 OSS Info중 License identifier가 설정되어 있지 않은 license 정보만 출력한다.
 				List<OssComponents> noticeList = (List<OssComponents>) packageInfo.get("noticeObligationList");
+				List<OssComponents> notObligationList = (List<OssComponents>) packageInfo.get("notObligationList");
+				if (CollectionUtils.isNotEmpty(notObligationList)) {
+					noticeList.addAll(notObligationList);
+				}
 				Map<String, LicenseMaster> nonIdetifierNoticeList = new HashMap<>();
 
 				for (OssComponents ocBean : noticeList) {
-					String ossName = ocBean.getOssName().replace("&#39;", "\'");
+					String ossName = StringUtil.removeEscapeChar(ocBean.getOssName());
 
 					List<String> licenseList = new ArrayList<>();
 					if (ossName.equals("-")) {
 						licenseList = Arrays.asList(ocBean.getLicenseName());
 					} else {
 						OssMaster _ossBean = CoCodeManager.OSS_INFO_UPPER.get((ossName + "_" + avoidNull(ocBean.getOssVersion())).toUpperCase());
-						licenseList = Arrays.asList(CommonFunction.makeLicenseFromFiles(_ossBean, false).split(","));
+						if (_ossBean != null) {
+							licenseList = Arrays.asList(CommonFunction.makeLicenseFromFiles(_ossBean, false).split(","));
+						} else {
+							licenseList = Arrays.stream(ocBean.getLicenseName().split(",")).map(String::trim).collect(Collectors.toList());
+						}
 					}
 
 					for (String licenseNm : licenseList) {
@@ -3966,29 +4233,20 @@ public class ExcelDownLoadUtil extends CoTopComponent {
 					}
 				}
 			}
+			return makeExcelFileId(workbook, downloadFileName, "xlsx");
 		} catch (Exception e) {
-			log.error(e.getMessage(), e);
-		} finally {
-			if (inFile != null) {
-				try {
-					inFile.close();
-				} catch (Exception e) {}
-			}
+			throw new IOException("Failed to export SBOM SPDX spreadsheet", e);
 		}
-
-		return makeExcelFileId(wb,downloadFileName, "xls");
 	}
 	
 	@SuppressWarnings("unchecked")
 	private static String getSelfCheckSPDX_SpreadSheetExcelPost(String dataStr) throws IOException {
 
-		Workbook wb = null;
 		Sheet sheetDoc = null; // Document info
 		Sheet sheetPackage = null; // Package Info
 		Sheet sheetLicense = null; // Extracted License Info
 		Sheet sheetPerFile = null; // Per File Info
 		Sheet sheetRelationships = null; // Relationships
-		FileInputStream inFile=null;
 		
 		// download file name
 		String downloadFileName = "SPDXRdf-"; // Default
@@ -4000,18 +4258,16 @@ public class ExcelDownLoadUtil extends CoTopComponent {
 		
 		String prjId = ossNotice.getPrjId();
 		
-		try {
-			inFile= new FileInputStream(new File(downloadpath+"/SPDXRdf_2.2.2.xls"));
-			
-			wb = WorkbookFactory.create(inFile);
+		Workbook wb = SPDXUtil2.openSpreadsheetTemplate(downloadpath);
+		try (Workbook workbook = wb) {
 			sheetDoc = wb.getSheetAt(0);
 			sheetPackage = wb.getSheetAt(1);
 			sheetLicense = wb.getSheetAt(3);
 			sheetPerFile = wb.getSheetAt(4);
 			sheetRelationships = wb.getSheetAt(5);
 			
-			String createdTime = CommonFunction.getCurrentDateTime("yyyyMMddhhmm");
-			String createdTimeFull = CommonFunction.getCurrentDateTime("yyyy-MM-dd hh:mm:ss");
+			String createdTime = CommonFunction.getCurrentDateTime("yyyyMMddHHmm");
+			String createdTimeFull = CommonFunction.getCurrentDateTime("yyyy-MM-dd HH:mm:ss");
 			Date createdDateTime = DateUtil.getCurrentDate();
 			
 			Project projectInfo = new Project();
@@ -4092,7 +4348,7 @@ public class ExcelDownLoadUtil extends CoTopComponent {
 				
 				List<OssComponents> sourceList = (List<OssComponents>) packageInfo.get("disclosureObligationList");
 				
-				boolean hideOssVersionFlag = CoConstDef.FLAG_YES.equals(ossNotice.getHideOssVersionYn());
+				boolean hideOssVersionFlag = false;
 				
 				// permissive oss와 copyleft oss를 병합
 				if (sourceList != null && !sourceList.isEmpty()) {
@@ -4124,11 +4380,11 @@ public class ExcelDownLoadUtil extends CoTopComponent {
 					
 					// Package Name
 					Cell cellPackageName = getCell(row, cellIdx); cellIdx++;
-					cellPackageName.setCellValue(bean.getOssName());
+					String ossName = StringUtil.removeEscapeChar(bean.getOssName());
+					cellPackageName.setCellValue(ossName);
 					
 					// SPDX Identifier
 					Cell cellSPDXIdentifier = getCell(row, cellIdx); cellIdx++;
-					String ossName = bean.getOssName().replace("&#39;", "\'"); // ossName에 '가 들어갈 경우 정상적으로 oss Info를 찾지 못하는 증상이 발생하여 현재 값으로 치환.
 
 					if (!isEmpty(bean.getOssId())) {
 						cellSPDXIdentifier.setCellValue("SPDXRef-Package-" + bean.getOssId());
@@ -4148,11 +4404,11 @@ public class ExcelDownLoadUtil extends CoTopComponent {
 					
 					// Package Supplier
 					Cell packageSupplier = getCell(row, cellIdx); cellIdx++;
-					packageSupplier.setCellValue("Person: \"\"");
+					packageSupplier.setCellValue("");
 					
 					// Package Originator
 					Cell packageOriginator = getCell(row, cellIdx); cellIdx++;
-					packageOriginator.setCellValue("Organization: \"\"");
+					packageOriginator.setCellValue("");
 					
 					// Home Page
 					Cell cellHomePage = getCell(row, cellIdx); cellIdx++;
@@ -4162,7 +4418,7 @@ public class ExcelDownLoadUtil extends CoTopComponent {
 					Cell cellPackageDownloadLocation = getCell(row, cellIdx); cellIdx++;
 					String downloadLocation = bean.getDownloadLocation();
 
-					if (downloadLocation.isEmpty()) {
+					if (isEmpty(downloadLocation)) {
 						downloadLocation = "NONE";
 					}
 
@@ -4248,6 +4504,9 @@ public class ExcelDownLoadUtil extends CoTopComponent {
 					cellLicenseConcluded.setCellValue(srtLicenseName);
 					
 					// License Info From Files
+					// "Files Analyzed"가 true로 될 때를 대비해 원본 코드를 주석으로 남겨 둔다.
+					// 주석 해제 시 아래의 별도 cellIdx++는 제거한다.
+					/*
 					Cell licenseInfoFromFiles = getCell(row, cellIdx); cellIdx++;
 
 					if (ossName.equals("-")) {
@@ -4257,6 +4516,8 @@ public class ExcelDownLoadUtil extends CoTopComponent {
 					} else {
 						licenseInfoFromFiles.setCellValue(""); // OSS Info가 없으므로 빈값이 들어감.
 					}
+					*/
+					cellIdx++;
 					
 					// License Comments
 					cellIdx++;
@@ -4300,7 +4561,7 @@ public class ExcelDownLoadUtil extends CoTopComponent {
 				Map<String, LicenseMaster> nonIdetifierNoticeList = new HashMap<>();
 				
 				for (OssComponents ocBean : noticeList) {
-					String ossName = ocBean.getOssName().replace("&#39;", "\'");
+					String ossName = StringUtil.removeEscapeChar(ocBean.getOssName());
 
 					List<String> licenseList = new ArrayList<>();
 					if (ossName.equals("-")) {
@@ -4502,17 +4763,10 @@ public class ExcelDownLoadUtil extends CoTopComponent {
 					rowIdx++;
 				}
 			}
+			return makeExcelFileId(workbook, downloadFileName, "xlsx");
 		} catch (Exception e) {
-			log.error(e.getMessage(), e);
-		} finally {
-			if (inFile != null) {
-				try {
-					inFile.close();
-				} catch (Exception e) {}
-			}
+			throw new IOException("Failed to export self-check SPDX spreadsheet", e);
 		}
-		
-		return makeExcelFileId(wb,downloadFileName, "xls");
 	}
 
 	private static Cell getCell(Row row, int cellIdx) {
@@ -4534,6 +4788,10 @@ public class ExcelDownLoadUtil extends CoTopComponent {
 	 * @throws IOException
 	 */
 	private static String getPartnerChecklistReportExcelPost(String prjId, String type) throws InvalidFormatException, IOException {
+		return getPartnerChecklistReportExcelPost(prjId, type, null);
+	}
+	
+	private static String getPartnerChecklistReportExcelPost(String prjId, String type, Object object) throws InvalidFormatException, IOException {
 		FileInputStream inFile=null;
 		Workbook wb = null;
 		
@@ -4548,8 +4806,12 @@ public class ExcelDownLoadUtil extends CoTopComponent {
 			}
 			//cover
 			PartnerMaster partnerInfo = new PartnerMaster();
-			partnerInfo.setPartnerId(prjId);
-			partnerInfo = partnerService.getPartnerMasterOne(partnerInfo);
+			if (object != null) {
+				partnerInfo = (PartnerMaster) object;
+			} else {
+				partnerInfo.setPartnerId(prjId);
+				partnerInfo = partnerService.getPartnerMasterOne(partnerInfo);
+			}
 			
 			ProjectIdentification ossListParam = new ProjectIdentification();
 			ossListParam.setReferenceId(prjId);
@@ -4888,10 +5150,15 @@ public class ExcelDownLoadUtil extends CoTopComponent {
 		Workbook wb = null;
 		Sheet sheet = null;
 		String fileName = "VulnerabilityList";
+		FileInputStream inFile = null;
 		
-		try (
-			FileInputStream inFile= new FileInputStream(new File(downloadpath+"/VulnerabilityReport.xlsx"));
-		) {
+		try {
+			if (isPopup) {
+				inFile = new FileInputStream(new File(downloadpath+"/VulnerabilityReport.xlsx"));
+			} else {
+				inFile = new FileInputStream(new File(downloadpath+"/VulnerabilityList.xlsx"));
+			}
+			
 			try {
 				wb = new XSSFWorkbook(inFile);
 			} catch (IOException e) {
@@ -4904,18 +5171,29 @@ public class ExcelDownLoadUtil extends CoTopComponent {
 			Set<String> ossName = new HashSet<>();
 
 			for (Vulnerability param : vulnerabilityList){
-				String[] rowParam = {
-					param.getProduct()
-					, param.getVersion()
-					, param.getCveId()
-					, param.getCvssScore()
-					, convertPipeToLineSeparator(param.getVulnSummary())
-					, param.getPublDate()
-					, param.getModiDate()
-					, param.getVendor()
-				};
-				ossName.add(param.getProduct());
-				rows.add(rowParam);
+				if (isPopup) {
+					String[] rowParam = {
+							param.getProduct()
+							, param.getVersion()
+							, param.getCveId()
+							, param.getCvssScore()
+							, convertPipeToLineSeparator(param.getVulnSummary())
+							, param.getPublDate()
+							, param.getModiDate()
+							, param.getVendor()
+						};
+						ossName.add(param.getProduct());
+						rows.add(rowParam);
+				} else {
+					String[] rowParam = {
+							param.getId()
+							, param.getSource()
+							, param.getComponent()
+							, param.getAffectedVersion()
+							, param.getSeverity()
+						};
+						rows.add(rowParam);
+				}
 			}
 			//시트 만들기
 			if (isPopup) {
@@ -5505,8 +5783,17 @@ public class ExcelDownLoadUtil extends CoTopComponent {
 			}
 		}
 	}
+	private static String makeBomCompareExcelFileId(String beforePrjId, Workbook wb, String target, String exp) throws IOException {
+		return makeBomCompareExcelFileId(beforePrjId, null, wb, target, exp);
+	}
 	private static String makeBomCompareExcelFileId(String beforePrjId, String afterPrjId, Workbook wb, String target, String exp) throws IOException {
-		String fileName = CommonFunction.replaceSlashToUnderline(target) + "_" + beforePrjId + "_" + afterPrjId + "_" + CommonFunction.getCurrentDateTime();
+		String fileName = "";
+		if (!isEmpty(afterPrjId)) {
+			fileName = CommonFunction.replaceSlashToUnderline(target) + "_" + beforePrjId + "_" + afterPrjId + "_" + CommonFunction.getCurrentDateTime();
+		} else {
+			fileName = CommonFunction.replaceSlashToUnderline(target) + "_" + beforePrjId + "_" + CommonFunction.getCurrentDateTime();
+		}
+		
 		String logiFileName = fileName + "." + exp;
 		String excelFilePath = writepath + "/download/";
 		
@@ -5520,7 +5807,11 @@ public class ExcelDownLoadUtil extends CoTopComponent {
 			wb.write(outFile);
 			
 			// db 등록
-			return fileService.registFileDownload(excelFilePath, fileName + "."+exp, logiFileName);
+			if (!isEmpty(afterPrjId)) {
+				return fileService.registFileDownload(excelFilePath, fileName + "."+exp, logiFileName);
+			} else {
+				return logiFileName;
+			}
 		} catch (Exception e) {
 			log.error(e.getMessage(), e);
 		} finally {
@@ -5564,8 +5855,14 @@ public class ExcelDownLoadUtil extends CoTopComponent {
 		String strPrjName = "";
 		String creator = "";
 		
-		Date timeStamp = null;
-		SimpleDateFormat sdformat = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS");
+		String createdTime = CommonFunction.getCurrentDateTime("yyyyMMddHHmm");
+		Date timeStamp = new Date();
+		SimpleDateFormat sdformat = new SimpleDateFormat("yyyyMMddHHmm");
+		try {
+			timeStamp = sdformat.parse(createdTime);
+		} catch (Exception e) {
+			log.error("Failed to parse CycloneDX timestamp: {}", createdTime, e);
+		}
 		
 		try {
 			if (!thirdPartyCheckFlag) {
@@ -5578,11 +5875,11 @@ public class ExcelDownLoadUtil extends CoTopComponent {
 					projectInfo = selfCheckService.getProjectDetail(projectInfo);
 				}
 				
-				ossNotice.setRefDiv(projectInfo.getReferenceDiv());
-				String createDate = projectInfo.getCreatedDate();
-				
-				timeStamp = sdformat.parse(createDate.replace(" ", "T") + ".000");
-				
+				if (!verifyFlag) {
+					ossNotice.setRefDiv(projectInfo.getReferenceDiv());
+				} else {
+					ossNotice = verificationService.selectOssNoticeOne(prjId);
+				}
 				creator = projectInfo.getCreator();
 				strPrjName = projectInfo.getPrjName();
 				if (!isEmpty(projectInfo.getPrjVersion())) {
@@ -5608,8 +5905,6 @@ public class ExcelDownLoadUtil extends CoTopComponent {
 				partner.setPartnerId(prjId);
 				partner = partnerService.getPartnerMasterOne(partner);
 				
-				timeStamp = sdformat.parse(partner.getCreatedDate().replace(" ", "T") + ".000");
-				
 				creator = partner.getCreator();
 				strPrjName = partner.getPartnerName();
 				
@@ -5633,7 +5928,7 @@ public class ExcelDownLoadUtil extends CoTopComponent {
 		String fileId = "";
 		FileWriter fw = null;
 		try {
-			fw = new FileWriter(excelFilePath + "/" + logiFileName, true);
+			fw = new FileWriter(excelFilePath + "/" + logiFileName, StandardCharsets.UTF_8, true);
 			if (type.toUpperCase().endsWith("JSON")) {
 				fw.write(BomGeneratorFactory.createJson(CycloneDxSchema.VERSION_LATEST, bom).toJsonString());
 			} else {
@@ -5733,7 +6028,7 @@ public class ExcelDownLoadUtil extends CoTopComponent {
 		
 		boolean isPackageUrl = false;
 		for (OssComponents bean : noticeList) {
-			String ossName = bean.getOssName();
+			String ossName = StringUtil.removeEscapeChar(bean.getOssName());
 			String ossVersion = bean.getOssVersion();
 			
 			Component component = new Component();
@@ -5792,30 +6087,39 @@ public class ExcelDownLoadUtil extends CoTopComponent {
 			
 			LicenseChoice licenseChoice = new LicenseChoice();
 			List<License> licenseList = new ArrayList<>();
-			
-			OssMaster _ossBean = null;
 			if (ossName.equals("-")) {
-				String licenseStr = CommonFunction.licenseStrToSPDXLicenseFormat(bean.getLicenseName());
-				licenseStr = CommonFunction.removeSpecialCharacters(licenseStr, true).replaceAll("\\(", "-").replaceAll("\\)", "");
-				
-				if (licenseStr.contains(",")) {
-					for (String license : licenseStr.split(",")) {
+				if (CollectionUtils.isNotEmpty(bean.getOssComponentsLicense())) {
+					for (OssComponentsLicense ossComponentsLicense : bean.getOssComponentsLicense()) {
+						String licenseStr = CommonFunction.licenseStrToSPDXLicenseFormat(ossComponentsLicense.getLicenseName());
+						licenseStr = CommonFunction.removeSpecialCharacters(licenseStr, true).replaceAll("\\(", "-").replaceAll("\\)", "");
+						
 						License li = new License();
-						li.setName(license.trim());
+						li.setName(licenseStr.trim());
 						licenseList.add(li);
 					}
 				} else {
-					License li = new License();
-					li.setName(licenseStr.trim());
-					licenseList.add(li);
+					String licenseStr = CommonFunction.licenseStrToSPDXLicenseFormat(bean.getLicenseName());
+					licenseStr = CommonFunction.removeSpecialCharacters(licenseStr, true).replaceAll("\\(", "-").replaceAll("\\)", "");
+					
+					if (licenseStr.contains(",")) {
+						for (String license : licenseStr.split(",")) {
+							License li = new License();
+							li.setName(license.trim());
+							licenseList.add(li);
+						}
+					} else {
+						License li = new License();
+						li.setName(licenseStr.trim());
+						licenseList.add(li);
+					}
 				}
 			} else {
-				_ossBean = CoCodeManager.OSS_INFO_UPPER.get( (ossName + "_" + avoidNull(bean.getOssVersion())).toUpperCase());
-				if (_ossBean != null) {
-					for (OssLicense ossLicense : _ossBean.getOssLicenses()) {
+				if (CollectionUtils.isNotEmpty(bean.getOssComponentsLicense())) {
+					for (OssComponentsLicense ossComponentsLicense : bean.getOssComponentsLicense()) {
+						String license = ossComponentsLicense.getLicenseName();
 						License li = new License();
-						if (CoCodeManager.LICENSE_INFO_UPPER.containsKey(avoidNull(ossLicense.getLicenseName()).toUpperCase())) {
-							LicenseMaster liMaster = CoCodeManager.LICENSE_INFO_UPPER.get(avoidNull(ossLicense.getLicenseName()).toUpperCase());
+						if (CoCodeManager.LICENSE_INFO_UPPER.containsKey(avoidNull(license).toUpperCase())) {
+							LicenseMaster liMaster = CoCodeManager.LICENSE_INFO_UPPER.get(avoidNull(license).toUpperCase());
 							if (!isEmpty(liMaster.getShortIdentifier())) {
 								li.setId(liMaster.getShortIdentifier());
 							} else {
@@ -5826,7 +6130,7 @@ public class ExcelDownLoadUtil extends CoTopComponent {
 								}
 							}
 						} else {
-							li.setName(ossLicense.getLicenseName());
+							li.setName(license.trim());
 						}
 						
 						licenseList.add(li);
@@ -5893,25 +6197,34 @@ public class ExcelDownLoadUtil extends CoTopComponent {
 			
 			// vulnerability
 			if (!isEmpty(ossName) && !ossName.equals("-")) {
-				OssMaster param = new OssMaster();
-				param.setOssName(ossName);
-				param.setOssVersion(isEmpty(ossVersion) ? "N/A" : ossVersion);
-				Map<String, Object> vulnMap = vulnerabilityService.getVulnListByOssName(param);
-				List<Vulnerability> vulnList = (List<Vulnerability>) vulnMap.get("rows");
-				if (vulnList != null && !vulnList.isEmpty()) {
-					for (Vulnerability vulnerability : vulnList) {
-						String cveId = vulnerability.getCveId();
-						String key = bomRef + "_" + cveId;
-						if (!checkCveIdList.contains(key)) {
-							org.cyclonedx.model.vulnerability.Vulnerability vuln = new org.cyclonedx.model.vulnerability.Vulnerability();
-							Source vulnSource = new Source();
-							vulnSource.setName("NVD"); // source set name : NVD
-							vulnSource.setUrl("https://nvd.nist.gov/vuln/detail/" + cveId); // source set nvd url
-							vuln.setBomRef(bomRef);
-							vuln.setId(cveId);
-							vuln.setSource(vulnSource);
-							vulnerablityList.add(vuln);
-							checkCveIdList.add(key);
+				OssMaster ossMaster = CoCodeManager.OSS_INFO_UPPER.get((ossName + "_" + avoidNull(ossVersion)).toUpperCase());
+				if (ossMaster != null) {
+					List<Vulnerability> vulnerabilityList = ossService.getMergedVulnerabilityList(ossMaster);
+					if (CollectionUtils.isNotEmpty(vulnerabilityList)) {
+						for (Vulnerability vulnerability : vulnerabilityList) {
+							String cveId = vulnerability.getId();
+							String key = bomRef + "_" + cveId;
+							if (!checkCveIdList.contains(key)) {
+								String source = vulnerability.getSource();
+								String url = "";
+								if (cveId.startsWith("CVE-") && source.contains("NVD")) {
+									source = "NVD";
+									url = "https://nvd.nist.gov/vuln/detail/" + cveId;
+								} else {
+									source = "OSV";
+									url = "https://osv.dev/vulnerability/" + cveId;
+								}
+								
+								org.cyclonedx.model.vulnerability.Vulnerability vuln = new org.cyclonedx.model.vulnerability.Vulnerability();
+								Source vulnSource = new Source();
+								vulnSource.setName(source);
+								vulnSource.setUrl(url);
+								vuln.setBomRef(bomRef);
+								vuln.setId(cveId);
+								vuln.setSource(vulnSource);
+								vulnerablityList.add(vuln);
+								checkCveIdList.add(key);
+							}
 						}
 					}
 				}
@@ -5961,5 +6274,60 @@ public class ExcelDownLoadUtil extends CoTopComponent {
 	
 		return bom;
 	}
+	
+	public static String getExcelDownloadFileName(ProjectIdentification bean, List<Map<String, String>> bomCompareListExcel) throws IOException {
+		if (isEmpty(downloadpath)) {
+			downloadpath = CommonFunction.emptyCheckProperty("export.template.path", "/template");
+		}
+		
+		Workbook wb = null;
+		Sheet sheet = null;
+		FileInputStream inFile=null;
+		
+		try {
+			inFile= new FileInputStream(new File(downloadpath + "/SBOM_Compare.xlsx"));
+			wb = new XSSFWorkbook(inFile);
+			sheet = wb.getSheetAt(0); 
+			wb.setSheetName(0, "SBOM_Compare_" + bean.getReferenceId());
+		  
+			List<String[]> rows = new ArrayList<String[]>();
+		  
+			for (int i = 0; i < bomCompareListExcel.size(); i++){ 
+				String[] rowParam = {
+						bomCompareListExcel.get(i).get("status"),
+						bomCompareListExcel.get(i).get("beforeossname"),
+						bomCompareListExcel.get(i).get("beforelicense"),
+						bomCompareListExcel.get(i).get("afterossname"),
+						bomCompareListExcel.get(i).get("afterlicense")
+				};
+				rows.add(rowParam);
+			}
+			
+			makeBomCompareSheet(sheet, rows, null, null, null, null, null, null); 
+		} catch (Exception e) {
+			log.error(e.getMessage(), e); 
+		} finally {
+			
+			
+			if (inFile != null) { 
+				try {inFile.close();} 
+				catch (Exception e2) {} 
+			}
+		}
+		
+		return makeBomCompareExcelFileId(bean.getReferenceId(), wb, "SBOM_Compare", "xlsx");
+	}
+	
+	public static String generateSecurityExcelId(Map<String, Object> result, Project projectMaster, String code) {
+		if (isEmpty(downloadpath)) {
+			downloadpath = CommonFunction.emptyCheckProperty("export.template.path", "/template");
+		}
+		String downloadId = "";
+		try {
+			downloadId = getSecurityExcelId(result, projectMaster, code);
+		} catch (Exception e) {
+			log.error(e.getMessage(), e);
+		}
+		return downloadId;
+	}
 }
-

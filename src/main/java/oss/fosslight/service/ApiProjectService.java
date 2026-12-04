@@ -29,11 +29,13 @@ public interface ApiProjectService {
 
 	public boolean checkProjectAvailability(T2Users userInfo, String prjId, String needToUploadReport);
 
+	public boolean checkUserAvailableToViewProject(T2Users userInfo, String prjId);
+
 	public boolean existProjectCnt(Map<String, Object> paramMap);
 
-	public Map<String, Object> getSheetData(UploadFile ufile, String prjId, String readType, String[] sheet);
-	
 	public Map<String, Object> getSheetData(UploadFile ufile, String prjId, String readType, String[] sheet, boolean exactMatchFlag);
+
+	public Map<String, Object> getSheetOriginalData(UploadFile ufile, String readType, String[] sheet, boolean exactMatchFlag);
 	
 	public Map<String, Object> readAndroidBuildImage(UploadFile ossReportBean, UploadFile noticeHtmlBean, UploadFile resultTxtBean);
 	
@@ -44,6 +46,10 @@ public interface ApiProjectService {
 	public int getCreateProjectCnt(String prjId);
 	
 	Map<String, Object> createProject(Map<String, Object> paramMap);
+
+	int updateProjectBasicInfo(Map<String, Object> paramMap);
+
+	int updateProjectBasicInfoAndNotice(Map<String, Object> updateParamMap, Map<String, Object> noticeParamMap);
 	
 	public int makeOssNotice(Map<String, Object> paramMap);
 	
@@ -52,6 +58,8 @@ public interface ApiProjectService {
 	public List<Map<String, Object>> setMergeGridData(List<Map<String, Object>> list);
 
 	public Map<String, Object> getBomExportJson(String prjId);
+
+	public Map<String, Object> getPrjSecurityExportJson(String prjId, String tabName);
 	
 	public Map<String, Object> getBomCompare(List<Map<String, Object>> beforeBomList, List<Map<String, Object>> afterBomList);
 	
@@ -75,7 +83,7 @@ public interface ApiProjectService {
 
 	public List<String> getPackageFileList(String prjId);
 
-	public void registBom(String prjId, String string);
+	public void registBom(String prjId, String string, String userId);
 
 	public int existProjectCntBomCompare(Map<String, Object> paramMap);
 
@@ -85,15 +93,13 @@ public interface ApiProjectService {
 
 	public void insertWatcher(Map<String, Object> paramMap);
 
-	public Map<String, Object> selectProjectMaster(String prjId);
+	public Project selectProjectMaster(String prjId);
 
 	public void getIdentificationGridList(String prjId, String code, List<ProjectIdentification> ossComponentList, List<List<ProjectIdentification>> ossComponentsLicenseList, List<Map<String, Object>> gridDataList);
 
 	public void updateSubStatus(Map<String, Object> param);
 	
-	public Map<String, Object> getProjectBasicInfo(String prjId);
-
-	public Map<String, Object> getProcessSheetData(Map<String, Object> result, String prjId, String resetFlag, String registFileId, String userId, String comment, String tabGubn, String sheetName, boolean sheetNamesEmptyFlag, boolean loopFlag, int sheetIdx);
+	public Project getProjectBasicInfo(String prjId);
 
 	public Map<String, Object> registProjectOssComponent(Map<String, Object> param, String referenceDiv);
 

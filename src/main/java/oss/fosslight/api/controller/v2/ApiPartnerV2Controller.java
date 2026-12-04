@@ -16,6 +16,8 @@ import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 import oss.fosslight.CoTopComponent;
 import oss.fosslight.api.advice.CProjectNotAvailableException;
+import oss.fosslight.api.annotation.ApiCommonResponses;
+import oss.fosslight.api.doc.example.PartnerApiExampleConstants;
 import oss.fosslight.api.service.RestResponseService;
 import oss.fosslight.common.CoCodeManager;
 import oss.fosslight.common.CoConstDef;
@@ -33,8 +35,9 @@ import javax.validation.constraints.Min;
 import java.util.HashMap;
 import java.util.Map;
 
-@Api(tags = {"2. 3rd Party"})
+@Api(tags = {"02. 3rd Party"}, description = " ")
 @RequiredArgsConstructor
+@ApiCommonResponses
 @RestController
 @RequestMapping(value = "/api/v2")
 @Validated
@@ -55,8 +58,23 @@ public class ApiPartnerV2Controller extends CoTopComponent {
     private final FileService fileService;
 
     protected static final Logger log = LoggerFactory.getLogger("DEFAULT_LOG");
+    protected static final Logger auditLog = LoggerFactory.getLogger("apiaudit");
 
-    @ApiOperation(value = "3rd Party Search", notes = "Search 3rd Party Information")
+    @ApiOperation(value = "3rd Party 목록 조회", notes = "조회 권한이 있는 3rd Party 프로젝트를 조건과 페이지 정보로 검색합니다.")
+    @ApiResponses({
+            @ApiResponse(
+                    code = 200,
+                    message = "성공",
+                    response = Map.class,
+                    examples = @Example(value = @ExampleProperty(mediaType = "application/json",
+                            value = PartnerApiExampleConstants.PARTNER_LIST_SEARCH_SUCCESS_EXAMPLE))
+            ),
+            @ApiResponse(
+                    code = 400,
+                    message = "잘못된 요청 - countPerPage/page 검증 실패\n\n",
+                    examples = @Example(value = @ExampleProperty(mediaType = "application/json", value = "{\"message\": \"Input value=0. countPerPage must be larger than 1\"}"))
+            )
+    })
     @GetMapping(value = {APIV2.FOSSLIGHT_API_PARTNER_SEARCH})
     public ResponseEntity<Map<String, Object>> getPartners(
             @ApiParam(hidden=true) @RequestHeader String authorization,
@@ -73,36 +91,51 @@ public class ApiPartnerV2Controller extends CoTopComponent {
 
         // 사용자 인증
         T2Users userInfo = userService.checkApiUserAuth(authorization);
+        auditLog.info("AUDIT event=API_ACCESS method=GET api=/api/v2{} actor={} resourceType=THIRD_PARTY resourceIds={}",
+                APIV2.FOSSLIGHT_API_PARTNER_SEARCH, userInfo.getUserId(),
+                partnerIdList == null ? null : String.join(",", partnerIdList));
         Map<String, Object> resultMap = new HashMap<String, Object>();
         Map<String, Object> paramMap = new HashMap<String, Object>();
 
-        try {
-            CommonFunction.splitDate(createDate, paramMap, "-", "createDate");
-            CommonFunction.splitDate(updateDate, paramMap, "-", "updateDate");
+        CommonFunction.splitDate(createDate, paramMap, "-", "createDate");
+        CommonFunction.splitDate(updateDate, paramMap, "-", "updateDate");
 
 //			paramMap.put("userRole", userInfo.getAuthority());
-            paramMap.put("creator", creator);
-            paramMap.put("userId", userInfo.getUserId());
-            paramMap.put("userRole", userRole(userInfo));
-            paramMap.put("division", division);
-            paramMap.put("status", status);
-            paramMap.put("partnerIdList", partnerIdList);
-            paramMap.put("countPerPage", countPerPage);
-            paramMap.put("offset", (page - 1) * countPerPage);
+        paramMap.put("creator", creator);
+        paramMap.put("userId", userInfo.getUserId());
+        paramMap.put("userRole", userRole(userInfo));
+        paramMap.put("division", division);
+        paramMap.put("status", status);
+        paramMap.put("partnerIdList", partnerIdList);
+        paramMap.put("countPerPage", countPerPage);
+        paramMap.put("offset", (page - 1) * countPerPage);
 
-            resultMap = apiPartnerService.getPartnerMasterList(paramMap);
+        resultMap = apiPartnerService.getPartnerMasterList(paramMap);
 
-            return new ResponseEntity<>(resultMap, HttpStatus.OK);
-        } catch (NumberFormatException e) {
-            return ResponseEntity.badRequest().build();
-        } catch (Exception e) {
-            return responseService.errorResponse(HttpStatus.BAD_REQUEST,
-                    CoCodeManager.getCodeString(CoConstDef.CD_OPEN_API_MESSAGE, CoConstDef.CD_OPEN_API_PARAMETER_ERROR_MESSAGE));
-        }
+        return new ResponseEntity<>(resultMap, HttpStatus.OK);
 
     }
 
-    @ApiOperation(value = "3rd Party Add Editor", notes = "3rd Party Add Editor")
+    @ApiOperation(value = "3rd Party Editor 추가", notes = "3rd Party 프로젝트에 이메일 기준 Editor를 추가합니다. LDAP 사용 환경에서는 등록된 사용자만 추가할 수 있습니다.")
+    @ApiResponses({
+            @ApiResponse(
+                    code = 200,
+                    message = "성공",
+                    response = Map.class,
+                    examples = @Example(value = @ExampleProperty(mediaType = "application/json", value = "{\"success\":true}"))
+            ),
+            @ApiResponse(
+                    code = 400,
+                    message = "잘못된 요청 - LDAP 사용자 없음 / 중복 watcher\n\n",
+                    examples = @Example(value = @ExampleProperty(mediaType = "application/json", value = "{\"message\": \"The parameter is invalid.\"}"))
+            ),
+           
+            @ApiResponse(
+                    code = 403,
+                    message = "프로젝트 접근 권한 없음 (EDIT)\n\n",
+                    examples = @Example(value = @ExampleProperty(mediaType = "application/json", value = "{\"message\":\"The user does not have edit permissions for Project 123\"}"))
+            )
+    })
     @PostMapping(value = {APIV2.FOSSLIGHT_API_PARTNER_ADD_EDITOR})
     public ResponseEntity<Map<String, Object>> addPrjEditor(
             @ApiParam(hidden=true) @RequestHeader String authorization,
@@ -110,68 +143,93 @@ public class ApiPartnerV2Controller extends CoTopComponent {
             @ApiParam(value = "Editor Email", required = true) @RequestParam(required = true) String[] emailList) {
 
         T2Users userInfo = userService.checkApiUserAuth(authorization);
+        auditLog.info("AUDIT event=API_ACCESS method=POST api=/api/v2{} actor={} resourceType=THIRD_PARTY resourceId={}",
+                APIV2.FOSSLIGHT_API_PARTNER_ADD_EDITOR, userInfo.getUserId(), partnerId);
         Map<String, Object> resultMap = new HashMap<>();
 
         if (!apiPartnerService.checkUserHasPartnerProject(userInfo, partnerId)) {
             throw new CProjectNotAvailableException(partnerId);
         }
 
-        try {
-            for (String email : emailList) {
-                boolean ldapCheck = true;
-                if (CoConstDef.FLAG_YES.equals(avoidNull(CommonFunction.getProperty("ldap.check.flag")))) {
-                    ldapCheck = apiPartnerService.existLdapUserToEmail(email);
-                }
-                if (!ldapCheck) {
-                    return responseService.errorResponse(HttpStatus.BAD_REQUEST,
-                            CoCodeManager.getCodeString(CoConstDef.CD_OPEN_API_MESSAGE, CoConstDef.CD_OPEN_API_PARAMETER_ERROR_MESSAGE));
-                }
-                boolean watcherFlag = apiPartnerService.existsWatcherByEmail(partnerId, email);
-                if (watcherFlag) {
-                    Map<String, Object> param = new HashMap<>();
-                    param.put("partnerId", partnerId);
-                    param.put("division", "");
-                    param.put("userId", "");
-                    param.put("partnerEmail", email);
-                    apiPartnerService.insertWatcher(param);
-                } else {
-                    return responseService.errorResponse(HttpStatus.BAD_REQUEST,
-                            CoCodeManager.getCodeString(CoConstDef.CD_OPEN_API_MESSAGE, CoConstDef.CD_OPEN_API_PARAMETER_ERROR_MESSAGE));
-                }
+        for (String email : emailList) {
+            boolean ldapCheck = true;
+            if (CoConstDef.FLAG_YES.equals(avoidNull(CommonFunction.getProperty("ldap.check.flag")))) {
+                ldapCheck = apiPartnerService.existLdapUserToEmail(email);
             }
-            return new ResponseEntity(resultMap, HttpStatus.OK);
-        } catch (Exception e) {
-            return responseService.errorResponse(HttpStatus.INTERNAL_SERVER_ERROR,
-                    CoCodeManager.getCodeString(CoConstDef.CD_OPEN_API_MESSAGE, CoConstDef.CD_OPEN_API_PARAMETER_ERROR_MESSAGE));
+            if (!ldapCheck) {
+                return responseService.errorResponse(HttpStatus.BAD_REQUEST,
+                        CoCodeManager.getCodeString(CoConstDef.CD_OPEN_API_MESSAGE, CoConstDef.CD_OPEN_API_PARAMETER_ERROR_MESSAGE));
+            }
+            boolean watcherFlag = apiPartnerService.existsWatcherByEmail(partnerId, email);
+            if (watcherFlag) {
+                Map<String, Object> param = new HashMap<>();
+                param.put("partnerId", partnerId);
+                param.put("division", "");
+                param.put("userId", "");
+                param.put("partnerEmail", email);
+                apiPartnerService.insertWatcher(param);
+            } else {
+                return responseService.errorResponse(HttpStatus.BAD_REQUEST,
+                        CoCodeManager.getCodeString(CoConstDef.CD_OPEN_API_MESSAGE, CoConstDef.CD_OPEN_API_PARAMETER_ERROR_MESSAGE));
+            }
         }
+        resultMap.put("success", true);
+        return new ResponseEntity(resultMap, HttpStatus.OK);
     }
 
-    @ApiOperation(value = "3rd Party Export report", notes = "3rd Party > Export report")
+    @ApiOperation(value = "3rd Party Report 다운로드", notes = "3rd Party 프로젝트의 Check List를 스프레드시트 파일로 다운로드합니다.")
+    @ApiResponses({
+            @ApiResponse(
+                    code = 200,
+                    message = "성공 - Spreadsheet 파일 다운로드",
+                    response = FileSystemResource.class
+            ),
+            @ApiResponse(
+                    code = 400,
+                    message = "필수 format 누락",
+                    examples = @Example(value = @ExampleProperty(mediaType = "application/json", value = "{\"error\":\"Bad Request\",\"message\":\"'format' parameter is missing or misspelled\"}"))
+            ),
+           
+            @ApiResponse(
+                    code = 403,
+                    message = "프로젝트 접근 권한 없음 (EDIT)\n\n",
+                    examples = @Example(value = @ExampleProperty(mediaType = "application/json", value = "{\"message\":\"The user does not have edit permissions for Project 123\"}"))
+            )
+    })
     @GetMapping(value = {APIV2.FOSSLIGHT_API_PARTNER_DOWNLOAD})
     public ResponseEntity<FileSystemResource> get3rdDownload(
             @ApiParam(hidden = true) @RequestHeader String authorization,
             @ApiParam(value = "3rd Party ID", required = true) @PathVariable(name = "id") String partnerId,
             @ApiParam(value = "Format", allowableValues = "Spreadsheet") @RequestParam String format) throws Exception {
-        return get3rdDownloadInternal(authorization, partnerId, format);
+        return get3rdDownloadInternal(authorization, partnerId, format, APIV2.FOSSLIGHT_API_PARTNER_DOWNLOAD);
     }
 
-    @ApiOperation(value = "3rd Party Export report (Deprecated)", notes = "3rd Party > Export report", hidden = true)
+    @ApiOperation(value = "3rd Party Report 다운로드 (Deprecated)", notes = "이전 경로입니다. /partners/{id}/sbom/file 사용을 권장합니다.", hidden = true)
+    @ApiResponses({
+            @ApiResponse(code = 200, message = "파일 다운로드 성공", response = FileSystemResource.class),
+            @ApiResponse(code = 400, message = "필수 format 누락", examples = @Example(@ExampleProperty(mediaType = "application/json", value = "{\"error\":\"Bad Request\",\"message\":\"'format' parameter is missing or misspelled\"}"))),
+            @ApiResponse(code = 403, message = "3rd Party 수정 권한 없음", examples = @Example(@ExampleProperty(mediaType = "application/json", value = "{\"message\":\"The user does not have edit permissions for Project 123\"}"))),
+            
+    })
     @GetMapping(value = {"/partners/{id}/bom/file"})
     public ResponseEntity<FileSystemResource> get3rdDownloadDeprecated(
             @ApiParam(hidden = true) @RequestHeader String authorization,
             @ApiParam(value = "3rd Party ID", required = true) @PathVariable(name = "id") String partnerId,
             @ApiParam(value = "Format", allowableValues = "Spreadsheet") @RequestParam String format) throws Exception {
-        return get3rdDownloadInternal(authorization, partnerId, format);
+        return get3rdDownloadInternal(authorization, partnerId, format, "/partners/{id}/bom/file");
     }
 
     private ResponseEntity<FileSystemResource> get3rdDownloadInternal(
             String authorization,
             String partnerId,
-            String format) throws Exception {
+            String format,
+            String apiPath) throws Exception {
 
         String downloadId = "";
         T2File fileInfo = new T2File();
         T2Users userInfo = userService.checkApiUserAuth(authorization);
+        auditLog.info("AUDIT event=API_ACCESS method=GET api=/api/v2{} actor={} resourceType=THIRD_PARTY resourceId={}",
+                apiPath, userInfo.getUserId(), partnerId);
 
         if (!apiPartnerService.checkUserHasPartnerProject(userInfo, partnerId)) {
             throw new CProjectNotAvailableException(partnerId);
@@ -188,39 +246,57 @@ public class ApiPartnerV2Controller extends CoTopComponent {
         }
     }
 
-    @ApiOperation(value = "3rd Party Export Json", notes = "3rd Party > Export Json")
+    @ApiOperation(value = "3rd Party SBOM JSON 조회", notes = "3rd Party 프로젝트의 SBOM 데이터를 JSON으로 반환합니다.")
+    @ApiResponses({
+            @ApiResponse(
+                    code = 200,
+                    message = "성공",
+                    response = Map.class,
+                    examples = @Example(value = @ExampleProperty(mediaType = "application/json",
+                            value = PartnerApiExampleConstants.PARTNER_SBOM_JSON_SUCCESS_EXAMPLE))
+            ),
+           
+            @ApiResponse(
+                    code = 403,
+                    message = "프로젝트 접근 권한 없음 (EDIT)\n\n",
+                    examples = @Example(value = @ExampleProperty(mediaType = "application/json", value = "{\"message\":\"The user does not have edit permissions for Project 123\"}"))
+            )
+    })
     @GetMapping(value = {APIV2.FOSSLIGHT_API_PARTNER_JSON})
     public ResponseEntity<Map<String, Object>> get3rdAsJson(
             @ApiParam(hidden = true) @RequestHeader String authorization,
             @ApiParam(value = "3rd Party ID", required = true) @PathVariable(name = "id", required = true) String partnerId) {
-        return get3rdAsJsonInternal(authorization, partnerId);
+        return get3rdAsJsonInternal(authorization, partnerId, APIV2.FOSSLIGHT_API_PARTNER_JSON);
     }
 
-    @ApiOperation(value = "3rd Party Export Json (Deprecated)", notes = "3rd Party > Export Json", hidden = true)
+    @ApiOperation(value = "3rd Party SBOM JSON 조회 (Deprecated)", notes = "이전 경로입니다. /partners/{id}/sbom/json-data 사용을 권장합니다.", hidden = true)
+    @ApiResponses({
+            @ApiResponse(code = 200, message = "조회 성공", response = Map.class, examples = @Example(@ExampleProperty(mediaType = "application/json", value = PartnerApiExampleConstants.PARTNER_SBOM_JSON_SUCCESS_EXAMPLE))),
+            @ApiResponse(code = 403, message = "3rd Party 수정 권한 없음", examples = @Example(@ExampleProperty(mediaType = "application/json", value = "{\"message\":\"The user does not have edit permissions for Project 123\"}"))),
+            
+    })
     @GetMapping(value = {"/partners/{id}/bom/json-data"})
     public ResponseEntity<Map<String, Object>> get3rdAsJsonDeprecated(
             @ApiParam(hidden = true) @RequestHeader String authorization,
             @ApiParam(value = "3rd Party ID", required = true) @PathVariable(name = "id", required = true) String partnerId) {
-        return get3rdAsJsonInternal(authorization, partnerId);
+        return get3rdAsJsonInternal(authorization, partnerId, "/partners/{id}/bom/json-data");
     }
 
     private ResponseEntity<Map<String, Object>> get3rdAsJsonInternal(
             String authorization,
-            String partnerId) {
+            String partnerId,
+            String apiPath) {
 
         T2Users userInfo = userService.checkApiUserAuth(authorization);
+        auditLog.info("AUDIT event=API_ACCESS method=GET api=/api/v2{} actor={} resourceType=THIRD_PARTY resourceId={}",
+                apiPath, userInfo.getUserId(), partnerId);
         Map<String, Object> resultMap = new HashMap<String, Object>();
 
         if (!apiPartnerService.checkUserHasPartnerProject(userInfo, partnerId)) {
             throw new CProjectNotAvailableException(partnerId);
         }
 
-        try {
-            resultMap = apiPartnerService.getExportJson(partnerId);
-
-            return new ResponseEntity<>(resultMap, HttpStatus.OK);
-        } catch (Exception e) {
-            return responseService.errorResponse(HttpStatus.BAD_REQUEST);
-        }
+        resultMap = apiPartnerService.getExportJson(partnerId);
+        return new ResponseEntity<>(resultMap, HttpStatus.OK);
     }
 }

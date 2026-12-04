@@ -42,13 +42,15 @@
                 });
 
                 $("#licenseNicknames").on('click', function(){
-                    let licenseNicknameHtml = '	<div class="col-lg-4" style="margin-bottom: 0.5rem;">';
-                    licenseNicknameHtml += '		<div class="form-group mb-0" >';
-                    licenseNicknameHtml += '			<input class="form-control" type="text" name="licenseNicknames" value="' + $("#input_licenseNicknames").val() + '" />';
-                    licenseNicknameHtml += '			<button type="button" class="btn btn-tool xbox" onclick="fn.removeTag(this)"><i class="fas fa-times"></i></button>';
-                    licenseNicknameHtml += '			<span class="retxt"></span>';
-                    licenseNicknameHtml += '		</div>';
-                    licenseNicknameHtml += '	</div>';
+                	var licenseNickVal = $("#input_licenseNicknames").val();
+                	let licenseNicknameHtml = `
+                	    <div class="col-lg-4" style="margin-bottom: 0.5rem;">
+                	        <div class="form-group mb-0">
+                	            <input class="form-control" type="text" name="licenseNicknames" value="${licenseNickVal.replace(/"/g, '&quot;')}" />
+                	            <button type="button" class="btn btn-tool xbox" onclick="fn.removeTag(this)"><i class="fas fa-times"></i></button>
+                	            <span class="retxt"></span>
+                	        </div>
+                	    </div>`;
 
                     $(".multiTxtSet").append(licenseNicknameHtml);
                     $("#input_licenseNicknames").val("");
@@ -80,7 +82,7 @@
                		.set('onok', function(e) {
                			if (e) {
                				var editorVal = $("#licenseSaveEditor").summernote('code');
-               				if ("" != $(editorVal).text().trim() || $(editorVal).find('img').length > 0) {
+               				if (hasEditorContent(editorVal)) {
     							$("input[name='comment']").val(editorVal);
     						}
                				
@@ -108,7 +110,7 @@
                     alertify.delLicenseDialog()
                         .set('onok', function(e){
                             var editorVal = $("#delLicenseEditor").summernote('code');
-                            if ("" != $(editorVal).text().trim() || $(editorVal).find('img').length > 0) {
+                            if (hasEditorContent(editorVal)) {
                             } else {
                             	alertify.alert([[#{msg.oss.required.deletion}]], function(){});
                                 return false;
@@ -164,12 +166,12 @@
                             }
                         }
                     }
-                })
+                });
             }
         }
 
         const lic_edit_fn = {
-            registSubmit: function () {
+        	registSubmit: function () {
                 $("#licenseType option[value='']").removeAttr('disabled');
                 
                 if ($("#disclosingSrcSelect").val() != null) {
@@ -192,7 +194,14 @@
             onValidSuccess: function (json, status) {
                 if (json.isValid == 'false') {
                     createValidMsgComplex(json);
-                    alertify.error([[ #{msg.common.valid} ]], 0);
+                    const hasErrorMsg = Object.values(json).some(value => 
+	                    typeof value === 'string' && value.includes("cannot be used in this field")
+	                );
+                    if (hasErrorMsg) {
+                    	alertify.alert([[#{msg.license.not.allowed.char}]], function(){});
+                    } else {
+                    	alertify.error([[ #{msg.common.valid} ]], 0);
+                    }
                 } else if (json.isValid == 'true') {
                     loading.show();
 

@@ -48,8 +48,11 @@ import org.jsoup.nodes.Element;
 import org.jsoup.select.Elements;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cache.annotation.Cacheable;
+import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.util.StringUtils;
 
 import com.github.packageurl.PackageURL;
@@ -101,8 +104,10 @@ public class OssServiceImpl extends CoTopComponent implements OssService {
 	@Autowired PartnerService partnerService;
 	@Autowired VerificationService verificationService;
 	@Autowired SelfCheckService selfCheckService;
+	@Autowired VulnerabilityService vulnerabilityService;
 	@Autowired AutoFillOssInfoService autoFillOssInfoService;
 	@Autowired ApiRequestService apiRequestService;
+	@Autowired EnterpriseIntegrationService enterpriseIntegrationService;
 
 	// Mapper
 	@Autowired OssMapper ossMapper;
@@ -112,6 +117,8 @@ public class OssServiceImpl extends CoTopComponent implements OssService {
 	@Autowired PartnerMapper partnerMapper;
 	@Autowired VulnerabilityMapper vulnerabilityMapper;
 	@Autowired CodeMapper codeMapper;
+	
+	@Autowired OsvDataService osvDataService;
 	
 	@Override
 	public Map<String,Object> getOssMasterList(OssMaster ossMaster) {
@@ -141,7 +148,7 @@ public class OssServiceImpl extends CoTopComponent implements OssService {
 		}
 		
 		HashMap<String, Object> map = new HashMap<String, Object>();
-		ossMaster.setCveIdText();
+//		ossMaster.setCveIdText();
 		int records = ossMapper.selectOssMasterTotalCount(ossMaster);
 		ossMaster.setTotListSize(records);
 		
@@ -318,6 +325,7 @@ public class OssServiceImpl extends CoTopComponent implements OssService {
 	
 	@Override
 	public OssMaster getOssMasterOne(OssMaster ossMaster) {
+		String isCopy = avoidNull(ossMaster.getOssCopyFlag());
 		ossMaster = ossMapper.selectOssOne(ossMaster);
 		if (ossMaster == null) {
 			return null;
@@ -326,17 +334,19 @@ public class OssServiceImpl extends CoTopComponent implements OssService {
 		List<OssMaster> ossDownloadLocation = ossMapper.selectOssDownloadLocationList(ossMaster);
 		List<OssLicense> ossLicenses = ossMapper.selectOssLicenseList(ossMaster); // declared License
 		List<OssMaster> ossDetectedLicense = ossMapper.selectOssDetectedLicenseList(ossMaster); // detected License
-		List<String> includeCpeList = ossMapper.selectOssIncludeCpeList(ossMaster);
-		List<String> excludeCpeList = ossMapper.selectOssExcludeCpeList(ossMaster);
+		OssMaster includeCpeInfo = ossMapper.selectOssIncludeCpeList(ossMaster);
+		OssMaster excludeCpeInfo = ossMapper.selectOssExcludeCpeList(ossMaster);
 		List<String> ossVersionAliasList = ossMapper.selectOssVersionAliases(ossMaster);
 		
-		if (CollectionUtils.isNotEmpty(includeCpeList)) {
-			ossMaster.setIncludeCpes(includeCpeList.toArray(new String[includeCpeList.size()]));
+		if (includeCpeInfo != null) {
+			ossMaster.setIncludeCpes(includeCpeInfo.getIncludeCpe().split(","));
+			ossMaster.setSearchIncludeCpes(includeCpeInfo.getSearchIncludeCpe().split(","));
 		}
-		if (CollectionUtils.isNotEmpty(excludeCpeList)) {
-			ossMaster.setExcludeCpes(excludeCpeList.toArray(new String[excludeCpeList.size()]));
+		if (excludeCpeInfo != null) {
+			ossMaster.setExcludeCpes(excludeCpeInfo.getExcludeCpe().split(","));
+			ossMaster.setSearchExcludeCpes(excludeCpeInfo.getSearchExcludeCpe().split(","));
 		}
-		if (CollectionUtils.isNotEmpty(ossVersionAliasList)) {
+		if (!CoConstDef.FLAG_YES.equals(isCopy) && CollectionUtils.isNotEmpty(ossVersionAliasList)) {
 			ossMaster.setOssVersionAliases(ossVersionAliasList.toArray(new String[ossVersionAliasList.size()]));
 		}
 		
@@ -345,35 +355,28 @@ public class OssServiceImpl extends CoTopComponent implements OssService {
 		
 		StringBuilder sb = new StringBuilder();
 		
-		for (OssMaster ossNickname : ossNicknameList){
-			sb.append(ossNickname.getOssNickname()).append(",");
+		List<String> ossNicknames = new ArrayList<>();
+		if (CollectionUtils.isNotEmpty(ossNicknameList)) {
+			for (OssMaster ossNickname : ossNicknameList) {
+				ossNicknames.add(ossNickname.getOssNickname());
+			}
 		}
-		
-		String[] ossNicknames = new String(sb).split("[,]");
 		
 		sb = new StringBuilder(); // 초기화
 		
-		if (ossDownloadLocation != null && !ossDownloadLocation.isEmpty()) {
+		List<String> purls = new ArrayList<>();
+		if (CollectionUtils.isNotEmpty(ossDownloadLocation)) {
 			for (OssMaster location : ossDownloadLocation) {
 				if (!isEmpty(location.getPurl())) {
+					purls.add(location.getPurl());
 					sb.append(location.getDownloadLocation() + "|" + location.getPurl()).append(",");
 				} else {
-					String purl = getPurlByDownloadLocation(location);
-					if (!isEmpty(purl)) {
-						sb.append(location.getDownloadLocation() + "|" + purl).append(",");
-					} else {
-						sb.append(location.getDownloadLocation());
-					}
+					sb.append(location.getDownloadLocation());
 				}
 			}
 		} else {
 			if (!isEmpty(ossMaster.getDownloadLocation())) {
-				String purl = getPurlByDownloadLocation(ossMaster);
-				if (!isEmpty(purl)) {
-					sb.append(ossMaster.getDownloadLocation() + "|" + purl).append(",");
-				} else {
-					sb.append(ossMaster.getDownloadLocation());
-				}
+				sb.append(ossMaster.getDownloadLocation());
 			}
 		}
 		
@@ -387,8 +390,9 @@ public class OssServiceImpl extends CoTopComponent implements OssService {
 		
 		String[] detectedLicenses = new String(sb).split("[,]");
 		
-		ossMaster.setOssNicknames(ossNicknames);
+		ossMaster.setOssNicknames(ossNicknames.toArray(String[]::new));
 		ossMaster.setDownloadLocations(ossDownloadLocations);
+		ossMaster.setPurls(purls.toArray(String[]::new));
 		ossMaster.setOssLicenses(ossLicenses);
 		ossMaster.setDetectedLicenses(Arrays.asList(detectedLicenses));
 		
@@ -497,10 +501,10 @@ public class OssServiceImpl extends CoTopComponent implements OssService {
 					if (isEmpty(bean.getPurl())) {
 						StringBuilder sb = new StringBuilder();
 						OssMaster ossMaster = new OssMaster();
-						
+						ossMaster.setOssName(bean.getOssName());
 						for (String downloadLocation : bean.getDownloadLocations()) {
 							ossMaster.setDownloadLocation(downloadLocation);
-							String purl = generatePurlByDownloadLocation(bean);
+							String purl = generatePurlByDownloadLocation(ossMaster);
 							sb.append(purl).append(",");
 						}
 						
@@ -625,19 +629,51 @@ public class OssServiceImpl extends CoTopComponent implements OssService {
 	
 	@SuppressWarnings("unchecked")
 	@Override
+	public void preProcessOssWithVersionMerege(OssMaster ossMaster) {
+		Map<String, Object> map = ossMergeCheckList(ossMaster);
+		List<OssMaster> rowList = (List<OssMaster>) map.get("rows");
+		boolean isAllVersion = (boolean) map.getOrDefault("isAllVersion", false);
+		if (isAllVersion) {
+			try {
+				deleteOssWithVersionMerege(ossMaster, rowList);
+			} catch (Exception e) {
+				log.error(e.getMessage(), e);
+			}
+		} else {
+			List<OssMaster> ossMergeTargetList = new ArrayList<>();
+			List<OssMaster> ossRegistrationTargetList = new ArrayList<>();
+			
+			for (OssMaster bean : rowList) {
+				String existOssConfStr = checkExistOssConf(bean.getOssId());
+				if ("1".equals(existOssConfStr)) {
+					ossMergeTargetList.add(bean);
+				} else {
+					ossRegistrationTargetList.add(bean);
+				}
+			}
+			if (CollectionUtils.isNotEmpty(ossMergeTargetList)) {
+				try {
+					deleteOssWithVersionMerege(ossMaster, ossMergeTargetList);
+				} catch (Exception e) {
+					log.error(e.getMessage(), e);
+				}
+			}
+			if (CollectionUtils.isNotEmpty(ossRegistrationTargetList)) {
+				deleteOssWithVersionRegist(ossMaster, ossRegistrationTargetList);
+			}
+		}
+	}
+	
+	@Override
 	@Transactional
-	public void deleteOssWithVersionMerege(OssMaster ossMaster) throws IllegalAccessException, InstantiationException, InvocationTargetException, NoSuchMethodException {
+	public void deleteOssWithVersionMerege(OssMaster ossMaster, List<OssMaster> rowList) throws IllegalAccessException, InstantiationException, InvocationTargetException, NoSuchMethodException {
+		// 동일한 oss에서 이동하는 경우, nick name을 별도로 등록하지 않음
+		OssMaster beforeBean = getOssInfo(ossMaster.getOssId(), false);
+		
 		String chagedOssName = CoCodeManager.OSS_INFO_BY_ID.get(ossMaster.getNewOssId()).getOssName();
 		String chagedOssCommonId = CoCodeManager.OSS_INFO_BY_ID.get(ossMaster.getNewOssId()).getOssCommonId();
 		String beforOssName = CoCodeManager.OSS_INFO_BY_ID.get(ossMaster.getOssId()).getOssName();
 		String beforOssCommonId = CoCodeManager.OSS_INFO_BY_ID.get(ossMaster.getOssId()).getOssCommonId();
-
-		// 동일한 oss에서 이동하는 경우, nick name을 별도로 등록하지 않음
-		OssMaster beforeBean = getOssInfo(ossMaster.getOssId(), false);
-		
-		// 삭제대상 OSS 목록 취득
-		Map<String, Object> rowMap = ossMergeCheckList(ossMaster);
-		List<OssMaster> rowList = (List<OssMaster>) rowMap.get("rows");
 		
 		List<Map<String, OssMaster>> mailBeanList = new ArrayList<>();
 		
@@ -805,6 +841,7 @@ public class OssServiceImpl extends CoTopComponent implements OssService {
 		OssMaster mergeParam  = new OssMaster();
 //		nickMergeParam.setOssName(chagedOssName);
 		mergeParam.setOssCommonId(chagedOssCommonId);
+		mergeParam.setOssName(chagedOssName);
 		mergeParam.setOssNickname(beforOssName);
 		ossMapper.mergeOssNickname2(mergeParam);
 		
@@ -883,6 +920,83 @@ public class OssServiceImpl extends CoTopComponent implements OssService {
 			} catch (Exception e) {
 				log.error(e.getMessage(), e);
 			}	
+		}
+	}
+	
+	@Override
+	public void deleteOssWithVersionRegist(OssMaster ossMaster, List<OssMaster> rowList) {
+		try {
+			String changedOssName = CoCodeManager.OSS_INFO_BY_ID.get(ossMaster.getNewOssId()).getOssName();
+			OssMaster delOssInfo = getOssInfo(ossMaster.getOssId(), true);
+			OssMaster changedOssInfo = null;
+			
+			for (OssMaster bean : rowList) {
+				if (!isEmpty(bean.getMergeStr())) {
+					String ossVersion = bean.getOssVersion();
+					bean.setOssId(avoidNull(bean.getDelOssId(), bean.getOssId()));
+					deleteOssMaster(bean);
+					CoCodeManager.getInstance().refreshOssInfoByOssId(delOssInfo, delOssInfo.getOssId());
+					
+					changedOssInfo = getOssInfo(null, changedOssName, false);
+					if (changedOssInfo != null) {
+						if ("Added".equalsIgnoreCase(bean.getMergeStr())) {
+							changedOssInfo.setOssId(null);
+							changedOssInfo.setOssVersion(ossVersion);
+							setExistedOssInfo(changedOssInfo);
+							
+							changedOssInfo.setOssLicenses(delOssInfo.getOssLicenses());
+							changedOssInfo.setDetectedLicenses(delOssInfo.getDetectedLicenses());
+							changedOssInfo.setOssVersionAlias(delOssInfo.getOssVersionAlias());
+							changedOssInfo.setCopyright(delOssInfo.getCopyright());
+							
+							registOssMaster(changedOssInfo);
+							
+							CommentsHistory historyBean = new CommentsHistory();
+							historyBean.setReferenceDiv(CoConstDef.CD_DTL_COMMENT_OSS);
+							historyBean.setReferenceId(changedOssInfo.getOssId());
+							historyBean.setContents("OSS 일괄 이관 처리에 의해 OSS Name이 변경되었습니다. <br/>" + "Before OSS Name : " + delOssInfo.getOssName());
+							commentService.registComment(historyBean);
+							
+							CoCodeManager.getInstance().refreshOssInfoByOssId(null, changedOssInfo.getOssId());
+						} else {
+							CommentsHistory historyBean = new CommentsHistory();
+							historyBean.setReferenceDiv(CoConstDef.CD_DTL_COMMENT_OSS);
+							historyBean.setReferenceId(delOssInfo.getOssId());
+							historyBean.setContents("OSS 일괄 이관 처리에 의해 " + changedOssInfo.getOssName() + " 으로 이관되었습니다.");
+							commentService.registComment(historyBean);
+							
+							historyBean.setReferenceId(changedOssInfo.getOssId());
+							historyBean.setContents("OSS 일괄 이관 처리에 의해 "+ delOssInfo.getOssName() +" 과 병합되었습니다.");
+							commentService.registComment(historyBean);
+						}
+						
+						OssMaster mergeBean = new OssMaster();
+						mergeBean.setOssName(delOssInfo.getOssName());
+						mergeBean.setOssVersion(ossVersion);
+						mergeBean.setMergeOssId(changedOssInfo.getOssId());
+						mergeBean.setMergeOssName(changedOssName);
+						mergeBean.setMergeOssVersion(ossVersion);
+						mergeBean.setRegistMergeFlag("N");
+						ossNameMerge(mergeBean, changedOssName, delOssInfo.getOssName());
+					}
+				}
+			}
+			
+			if (delOssInfo != null) {
+				CoMail mailBean = new CoMail(CoConstDef.CD_MAIL_TYPE_OSS_DELETE);
+				mailBean.setParamOssId(delOssInfo.getOssId());
+				mailBean.setParamOssInfo(delOssInfo);
+				CoMailManager.getInstance().sendMail(mailBean);
+			}
+			
+			if (changedOssInfo != null) {
+				CoMail mailBean = new CoMail(CoConstDef.CD_MAIL_TYPE_OSS_REGIST_NEWVERSION);
+				mailBean.setParamOssId(changedOssInfo.getOssId());
+				mailBean.setParamOssInfo(changedOssInfo);
+				CoMailManager.getInstance().sendMail(mailBean);
+			}
+		} catch (Exception e) {
+			log.error(e.getMessage(), e);
 		}
 	}
 	
@@ -1057,7 +1171,6 @@ public class OssServiceImpl extends CoTopComponent implements OssService {
 
 	@Transactional
 	@Override
-//	@CacheEvict(value="autocompleteCache", allEntries=true)
 	public String registOssMaster(OssMaster ossMaster) {
 		try {
 			if (isEmpty(ossMaster.getOssCommonId())) {
@@ -1065,6 +1178,21 @@ public class OssServiceImpl extends CoTopComponent implements OssService {
 				if (bean != null) {
 					ossMaster.setOssCommonId(bean.getOssCommonId());
 				}
+			}
+			
+			String[] downloadLocations = ossMaster.getDownloadLocations();
+			if (downloadLocations != null) {
+				Set<String> downloadLocationSet = new LinkedHashSet<>(Arrays.asList(downloadLocations));
+				String[] refinedDownloadLocations = downloadLocationSet.toArray(new String[0]);
+				for (String url : refinedDownloadLocations) {
+					if (!isEmpty(url)) {
+						ossMaster.setDownloadLocation(url);
+						break;
+					}
+				}
+				ossMaster.setDownloadLocations(refinedDownloadLocations);
+			} else {
+				ossMaster.setDownloadLocation("");
 			}
 			
 			String[] ossNicknames = ossMaster.getOssNicknames();
@@ -1123,8 +1251,15 @@ public class OssServiceImpl extends CoTopComponent implements OssService {
 			
 			// trim처리
 			ossMaster.setOssName(avoidNull(ossMaster.getOssName()).trim());
+			ossMaster.setOssVersion(avoidNull(ossMaster.getOssVersion()).trim());
 			
 			checkOssLicenseAndObligation(ossMaster);
+			
+			String homepage = ossMaster.getHomepage();
+			if (!isEmpty(homepage) && homepage.endsWith("/") && checkUrlConnection(homepage)) {
+				homepage = homepage.substring(0, homepage.length()-1);
+				ossMaster.setHomepage(homepage);
+			}
 			
 			ossMapper.insertCommonOssMaster(ossMaster);
 			ossMapper.insertOssMaster(ossMaster);
@@ -1197,32 +1332,34 @@ public class OssServiceImpl extends CoTopComponent implements OssService {
 			 * 2. 라이센스 닉네임 재등록
 			 */
 			if (ossNicknames != null) {
-				Set<String> uniqueLower = new LinkedHashSet<>();
-				for (String s : ossNicknames) {
-				    uniqueLower.add(s.toLowerCase());
-				}
+				Collection<String> filteredNicknames = Arrays.stream(ossNicknames)
+														    .filter(s -> !isEmpty(s))
+														    .map(String::trim)
+														    .collect(Collectors.toMap(
+														        String::toLowerCase,
+														        s -> s,
+														        (existing, replacement) -> {
+														            return (replacement.equals(replacement.toLowerCase())) ? replacement : existing;
+														        }
+														    )).values();
 				if (CoConstDef.FLAG_YES.equals(ossMaster.getAddNicknameYn())) {
 					List<OssMaster> ossNicknameList = ossMapper.selectOssNicknameList(ossMaster);
-					
-					for (String nickName : uniqueLower){
+					for (String nickName : filteredNicknames){
 						if (!isEmpty(nickName)) {
-							int duplicateCnt = ossNicknameList.stream().filter(o -> nickName.toUpperCase().equals(o.getOssNickname().toUpperCase())).collect(Collectors.toList()).size();
-							if (duplicateCnt == 0) {
+							boolean isExactDuplicate = ossNicknameList.stream().anyMatch(o -> nickName.equals(o.getOssNickname()));
+							if (!isExactDuplicate) {
 								OssMaster ossBean = new OssMaster();
-//								ossBean.setOssName(ossMaster.getOssName());
 								ossBean.setOssCommonId(ossMaster.getOssCommonId());
-								ossBean.setOssNickname(nickName.trim());
-								
+								ossBean.setOssNickname(nickName);
 								ossMapper.insertOssNickname(ossBean);
 							}
 						}
 					}
 				} else {
 					ossMapper.deleteOssNickname(ossMaster);
-					
-					for (String nickName : uniqueLower){
+					for (String nickName : filteredNicknames){
 						if (!isEmpty(nickName)) {
-							ossMaster.setOssNickname(nickName.trim());
+							ossMaster.setOssNickname(nickName);
 							ossMapper.insertOssNickname(ossMaster);
 						}
 					}
@@ -1239,50 +1376,6 @@ public class OssServiceImpl extends CoTopComponent implements OssService {
 				param.setContents(ossMaster.getComment());
 				
 				commentService.registComment(param);
-			}
-			
-			if (isNew || vulnRecheck) {
-				List<String> ossNameArr = new ArrayList<>();
-				ossNameArr.add(ossMaster.getOssName().trim());
-				
-				if (ossMaster.getOssName().contains(" ")) {
-					ossNameArr.add(ossMaster.getOssName().replaceAll(" ", "_"));
-				}
-				
-				if (ossNicknames != null) {
-					for (String s : ossNicknames) {
-						if (!isEmpty(s)) {
-							ossNameArr.add(s.trim());
-						}
-					}
-				}
-				
-				OssMaster nvdParam = new OssMaster();
-				nvdParam.setOssNames(ossNameArr.toArray(new String[ossNameArr.size()]));
-				OssMaster nvdData = null;
-				
-				if (!isEmpty(ossMaster.getOssVersion())) {
-					nvdParam.setOssVersion(ossMaster.getOssVersion());
-					nvdData = ossMapper.getNvdDataByOssName(nvdParam);
-				} else {
-					nvdData = ossMapper.getNvdDataByOssNameWithoutVer(nvdParam);
-				}
-				
-				if (nvdData != null) {
-					ossMaster.setCvssScore(nvdData.getCvssScore());
-					ossMaster.setCveId(nvdData.getCveId());
-					ossMaster.setVulnDate(nvdData.getVulnDate());
-					ossMaster.setVulnYn(CoConstDef.FLAG_YES);
-					
-					ossMapper.updateNvdData(ossMaster);
-				} else if (!isNew) {
-					OssMaster _orgBean = getOssInfo(ossId, false);
-					if (_orgBean != null && (CoConstDef.FLAG_YES.equals(_orgBean.getVulnYn()) || !isEmpty(_orgBean.getCvssScore()))) {
-						ossMaster.setVulnYn(CoConstDef.FLAG_NO);
-						
-						ossMapper.updateNvdData(ossMaster);
-					}
-				}
 			}
 			
 			// Version Flag Setting
@@ -1383,72 +1476,107 @@ public class OssServiceImpl extends CoTopComponent implements OssService {
 		}
 	}
 
-	@SuppressWarnings("unchecked")
 	@Override
 	public void registOssDownloadLocation(OssMaster ossMaster) {
 		if (ossMapper.existsOssDownloadLocation(ossMaster) > 0){
 			ossMapper.deleteOssDownloadLocation(ossMaster);
 		}
 		
-		String purlJsonString = ossMaster.getPurlJson();
-		Map<String, String> purlMap = null;
-		if (!isEmpty(purlJsonString)) {
-			Type collectionType = new TypeToken<Map<String, String>>() {}.getType();
-			purlMap = (Map<String, String>) fromJson(purlJsonString, collectionType);
-		}
-		
 		int idx = 0;
-		
 		String[] downloadLocations = ossMaster.getDownloadLocations();
-		
 		OssMaster master = new OssMaster();
 		
 		if (downloadLocations != null){
 			List<String> purls = new ArrayList<>();
 			
 			for (String url : downloadLocations){
-				if (!isEmpty(url)){ // 공백의 downloadLocation은 save하지 않음.
+				if (!isEmpty(url)) {
+					String downloadLocationUrl = url;
+					boolean endsWithSlash = downloadLocationUrl.endsWith("/");
+					
+					if (endsWithSlash && checkUrlConnection(downloadLocationUrl)) {
+						downloadLocationUrl = downloadLocationUrl.substring(0, downloadLocationUrl.length()-1);
+						endsWithSlash = false;
+					}
+					
 					master.setOssCommonId(ossMaster.getOssCommonId());
-					master.setDownloadLocation(url);
+					master.setOssName(ossMaster.getOssName());
+					master.setDownloadLocation(downloadLocationUrl);
 					master.setOssDlIdx(++idx);
 					
-					String purlString = "";
-					if (purlMap != null) {
-						if (purlMap.containsKey(url)) {
-							purlString = purlMap.get(url);
-						} else {
-							purlString = generatePurlByDownloadLocation(master);
-						}
-					} else {
-						purlString = generatePurlByDownloadLocation(master);
+					if (endsWithSlash) {
+						master.setDownloadLocation(downloadLocationUrl.substring(0, downloadLocationUrl.length()-1));
 					}
 					
-					if (isEmpty(purlString)) {
-						purlString = generatePurlByDownloadLocation(master);
-					}
-					
+					String purlString = generatePurlByDownloadLocation(master);
 					purls.add(purlString);
+					master.setDownloadLocation(downloadLocationUrl);
 					master.setPurl(purlString);
 					ossMapper.insertOssDownloadLocation(master);
 				}
 			}
-			
 			if (!purls.isEmpty()) {
 				ossMaster.setPurl(String.join(",", purls));
 			}
 		}
 	}
 	
+	private boolean checkUrlConnection(String downloadLocationUrl) {
+		if (!downloadLocationUrl.toLowerCase().startsWith("http")) {
+			return true;
+		}
+		
+		String urlStr = downloadLocationUrl.substring(0, downloadLocationUrl.length()-1);
+		HttpURLConnection connection = null;
+		int responseCode = 0;
+		
+		try {
+	        URL url = new URL(urlStr);
+	        connection = (HttpURLConnection) url.openConnection();
+	        connection.setInstanceFollowRedirects(false);
+	        connection.setRequestMethod("HEAD");
+	        connection.setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36");
+	        connection.setConnectTimeout(2000);
+	        connection.setReadTimeout(2000);
+	        
+	        responseCode = connection.getResponseCode();
+	    } catch (Exception e) {
+	        return false;
+	    } finally {
+	        if (connection != null) {
+	            connection.disconnect();
+	        }
+	    }
+		return (responseCode >= 200 && responseCode < 404);
+	}
+
 	@Override
 	public Map<String, Object> ossMergeCheckList(OssMaster ossMaster) {
 		Map<String, Object> map = new HashMap<String, Object>();
 		List<OssMaster> list1 = ossMapper.getBasicOssListByName(CoCodeManager.OSS_INFO_BY_ID.get(ossMaster.getOssId()).getOssName());
 		List<OssMaster> list2 = ossMapper.getBasicOssListByName(CoCodeManager.OSS_INFO_BY_ID.get(ossMaster.getNewOssId()).getOssName());
 		
+		boolean isAllVersion = false;
+		if (CollectionUtils.isNotEmpty(list1) && ossMaster.getOssIds() != null) {
+			isAllVersion = list1.size() == ossMaster.getOssIds().length ? true : false;
+		}
+		
 		Map<String, OssMaster> mergeMap = new HashMap<>();
 		
 		// 이관 대상 OSS 정보를 먼저 격납한다.
 		for (OssMaster bean : list2) {
+			if (!isAllVersion && ossMaster.getOssIds() != null) {
+				boolean isMatch = false;
+				for (String delOssId : ossMaster.getOssIds()) {
+					if (CoCodeManager.OSS_INFO_BY_ID.get(delOssId).getOssVersion().equals(bean.getOssVersion())) {
+						isMatch = true;
+						break;
+					}
+				}
+				if (!isMatch) {
+					continue;
+				}
+			}
 			bean.setLicenseName(CommonFunction.makeLicenseExpression(CoCodeManager.OSS_INFO_BY_ID.get(bean.getOssId()).getOssLicenses()));
 			bean.setLicenseType(CoCodeManager.getCodeString(CoConstDef.CD_LICENSE_TYPE, bean.getLicenseType()));
 			bean.setObligation(CoCodeManager.getCodeString(CoConstDef.CD_OBLIGATION_TYPE, bean.getObligationType()));
@@ -1458,6 +1586,18 @@ public class OssServiceImpl extends CoTopComponent implements OssService {
 		
 		// 삭제 대상 OSS Version이 이관 대상 OSS 에 존재하는지 확인 
 		for (OssMaster bean : list1) {
+			if (!isAllVersion && ossMaster.getOssIds() != null) {
+				boolean isMatch = false;
+				for (String delOssId : ossMaster.getOssIds()) {
+					if (CoCodeManager.OSS_INFO_BY_ID.get(delOssId).getOssVersion().equals(bean.getOssVersion())) {
+						isMatch = true;
+						break;
+					}
+				}
+				if (!isMatch) {
+					continue;
+				}
+			}
 			bean.setLicenseName(CommonFunction.makeLicenseExpression(CoCodeManager.OSS_INFO_BY_ID.get(bean.getOssId()).getOssLicenses()));
 			bean.setLicenseType(CoCodeManager.getCodeString(CoConstDef.CD_LICENSE_TYPE, bean.getLicenseType()));
 			bean.setObligation(CoCodeManager.getCodeString(CoConstDef.CD_OBLIGATION_TYPE, bean.getObligationType()));
@@ -1477,6 +1617,7 @@ public class OssServiceImpl extends CoTopComponent implements OssService {
 		Map<String, OssMaster> treeMap = new TreeMap<>(mergeMap);
 		
 		map.put("rows", new ArrayList<>(treeMap.values()));
+		map.put("isAllVersion", isAllVersion);
 		
 		return map;
 	}
@@ -1484,7 +1625,7 @@ public class OssServiceImpl extends CoTopComponent implements OssService {
 	@SuppressWarnings("unchecked")
 	@Transactional
 	@Override
-//	@CacheEvict(value="autocompleteCache", allEntries=true)
+	@CacheEvict(value = "autocompleteCache", key = "'getOssNameList'")
 	public void deleteOssMaster(OssMaster ossMaster) {
 
 		OssMaster beforeBean = getOssInfo(ossMaster.getOssId(), false);
@@ -1510,6 +1651,7 @@ public class OssServiceImpl extends CoTopComponent implements OssService {
 			ossMapper.deleteOssLicense(ossMaster);
 			ossMapper.deleteOssLicenseDeclaredSync(ossMaster);
 			ossMapper.deleteOssLicenseDetectedSync(ossMaster);
+			ossMapper.deleteOssLicenseFlag(ossMaster.getOssId());
 			
 			updateLicenseDivDetail(ossMaster);
 			
@@ -1662,6 +1804,9 @@ public class OssServiceImpl extends CoTopComponent implements OssService {
 				currentBean.setImportantNotes(CommonFunction.lineReplaceToBR(ossBean.getImportantNotes()));
 				
 				String detectedLicense = avoidNull(ossBean.getDetectedLicense());
+				if (!isEmpty(detectedLicense)) {
+					ossBean.setDetectedLicenseName(detectedLicense);
+				}
 				List<String> detectedLicenseList = Arrays.asList(detectedLicense.split(","));
 				String resultDectedLicense = "";
 				String resultLicenseText = "";
@@ -2099,6 +2244,11 @@ public class OssServiceImpl extends CoTopComponent implements OssService {
 					seq++;
 				}
 				
+				String purl = getPurlByDownloadLocation(ossMaster);
+				if (!isEmpty(purl)) {
+					ossMaster.setPurl(purl);
+				}
+				
 				String downloadLocationUrl = "";
 				
 				if (ossMaster.getDownloadLocation().startsWith("git://")) {
@@ -2144,8 +2294,7 @@ public class OssServiceImpl extends CoTopComponent implements OssService {
 					}
 				}	
 					
-				if (ossMaster.getDownloadLocation().startsWith("http://") 
-						|| ossMaster.getDownloadLocation().startsWith("https://")) {
+				if (ossMaster.getDownloadLocation().startsWith("http://") || ossMaster.getDownloadLocation().startsWith("https://")) {
 					downloadLocationUrl = ossMaster.getDownloadLocation().split("//")[1];
 				}
 				
@@ -2362,12 +2511,16 @@ public class OssServiceImpl extends CoTopComponent implements OssService {
 				case 9:
 					checkName = "stackoverflow-" + ossNameMatcher.group(3);
 					break;
+				case 10 :
+					checkName = "pypi:" + ossNameMatcher.group(3);
+					break;
 				case 11:
 					checkName = "cargo:" + ossNameMatcher.group(3);
 					break;
 				case 12 :
 					ArrayList<String> name = new ArrayList<>();
 					name.add("codelinaro");
+					name.add(ossNameMatcher.group(4));
 					for(String nick : ossNameMatcher.group(5).split("/")) {
 						name.add(nick);
 					}
@@ -2446,6 +2599,9 @@ public class OssServiceImpl extends CoTopComponent implements OssService {
 			case 9:
 				p = Pattern.compile("((http|https)://stackoverflow.com/revisions/([^/]+)/([^/]+))");
 				break;
+			case 10:
+				p = Pattern.compile("((http|https)://files.pythonhosted.org/packages/source/./([^/]+))");
+				break;
 			case 11:
 				p = Pattern.compile("((http|https)://crates.io/crates/([^/]+))");
 				break;
@@ -2489,12 +2645,14 @@ public class OssServiceImpl extends CoTopComponent implements OssService {
 			downloadlocationUrl = downloadlocationUrl.substring(0, downloadlocationUrl.indexOf("#"));
 		}
 
-		Pattern p = generatePattern(urlSearchSeq, downloadlocationUrl);
+		if (urlSearchSeq != 10) {
+			Pattern p = generatePattern(urlSearchSeq, downloadlocationUrl);
 
-		Matcher m = p.matcher(downloadlocationUrl);
+			Matcher m = p.matcher(downloadlocationUrl);
 
-		while (m.find()) {
-			bean.setDownloadLocation(m.group(0));
+			while (m.find()) {
+				bean.setDownloadLocation(m.group(0));
+			}
 		}
 
 		if (bean.getDownloadLocation().startsWith("http://")
@@ -2653,6 +2811,7 @@ public class OssServiceImpl extends CoTopComponent implements OssService {
 	public List<ProjectIdentification> checkOssName(List<ProjectIdentification> list, boolean checkRedirect) {
 		List<ProjectIdentification> result = Collections.synchronizedList(new ArrayList<>());
 		List<String> checkOssNameUrl = CoCodeManager.getCodeNames(CoConstDef.CD_CHECK_OSS_NAME_URL);
+		List<String> validMavenHosts = Arrays.asList("repo.maven.apache.org", "repo1.maven.org", "dl.google.com/android", "maven.google.com", "repo.spring.io");
 		List<String> packageManagerUrl = new ArrayList<>();
 		for(String code : CoCodeManager.getCodes(CoConstDef.CD_CHECK_OSS_NAME_URL)) {
 			if(avoidNull(CoCodeManager.getSubCodeNo(CoConstDef.CD_CHECK_OSS_NAME_URL, code)).equals("1")) {
@@ -2677,22 +2836,42 @@ public class OssServiceImpl extends CoTopComponent implements OssService {
 
 		List<ProjectIdentification> referenceOssNameList = new ArrayList<ProjectIdentification>();
 		List<ProjectIdentification> referenceUrlList = new ArrayList<ProjectIdentification>();
+		List<ProjectIdentification> referenceExactUrlList = new ArrayList<ProjectIdentification>();
 		Set<String> inputNames = new HashSet<>();
 		Set<String> inputUrls = new HashSet<>();
+		Set<String> inputExactUrls = new HashSet<>();
+		Map<ProjectIdentification, String> inputExactUrlMap = new HashMap<>();
 		
 		for (ProjectIdentification bean : list) {
-			preProcessUrl(bean, packageManagerUrl, checkOssNameUrl);
+			String exactUrl = removeProtocol(bean.getDownloadLocation());
+			if (!isEmpty(exactUrl)) {
+				inputExactUrls.add(exactUrl);
+				inputExactUrlMap.put(bean, exactUrl);
+			}
+
+			preProcessUrl(bean, packageManagerUrl, checkOssNameUrl, validMavenHosts);
 	        if (!isEmpty(bean.getOssName())) {
 	            inputNames.add(bean.getOssName());
 	        }
 	        if (!isEmpty(bean.getDownloadLocation())) {
-	        	inputUrls.add(bean.getDownloadLocation());
+	        	String downloadLocationUrl = bean.getDownloadLocation();
+	        	if (downloadLocationUrl.endsWith("/")) {
+	        		downloadLocationUrl = downloadLocationUrl.substring(0, downloadLocationUrl.length()-1);
+	        	}
+	        	inputUrls.add(downloadLocationUrl);
 	        }
 		}
 		
 		List<List<String>> namePartitions = ListUtils.partition(new ArrayList<>(inputNames), 1000);
 		List<List<String>> urlPartitions = ListUtils.partition(new ArrayList<>(inputUrls), 1000);
+		List<List<String>> exactUrlPartitions = ListUtils.partition(new ArrayList<>(inputExactUrls), 1000);
 		
+		for (List<String> urls : exactUrlPartitions) {
+	        if (!urls.isEmpty()) {
+				referenceExactUrlList.addAll(ossMapper.selectBulkOssInfoByExactUrls(urls));
+	        }
+	    }
+
 		for (List<String> names : namePartitions) {
 	        if (!names.isEmpty()) {
 	        	referenceOssNameList.addAll(ossMapper.selectBulkOssInfoByNames(names));
@@ -2707,6 +2886,7 @@ public class OssServiceImpl extends CoTopComponent implements OssService {
 		
 		Map<String, Set<String>> urlToNameMap = new HashMap<>();
 		Map<String, Set<String>> urlToNameMap2 = new HashMap<>();
+		Map<String, Set<String>> exactUrlToNameMap = new HashMap<>();
 		for (ProjectIdentification pi : referenceOssNameList) {
 			pi.setDownloadLocation(normalize(pi.getDownloadLocation()));
 			urlToNameMap.computeIfAbsent(pi.getDownloadLocation(), k -> new HashSet<>()).add(pi.getOssName());
@@ -2715,13 +2895,25 @@ public class OssServiceImpl extends CoTopComponent implements OssService {
 			pi.setDownloadLocation(normalize(pi.getDownloadLocation()));
 			urlToNameMap2.computeIfAbsent(pi.getDownloadLocation(), k -> new HashSet<>()).add(pi.getOssName());
 		}
+		for (ProjectIdentification pi : referenceExactUrlList) {
+			String exactUrl = removeProtocol(pi.getDownloadLocation());
+			exactUrlToNameMap.computeIfAbsent(exactUrl, k -> new HashSet<>()).add(pi.getOssName());
+		}
 		
 		List<ProjectIdentification> redirectTargets = new ArrayList<>();
 		List<ProjectIdentification> osoriTargets = Collections.synchronizedList(new ArrayList<>());
 		
 		for (ProjectIdentification bean : list) {
-			Set<String> names = urlToNameMap.get(bean.getDownloadLocation());
-			if (!isEmpty(bean.getOssName()) && urlToNameMap.containsKey(bean.getDownloadLocation())) {
+			if (isEmpty(bean.getDownloadLocation())) {
+				continue;
+			}
+			
+			Set<String> names = exactUrlToNameMap.get(inputExactUrlMap.get(bean));
+			boolean hasExactUrlMatch = names != null;
+			if (!hasExactUrlMatch) {
+				names = urlToNameMap.get(bean.getDownloadLocation());
+			}
+			if (!isEmpty(bean.getOssName()) && names != null) {
 				if (names.contains(bean.getOssName())) {
 					continue;
 				}
@@ -2730,7 +2922,7 @@ public class OssServiceImpl extends CoTopComponent implements OssService {
 			if (bean.getUrlSearchSeq() > -1) {
 				Pattern p = generatePattern(bean.getUrlSearchSeq(), bean.getDownloadLocation());
 				bean.setOssNickName(generateCheckOSSName(bean.getUrlSearchSeq(), bean.getDownloadLocation(), p));
-				String checkName = appendCheckOssName(names, ossInfoNames, bean.getOssNickName());
+				String checkName = hasExactUrlMatch ? String.join("|", names) : appendCheckOssName(names, ossInfoNames, bean.getOssNickName());
 				if (!isEmpty(checkName)) {
 					bean.setCheckOssList("Y");
 					bean.setRecommendedNickname(bean.getOssNickName());
@@ -2738,7 +2930,7 @@ public class OssServiceImpl extends CoTopComponent implements OssService {
 					if (bean.getUrlSearchSeq() == 7) {
 						generateCheckOSSName(bean, p, androidPlatformList, bean.getDownloadLocation());
 						checkName = bean.getCheckName();
-					} else if (bean.getUrlSearchSeq() == 3 || bean.getUrlSearchSeq() == 5){
+					} else if (bean.getUrlSearchSeq() == 3 || bean.getUrlSearchSeq() == 5 || bean.getUrlSearchSeq() == 10) {
 						checkName = generateCheckOSSName(bean.getUrlSearchSeq(), bean.getDownloadLocation(), p);
 					} else {
 						redirectTargets.add(bean);
@@ -2757,7 +2949,11 @@ public class OssServiceImpl extends CoTopComponent implements OssService {
 			} else {
 				String checkName = "";
 				if (names == null) {
-					names = urlToNameMap2.get(bean.getDownloadLocation());
+					String downloadLocationUrl = bean.getDownloadLocation();
+					if (downloadLocationUrl.endsWith("/")) {
+						downloadLocationUrl = downloadLocationUrl.substring(0, downloadLocationUrl.length()-1);
+					}
+					names = urlToNameMap2.get(downloadLocationUrl);
 				}
 				
 				if (names != null) {
@@ -2819,7 +3015,7 @@ public class OssServiceImpl extends CoTopComponent implements OssService {
 		return sortedData;
 	}
 	
-	private void preProcessUrl(ProjectIdentification bean, List<String> packageManagerUrl, List<String> checkOssNameUrl) {
+	public void preProcessUrl(ProjectIdentification bean, List<String> packageManagerUrl, List<String> checkOssNameUrl, List<String> validMavenHosts) {
 		if (!isEmpty(bean.getHomepage())) {
 	        for (String url : packageManagerUrl) {
 	            if (bean.getHomepage().toLowerCase().contains(url.toLowerCase())) {
@@ -2840,7 +3036,18 @@ public class OssServiceImpl extends CoTopComponent implements OssService {
 	    }
 
 	    int urlSearchSeq = -1;
-	    String dlLower = bean.getDownloadLocation().toLowerCase();
+	    String downloadlocationUrl = bean.getDownloadLocation().trim();
+	    
+	    boolean isTransformable = false;
+	    if (validMavenHosts.stream().anyMatch(downloadlocationUrl::contains)) {
+	    	String checkDownloadLocation = downloadUrlFormatterForMaven(downloadlocationUrl);
+	    	if (!isEmpty(checkDownloadLocation) && !checkDownloadLocation.equalsIgnoreCase(downloadlocationUrl)) {
+		    	isTransformable = true;
+		    	downloadlocationUrl = checkDownloadLocation;
+	    	}
+	    }
+	    
+	    String dlLower = downloadlocationUrl.toLowerCase();
 	    int seq = 0;
 	    for (String url : checkOssNameUrl) {
 	        if (dlLower.contains(url.toLowerCase())) {
@@ -2850,19 +3057,19 @@ public class OssServiceImpl extends CoTopComponent implements OssService {
 	        seq++;
 	    }
 	    
-	    String downloadlocationUrl = bean.getDownloadLocation().trim();
-	    
 	    try {
 	        if (urlSearchSeq > -1) {
-	            if (urlSearchSeq == 10) {
-	                String[] nameParts = downloadlocationUrl.split("/");
-	                if(nameParts.length >= 2) {
-	                     bean.setDownloadLocation(checkOssNameUrl.get(2) + nameParts[nameParts.length-2]);
-	                }
-	            }
+//	            if (urlSearchSeq == 10) {
+//	                String[] nameParts = downloadlocationUrl.split("/");
+//	                if(nameParts.length >= 2) {
+//	                     bean.setDownloadLocation(checkOssNameUrl.get(2) + nameParts[nameParts.length-2]);
+//	                }
+//	            }
 	            
-	            bean = downloadlocationFormatter(bean, urlSearchSeq);
-	            downloadlocationUrl = bean.getDownloadLocation();
+	            if (!isTransformable) {
+	            	bean = downloadlocationFormatter(bean, urlSearchSeq);
+		            downloadlocationUrl = bean.getDownloadLocation();
+	            }
 	            
 	            if (urlSearchSeq == 7 && downloadlocationUrl.contains("+")) {
 	                downloadlocationUrl = downloadlocationUrl.split("[+]")[0];
@@ -2926,6 +3133,15 @@ public class OssServiceImpl extends CoTopComponent implements OssService {
         }
 
         return processed.trim();
+	}
+
+	private String removeProtocol(String url) {
+		if (isEmpty(url)) {
+			return "";
+		}
+
+		int protocolSeparatorIndex = url.indexOf("://");
+		return protocolSeparatorIndex > -1 ? url.substring(protocolSeparatorIndex + 3) : url;
 	}
 	
 	private String appendCheckOssName(Set<String> ossNameList, Map<String, String> ossInfoNames, String checkOssName) {
@@ -3099,9 +3315,10 @@ public class OssServiceImpl extends CoTopComponent implements OssService {
 		return map;
 	}
 
+	@SuppressWarnings("unchecked")
 	@Transactional
 	@Override
-//	@CacheEvict(value="autocompleteCache", allEntries=true)
+	@CacheEvict(value = "autocompleteCache", key = "'getOssNameList'")
 	public Map<String, Object> saveOss(OssMaster ossMaster) {
 		String resCd = "00";
 		String result = null;
@@ -3168,8 +3385,18 @@ public class OssServiceImpl extends CoTopComponent implements OssService {
 				if (beforeBean.getOssNicknames() != null) {
 					nicknames = Arrays.asList(beforeBean.getOssNicknames());
 				}
-				List<String> includeCpeList = ossMapper.selectOssIncludeCpeList(ossMaster);
-				List<String> excludeCpeList = ossMapper.selectOssExcludeCpeList(ossMaster);
+				OssMaster includeCpeInfo = ossMapper.selectOssIncludeCpeList(ossMaster);
+				OssMaster excludeCpeInfo = ossMapper.selectOssExcludeCpeList(ossMaster);
+				
+				List<String> includeCpeList = new ArrayList<>();
+				List<String> excludeCpeList = new ArrayList<>();
+				
+				if (includeCpeInfo != null) {
+					includeCpeList = Arrays.asList(includeCpeInfo.getIncludeCpe().split(","));
+				}
+				if (excludeCpeInfo != null) {
+					excludeCpeList = Arrays.asList(excludeCpeInfo.getExcludeCpe().split(","));
+				}
 				
 				List<String> newIncludeCpes = new ArrayList<>();
 				if (ossMaster.getIncludeCpes() != null) {
@@ -3194,6 +3421,18 @@ public class OssServiceImpl extends CoTopComponent implements OssService {
 					updateOssNameVersionDiffMergeObject = updateOssNameVersionDiff(ossMaster);
 				} else {
 					result = registOssMaster(ossMaster);
+					
+					final String refreshOssId = result;
+					final OssMaster refreshBeforeBean = beforeBean;
+					
+					TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+						        @Override
+						        public void afterCommit() {
+						        	CoCodeManager.getInstance().refreshOssInfoByOssId(refreshBeforeBean, refreshOssId);
+						        }
+						    }
+						);
+					
 				}
 				if (!isEmpty(nickChangeComment)) {
 					CommentsHistory commentsParam = new CommentsHistory();
@@ -3202,11 +3441,7 @@ public class OssServiceImpl extends CoTopComponent implements OssService {
 					commentsParam.setContents(nickChangeComment);
 					commentService.registComment(commentsParam);
 				}
-//				if (updateNvdFlag) {
-//					updateVulnInfoByOssMaster(ossMaster, true);
-//				}
 				
-				CoCodeManager.getInstance().refreshOssInfoByOssId(result);
 				action = CoConstDef.ACTION_CODE_UPDATE;
 				afterBean = getOssInfo(ossId, true);
 
@@ -3234,20 +3469,29 @@ public class OssServiceImpl extends CoTopComponent implements OssService {
 				if (CoConstDef.FLAG_YES.equals(beforeDeactivateFlag) && CoConstDef.FLAG_NO.equals(afterDeactivateFlag)) {
 					isActivateFlag = true;
 				}
+				
+				if (!isEmpty(result)) {
+					ossId = result;
+				}
 			} else { // OSS 등록
 				// 기존에 동일한 이름으로 등록되어 있는 OSS Name인 지 확인
 				isNewVersion = CoCodeManager.OSS_INFO_UPPER_NAMES.containsKey(ossMaster.getOssName().toUpperCase());
 				if (isNewVersion) {
 					setExistedOssInfo(ossMaster);
+					ossCommonId = ossMaster.getOssCommonId();
 				} else {
 					ossMaster.setOssCommonId(null);
 				}
 				ossId = registOssMaster(ossMaster);
 				
-				// update vulnerability info
-//				updateVulnInfoByOssMaster(ossMaster, false);
-				
-				CoCodeManager.getInstance().refreshOssInfoByOssId(ossId);
+				final String refreshOssId = ossId;
+				TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+					        @Override
+					        public void afterCommit() {
+					        	CoCodeManager.getInstance().refreshOssInfoByOssId(null, refreshOssId);
+					        }
+					    }
+					);
 				action = CoConstDef.ACTION_CODE_INSERT;
 			}
 
@@ -3258,6 +3502,11 @@ public class OssServiceImpl extends CoTopComponent implements OssService {
 			}
 			
 			resCd = "10";
+			
+			if (!isEmpty(ossMaster.getJobSeq()) && Integer.parseInt(ossMaster.getJobSeq()) >= 1) {
+				updateOssAnalysis(ossMaster.getOssName(), ossMaster.getOssVersion(), ossMaster.getJobSeq(), ossId);
+				enterpriseIntegrationService.executeAnalysisUpdate(ossMaster.getJobSeq(), ossId, null, false);
+			}
 		} catch (RuntimeException ex) {
 			log.error(ex.getMessage(), ex);
 			throw ex;
@@ -3267,6 +3516,7 @@ public class OssServiceImpl extends CoTopComponent implements OssService {
 		} finally {
 			resMap.put("ossMaster", ossMaster);
 			resMap.put("ossId", ossId);
+			resMap.put("ossCommonId", (ossCommonId == null || ossCommonId.isEmpty()) ? "" : ossCommonId);
 			resMap.put("isNew", isNew);
 			resMap.put("isNewVersion", isNewVersion);
 			resMap.put("isChangedName", isChangedName);
@@ -3428,22 +3678,27 @@ public class OssServiceImpl extends CoTopComponent implements OssService {
 
 	private void checkIncludeCpeEnvironment(Map<String, Object> includeVendorProductInfo, List<String> includeCpeEnvironmentList, List<Map<String, Object>> filteredVendorProductInfoList) {
 		String criteria = (String) includeVendorProductInfo.get("CRITERIA");
-		String[] criteriaSplit = criteria.split("[:]");
-		
-		int cpeIdx = 0;
 		String criteriaEnvironment = "";
 		
-		for (String cpe : criteriaSplit) {
-			if (cpeIdx != 5) {
-				criteriaEnvironment += cpe;
-				if (cpeIdx != criteriaSplit.length-1) criteriaEnvironment += ":";
+		if (!isEmpty(criteria)) {
+			String[] criteriaSplit = criteria.split("[:]");
+			
+			int cpeIdx = 0;
+			
+			for (String cpe : criteriaSplit) {
+				if (cpeIdx != 5) {
+					criteriaEnvironment += cpe;
+					if (cpeIdx != criteriaSplit.length-1) criteriaEnvironment += ":";
+				}
+				cpeIdx++;
 			}
-			cpeIdx++;
 		}
 		
 		if (includeCpeEnvironmentList != null && !includeCpeEnvironmentList.isEmpty()) {
-			if (includeCpeEnvironmentList.contains(criteriaEnvironment)) {
-				filteredVendorProductInfoList.add(includeVendorProductInfo);
+			if (!isEmpty(criteriaEnvironment)) {
+				if (includeCpeEnvironmentList.contains(criteriaEnvironment)) {
+					filteredVendorProductInfoList.add(includeVendorProductInfo);
+				}
 			}
 		} else {
 			filteredVendorProductInfoList.add(includeVendorProductInfo);
@@ -3922,6 +4177,16 @@ public class OssServiceImpl extends CoTopComponent implements OssService {
 	}
 
 	@Override
+	public void saveLicenseScanResult(OssAnalysis ossAnalysis, String loginUserName) {
+		if (ossAnalysis == null) {
+			return;
+		}
+
+		ossMapper.insertOrUpdateLicenseScanResult(ossAnalysis, loginUserName);
+
+	}
+
+	@Override
 	public OssAnalysis getAutoAnalysisSuccessOssInfo(String referenceOssId) {
 		return ossMapper.getAutoAnalysisSuccessOssInfo(referenceOssId);
 	}
@@ -3945,11 +4210,10 @@ public class OssServiceImpl extends CoTopComponent implements OssService {
 		        }
 
 		        String componentId = keyParts[1];
-
 		        boolean isOssNameError = upperKey.startsWith("OSSNAME") && (value.equals(ruleMap.get("OSS_NAME.UNCONFIRMED.MSG")) || value.equals(ruleMap.get("OSS_NAME.DEACTIVATED.MSG")) || value.equals(ruleMap.get("OSS_NAME.REQUIRED.MSG")));
 		        boolean isOssVersionError = upperKey.startsWith("OSSVERSION") && value.equals(ruleMap.get("OSS_VERSION.UNCONFIRMED.MSG"));
 
-		        if ((isOssNameError || isOssVersionError) && componentMap.containsKey(componentId)) {
+		        if((isOssNameError || isOssVersionError) && componentMap.containsKey(componentId)) {
 		            resultData.addAll(componentMap.get(componentId));
 		        }
 			}
@@ -3975,7 +4239,6 @@ public class OssServiceImpl extends CoTopComponent implements OssService {
 		        }
 
 		        String componentId = keyParts[1];
-
 		        boolean isOssName = upperKey.startsWith("OSSNAME") && value.equals(ossNameUnconfirmed);
 		        boolean isOssVersion = upperKey.startsWith("OSSVERSION") && value.equals(ossVersionUnconfirmed);
 		        boolean isDownloadLocation = upperKey.startsWith("DOWNLOADLOCATION") && value.equals(downloadLocationDifferent);
@@ -4271,7 +4534,7 @@ public class OssServiceImpl extends CoTopComponent implements OssService {
 				sb.append(downloadLocation.split("[|]")[0]).append(",");
 				sb1.append(downloadLocation.split("[|]")[1]).append(",");
 			} else {
-				sb.append(downloadLocation);
+				sb.append(downloadLocation).append(",");
 			}
 		}
 		String[] ossDownloadLocations = new String(sb).split("[,]");
@@ -4413,7 +4676,16 @@ public class OssServiceImpl extends CoTopComponent implements OssService {
 			ossMapper.deleteOssNickname(ossMaster);
 		}
 		
-		CoCodeManager.getInstance().refreshOssInfo();
+		ossMaster.setOssName(afterOssName);
+		registOssDownloadLocation(ossMaster);
+		
+		TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+			        @Override
+			        public void afterCommit() {
+			            CoCodeManager.getInstance().refreshOssInfo();
+			        }
+			    }
+			);
 		
 		for (String ossId : beforeOssNameVersionOssIdList) {
 			afterOssNameVersionBean = getOssInfo(ossId, true);
@@ -4532,17 +4804,12 @@ public class OssServiceImpl extends CoTopComponent implements OssService {
 
 	@Override
 	public List<Vulnerability> getOssVulnerabilityList2(OssMaster ossMaster) {
-		if (avoidNull(ossMaster.getCveId()).isEmpty() && avoidNull(ossMaster.getCvssScore()).isEmpty()) {
-			return null;
-		}
-		
 		List<Vulnerability> list = null;
-		List<Vulnerability> convertList = new ArrayList<>();
-		boolean inCpeMatchFlag = CoConstDef.FLAG_YES.equals(avoidNull(ossMaster.getInCpeMatchFlag())) ? true : false;
+		boolean inCpeMatchFlag = ossMaster.getSearchIncludeCpes() != null ? true : false;
 		
 		String[] nicknameList = null;
-		List<String> dashOssNameList = new ArrayList<>();
-		List<String> convertNameList = null;
+		Set<String> dashOssNameList = new HashSet<>();
+		Set<String> convertNameList = new HashSet<>();
 		boolean convertFlag = false;
 		
 		try {
@@ -4556,15 +4823,25 @@ public class OssServiceImpl extends CoTopComponent implements OssService {
 			List<String> excludeCpeEnvironmentList = new ArrayList<>();
 			
 			List<String> includeCpeList = null;
-			if (ossMaster.getIncludeCpes() != null) {
-				includeCpeList = new ArrayList<>(Arrays.asList(ossMaster.getIncludeCpes()));
+			if (ossMaster.getSearchIncludeCpes() == null && !isEmpty(ossMaster.getSearchIncludeCpe())) {
+				ossMaster.setSearchIncludeCpes(ossMaster.getSearchIncludeCpe().split(","));
+			}
+			if (ossMaster.getSearchIncludeCpes() != null) {
+				includeCpeList = new ArrayList<>(Arrays.asList(ossMaster.getSearchIncludeCpes()));
 			}
 			List<String> excludeCpeList = null;
-			if (ossMaster.getExcludeCpes() != null) {
-				excludeCpeList = new ArrayList<>(Arrays.asList(ossMaster.getExcludeCpes()));
+			if (ossMaster.getSearchExcludeCpes() == null && !isEmpty(ossMaster.getSearchExcludeCpe())) {
+				ossMaster.setSearchExcludeCpes(ossMaster.getSearchExcludeCpe().split(","));
+			}
+			if (ossMaster.getSearchExcludeCpes() != null) {
+				excludeCpeList = new ArrayList<>(Arrays.asList(ossMaster.getSearchExcludeCpes()));
 			}
 			List<String> ossVersionAliasWithColon = new ArrayList<>();
 			List<String> ossVersionAliasWithoutColon = new ArrayList<>();
+			
+			if (!isEmpty(ossMaster.getOssVersionAlias()) && ossMaster.getOssVersionAliases() == null) {
+				ossMaster.setOssVersionAliases(ossMaster.getOssVersionAlias().split(","));
+			}
 			
 			if (ossMaster.getOssVersionAliases() != null) {
 				for (String alias : ossMaster.getOssVersionAliases()) {
@@ -4579,28 +4856,20 @@ public class OssServiceImpl extends CoTopComponent implements OssService {
 			ossVersionAliasWithoutColon.add(isEmpty(ossMaster.getOssVersion()) ? "-" : ossMaster.getOssVersion());
 			param.setOssVersionAliases(ossVersionAliasWithoutColon.toArray(new String[ossVersionAliasWithoutColon.size()]));
 			
+			if (CollectionUtils.isNotEmpty(excludeCpeList)) {
+				generateExcludeCpeParam(param, excludeCpeList, excludeCpeEnvironmentList);
+			}
+			
 			if (inCpeMatchFlag) {
-				List<Map<String, Object>> includeVendorProductInfoList = null;
-				List<Map<String, Object>> excludeVendorProductInfoList = null;
-				
-				if (includeCpeList != null && !includeCpeList.isEmpty()) {
-					generateIncludeCpeParam(param, includeCpeList, includeCpeEnvironmentList);
-					includeVendorProductInfoList = vulnerabilityMapper.selectVendorProductByIncludeCpeInfo(param);
-				}
-				
-				if (excludeCpeList != null && !excludeCpeList.isEmpty()) {
-					generateExcludeCpeParam(param, excludeCpeList, excludeCpeEnvironmentList);
-					excludeVendorProductInfoList = vulnerabilityMapper.selectVendorProductByExcludeCpeInfo(param);
-				}
-				
 				List<Map<String, Object>> filteredVendorProductInfoList = new ArrayList<>();
 				
+				if (CollectionUtils.isNotEmpty(includeCpeList)) {
+					generateIncludeCpeParam(param, includeCpeList, includeCpeEnvironmentList);
+				}
+				List<Map<String, Object>> includeVendorProductInfoList = vulnerabilityMapper.selectVendorProductByIncludeCpeInfo(param);
+				
 				if (includeVendorProductInfoList != null && !includeVendorProductInfoList.isEmpty()) {
-					if (excludeVendorProductInfoList != null && !excludeVendorProductInfoList.isEmpty()) {
-						generateIncludeCpeMatchList(includeVendorProductInfoList, excludeVendorProductInfoList, includeCpeEnvironmentList, filteredVendorProductInfoList, isNoVersion);
-					} else {
-						generateIncludeCpeMatchList(includeVendorProductInfoList, null, includeCpeEnvironmentList, filteredVendorProductInfoList, isNoVersion);
-					}
+					generateIncludeCpeMatchList(includeVendorProductInfoList, null, includeCpeEnvironmentList, filteredVendorProductInfoList, isNoVersion);
 				}
 				
 				if (filteredVendorProductInfoList != null && !filteredVendorProductInfoList.isEmpty()) {
@@ -4640,21 +4909,13 @@ public class OssServiceImpl extends CoTopComponent implements OssService {
 			}
 			
 			if (list != null) {
-				if (!CoConstDef.FLAG_YES.equals(avoidNull(param.getVulnerabilityCheckFlag()))) {
-					list = checkVulnData(list, ossMaster.getOssNicknames());
-				}
+//				if (!CoConstDef.FLAG_YES.equals(avoidNull(param.getVulnerabilityCheckFlag()))) {
+//					list = checkVulnData(list, ossMaster.getOssNicknames());
+//				}
 				list = list.stream().filter(CommonFunction.distinctByKey(e -> e.getCveId())).collect(Collectors.toList());
-				int idx = 1;
-				for (Vulnerability vuln : list) {
-					if (idx > 5) {
-						break;
-					}
-					convertList.add(vuln);
-					idx++;
-				}
 			}
 		} catch (Exception e) {
-			log.error(e.getMessage());
+			log.error(e.getMessage(), e);
 		}
 		
 		ossMaster.setOssNameTemp(null);
@@ -4666,11 +4927,12 @@ public class OssServiceImpl extends CoTopComponent implements OssService {
 			ossMaster.setOssVersion("");
 		}
 		
-		return convertList;
+		return list;
 	}
 
-	private List<Vulnerability> vulnDataForNotIncludeCpeMatch(Boolean convertFlag, OssMaster ossMaster, String[] nicknameList, List<String> convertNameList, List<String> dashOssNameList, OssMaster param) {
+	private List<Vulnerability> vulnDataForNotIncludeCpeMatch(Boolean convertFlag, OssMaster ossMaster, String[] nicknameList, Set<String> convertNameList, Set<String> dashOssNameList, OssMaster param) {
 		List<Vulnerability> list = new ArrayList<>();
+		boolean hasNoVersion = false;
 		
 		if ("N/A".equals(ossMaster.getOssVersion()) || isEmpty(ossMaster.getOssVersion())) {
 			param.setOssVersion("-");
@@ -4691,10 +4953,6 @@ public class OssServiceImpl extends CoTopComponent implements OssService {
 				dashOssNameList.add(nick);
 			}
 			if (nick.contains(" ")) {
-				if (!convertFlag) {
-					convertNameList = new ArrayList<>();
-					convertFlag = true;
-				}
 				convertNameList.add(nick.replaceAll(" ", "_"));
 			}
 		}
@@ -4710,10 +4968,22 @@ public class OssServiceImpl extends CoTopComponent implements OssService {
 			param.setDashOssNameList(dashOssNameList.toArray(new String[dashOssNameList.size()]));
 		}
 		
-		list = ossMapper.getOssVulnerabilityList2(param);
+		if (ossMaster.getSearchExcludeCpes() != null) {
+			param.setExcludeCpes(ossMaster.getSearchExcludeCpes());
+		}
+		
+		if (!isEmpty(param.getOssVersion()) && !param.getOssVersion().equals("-")) {
+			list = ossMapper.getOssVulnerabilityList2(param);
+		} else {
+			hasNoVersion = true;
+			list = ossMapper.getVulnerabilityInfoWithOutVer(param);
+		}
 		
 		if (ossMaster.getOssVersionAliases() != null) {
 			for (String ossVersionAlias : ossMaster.getOssVersionAliases()) {
+				if (isEmpty(ossVersionAlias) || ossVersionAlias.equals("-")) {
+					continue;
+				}
 				param.setOssVersion(ossVersionAlias);
 				List<Vulnerability> list2 = ossMapper.getOssVulnerabilityList2(param);
 				if (list2 != null && !list2.isEmpty()) {
@@ -4722,32 +4992,23 @@ public class OssServiceImpl extends CoTopComponent implements OssService {
 			}
 		}
 		
-		if (list != null && !list.isEmpty()) {
+		if (CollectionUtils.isNotEmpty(list)) {
 			list = list.stream().filter(CommonFunction.distinctByKey(e -> e.getCveId())).collect(Collectors.toList());
 			
-			List<String> includeCpeList = ossMapper.notExistsOssIncludeCpeListByOssCommonId(ossMaster);
-			List<Vulnerability> customList = new ArrayList<>();
-			
-			for (Vulnerability vuln : list) {
-				if (!includeCpeList.contains(vuln.getCriteria())) {
-					customList.add(vuln);
+			OssMaster includeCpeInfo = ossMapper.notExistsOssIncludeCpeListByOssCommonId(ossMaster);
+			if (includeCpeInfo != null) {
+				Set<String> includeCpeList = Arrays.stream(includeCpeInfo.getSearchIncludeCpe().split(",")).map(String::toUpperCase).collect(Collectors.toSet());
+				List<Vulnerability> customList = new ArrayList<>();
+				
+				for (Vulnerability vuln : list) {
+					String key = hasNoVersion ? vuln.getVendor() + "-" + vuln.getProduct(): vuln.getCriteria();
+					if (!includeCpeList.contains(key.toUpperCase())) {
+						customList.add(vuln);
+					}
 				}
+				
+				list = customList;
 			}
-			
-			list = customList;
-		}
-		
-		if (ossMaster.getExcludeCpes() != null) {
-			List<String> excludeCpeList = Arrays.asList(ossMaster.getExcludeCpes());
-			List<Vulnerability> customList = new ArrayList<>();
-			
-			for (Vulnerability vuln : list) {
-				if (!excludeCpeList.contains(vuln.getCriteria())) {
-					customList.add(vuln);
-				}
-			}
-			
-			list = customList;
 		}
 		
 		return list;
@@ -4771,17 +5032,34 @@ public class OssServiceImpl extends CoTopComponent implements OssService {
 	}
 
 	@Override
+	public List<Vulnerability> getMergedVulnerabilityList(OssMaster ossMaster) {
+		List<Vulnerability> combinedList = new ArrayList<>();
+	    
+		// 1. Fetch NVD vulnerabilities and set the initial source
+	    List<Vulnerability> nvdList = getOssVulnerabilityList2(ossMaster);
+	    if (CollectionUtils.isNotEmpty(nvdList)) {
+	        for (Vulnerability v : nvdList) {
+	        	v.setId(v.getCveId());
+	            v.setSource("NVD");
+	            v.setOssName(ossMaster.getOssName());
+	            v.setOssVersion(ossMaster.getOssVersion());
+	        }
+	        combinedList.addAll(nvdList);
+	    }
+		
+	    // Fetch OSV vulnerabilities and merge them with the existing list
+	    List<Vulnerability> finalFilteredVulnList = osvDataService.fetchOsvVulnerabilityData(ossMaster, combinedList);
+	    return finalFilteredVulnList;
+	}
+	
+	@Override
 	public List<String> getOssNicknameListWithoutOwn(OssMaster ossMaster, List<String> checkList, List<String> duplicatedList) {
 		if (checkList != null && checkList.size() > 0) {
 			List<OssMaster> ossNameCheckList = ossMapper.selectOssNameList();
-			ossNameCheckList = ossNameCheckList.stream()
-							.filter(e -> checkList.stream().anyMatch(Predicate.isEqual(e.getOssName())))
-							.collect(Collectors.toList());
+			ossNameCheckList = ossNameCheckList.stream().filter(e -> checkList.stream().anyMatch(Predicate.isEqual(e.getOssName()))).collect(Collectors.toList());
 						
 			List<OssMaster> ossNicknameCheckList = ossMapper.selectOssNicknameListWithoutOwn(ossMaster);
-			ossNicknameCheckList = ossNicknameCheckList.stream()
-								.filter(e -> checkList.stream().anyMatch(Predicate.isEqual(e.getOssNickname())))
-								.collect(Collectors.toList());
+			ossNicknameCheckList = ossNicknameCheckList.stream().filter(e -> checkList.stream().anyMatch(Predicate.isEqual(e.getOssNickname()))).collect(Collectors.toList());
 			
 			if (ossNameCheckList != null && ossNameCheckList.size() > 0) {
 				for (OssMaster om : ossNameCheckList) {
@@ -4813,6 +5091,9 @@ public class OssServiceImpl extends CoTopComponent implements OssService {
 		boolean isChangedName = (boolean) resMap.get("isChangedName");
 		boolean isDeactivateFlag = (boolean) resMap.get("isDeactivateFlag");
 		boolean isActivateFlag = (boolean) resMap.get("isActivateFlag");
+		if (isNew) {
+		    CoCodeManager.getInstance().refreshOssInfoByOssId(null, ossId);
+		}
 		
 		Map<String, List<OssMaster>> updateOssNameVersionDiffMergeObject = null;
 		if (resMap.containsKey("updateOssNameVersionDiffMergeObject")) {
@@ -4824,13 +5105,9 @@ public class OssServiceImpl extends CoTopComponent implements OssService {
 		if (CoConstDef.FLAG_YES.equals(ossMaster.getRenameFlag())) {
 			mailType = CoConstDef.CD_MAIL_TYPE_OSS_CHANGE_NAME;
 		} else if (isNew) {
-			mailType = isNewVersion
-					? CoConstDef.CD_MAIL_TYPE_OSS_REGIST_NEWVERSION
-					: CoConstDef.CD_MAIL_TYPE_OSS_REGIST;
+			mailType = isNewVersion ? CoConstDef.CD_MAIL_TYPE_OSS_REGIST_NEWVERSION : CoConstDef.CD_MAIL_TYPE_OSS_REGIST;
 		} else {
-			mailType = isChangedName
-					? CoConstDef.CD_MAIL_TYPE_OSS_CHANGE_NAME
-					: CoConstDef.CD_MAIL_TYPE_OSS_UPDATE;
+			mailType = isChangedName ? CoConstDef.CD_MAIL_TYPE_OSS_CHANGE_NAME : CoConstDef.CD_MAIL_TYPE_OSS_UPDATE;
 
 			if (isDeactivateFlag) {
 				mailType = CoConstDef.CD_MAIL_TYPE_OSS_DEACTIVATED;
@@ -4859,7 +5136,6 @@ public class OssServiceImpl extends CoTopComponent implements OssService {
 			}
 			
 			CoMailManager.getInstance().sendMail(mailBean);
-
 		} catch (Exception e) {
 			log.error("Failed to send mail:" + e.getMessage());
 		}
@@ -5170,11 +5446,27 @@ public class OssServiceImpl extends CoTopComponent implements OssService {
 				downloadLocation = downloadLocation.substring(4, downloadLocation.length());
 			}
 			for (String url : checkPurl) {
-				if (urlSearchSeq == -1 && downloadLocation.startsWith(url)) {
-					urlSearchSeq = seq;
-					break;
+				if (urlSearchSeq == -1) {
+					if (url.contains("pypi") && url.contains("/project/")) {
+						String[] parts = url.split("/project/");
+						String prefix = Pattern.quote(parts[0]);
+						Pattern pypiPattern = Pattern.compile("^" + prefix + "/(project|pypi)/");
+			            if (pypiPattern.matcher(downloadLocation).find()) {
+			                urlSearchSeq = seq;
+			                break;
+			            }
+					} else {
+						if (downloadLocation.startsWith(url)) {
+			                urlSearchSeq = seq;
+			                break;
+			            }
+					}
 				}
 				seq++;
+			}
+			if (urlSearchSeq == 12) {
+				downloadLocation = mavenUrlFormatter(downloadLocation);
+				urlSearchSeq = 11;
 			}
 			if (downloadLocation.contains(";")) {
 				downloadLocation = downloadLocation.split("[;]")[0];
@@ -5203,7 +5495,7 @@ public class OssServiceImpl extends CoTopComponent implements OssService {
 				}
 			}
 			
-			if (urlSearchSeq > -1) {
+			if (urlSearchSeq > -1 && urlSearchSeq < 20) {
 				Pattern p = generatePatternPurl(urlSearchSeq, downloadLocation);
 				Matcher m = p.matcher(downloadLocation);
 				
@@ -5214,7 +5506,7 @@ public class OssServiceImpl extends CoTopComponent implements OssService {
 			
 			PackageURL purl = null;
 			if (urlSearchSeq == -1 || urlSearchSeq == 16) {
-				purlString = "link:" + downloadLocation;
+				purlString = convertToGeneric(ossMaster);
 			} else {
 				String[] splitDownloadLocation = downloadLocation.split("/");
 				boolean addFlag = false;
@@ -5224,86 +5516,250 @@ public class OssServiceImpl extends CoTopComponent implements OssService {
 				try {
 					switch(urlSearchSeq) {
 						case 0: // github
-							purl = new PackageURL(StandardTypes.GITHUB, splitDownloadLocation[1], splitDownloadLocation[2], null, null, null);
+							if (splitDownloadLocation.length >= 3) {
+								purl = new PackageURL(StandardTypes.GITHUB, splitDownloadLocation[1], splitDownloadLocation[2], null, null, null);
+							} else {
+								errorFlag = true;
+							}
 							break;
 						case 1: // npm
 						case 2: // npm
 						case 3: // npm
-							if (downloadLocation.contains("/package/@")) {
-								addFlag = true;
+							if (splitDownloadLocation.length >= 3) {
+								if (downloadLocation.contains("/package/@")) {
+									addFlag = true;
+								}
+								purl = new PackageURL(StandardTypes.NPM, null, splitDownloadLocation[2], null, null, null);
+							} else {
+								errorFlag = true;
 							}
-							purl = new PackageURL(StandardTypes.NPM, null, splitDownloadLocation[2], null, null, null);
 							break;
 						case 4: // npm
 						case 5: // npm
 						case 6: // npm
 						case 7: // npm
 						case 8: // npm
-							if (downloadLocation.contains("/@")) {
-								addFlag = true;
+							if (splitDownloadLocation.length >= 2) {
+								if (downloadLocation.contains("/@")) {
+									addFlag = true;
+								}
+								purl = new PackageURL(StandardTypes.NPM, null, splitDownloadLocation[1], null, null, null);
+							} else {
+								errorFlag = true;
 							}
-							purl = new PackageURL(StandardTypes.NPM, null, splitDownloadLocation[1], null, null, null);
 							break;
 						case 9: // pypi
 						case 10: // pypi
-							purl = new PackageURL(StandardTypes.PYPI, null, splitDownloadLocation[2].replaceAll("_", "-"), null, null, null);
+							if (splitDownloadLocation.length >= 3) {
+								purl = new PackageURL(StandardTypes.PYPI, null, splitDownloadLocation[2].replaceAll("_", "-"), null, null, null);
+							} else {
+								errorFlag = true;
+							}
 							break;
 						case 11: // maven
 						case 12: // maven
-							purl = new PackageURL(StandardTypes.MAVEN, splitDownloadLocation[2], splitDownloadLocation[3], null, null, null);
+							if (splitDownloadLocation.length >= 4) {
+								purl = new PackageURL(StandardTypes.MAVEN, splitDownloadLocation[2], splitDownloadLocation[3], null, null, null);
+							} else {
+								errorFlag = true;
+							}
 							break;
 						case 13: // cocoapod
-							purl = new PackageURL("cocoapods", null, splitDownloadLocation[2], null, null, null);
+							if (splitDownloadLocation.length >= 3) {
+								purl = new PackageURL("cocoapods", null, splitDownloadLocation[2], null, null, null);
+							} else {
+								errorFlag = true;
+							}
 							break;
 						case 14: // gem
-							purl = new PackageURL(StandardTypes.GEM, null, splitDownloadLocation[2], null, null, null);
+							if (splitDownloadLocation.length >= 3) {
+								purl = new PackageURL(StandardTypes.GEM, null, splitDownloadLocation[2], null, null, null);
+							} else {
+								errorFlag = true;
+							}
 							break;
 						case 15: // go
-							int idx = 0;
-							for (String data : splitDownloadLocation) {
-								if (idx > 1) {
-									namespace += data + "/";
+							try {
+								String goPath = downloadLocation.split("[?#]", 2)[0];
+								goPath = goPath.replaceAll("(?i)%40", "@");
+
+								String[] goPathSegments = goPath.split("/", -1);
+								List<String> goPackagePath = new ArrayList<>();
+
+								// Skip domain and remove version or revision information
+								for (int i = 1; i < goPathSegments.length; i++) {
+									String segment = goPathSegments[i].trim();
+
+									if (segment.isEmpty()) {
+										continue;
+									}
+
+									int versionIdx = segment.indexOf("@");
+									if (versionIdx > -1) {
+										segment = segment.substring(0, versionIdx);
+									}
+
+									if (segment.isEmpty()) {
+										errorFlag = true;
+										break;
+									}
+
+									goPackagePath.add(segment);
 								}
-								idx++;
+
+								if (!errorFlag && goPackagePath.size() >= 2) {
+									String name = goPackagePath.get(goPackagePath.size() - 1);
+									namespace = String.join("/", goPackagePath.subList(0, goPackagePath.size() - 1));
+									purl = new PackageURL(StandardTypes.GOLANG, namespace, name, null, null, null);
+								} else {
+									errorFlag = true;
+								}
+							} catch (Exception e) {
+								log.error("Go PURL generation failed: {}", e.getMessage());
+								errorFlag = true;
 							}
-							namespace = namespace.substring(0, namespace.length()-1);
-							purl = new PackageURL(StandardTypes.GOLANG, splitDownloadLocation[1]);
 							
 							break;
 						case 17:
-							purl = new PackageURL("pub", null, splitDownloadLocation[2], null, null, null);
+							if (splitDownloadLocation.length >= 3) {
+								purl = new PackageURL("pub", null, splitDownloadLocation[2], null, null, null);
+							} else {
+								errorFlag = true;
+							}
 							break;
 						case 18:
-							purl = new PackageURL(StandardTypes.CARGO, null, splitDownloadLocation[2], null, null, null);
+							if (splitDownloadLocation.length >= 3) {
+								purl = new PackageURL(StandardTypes.CARGO, null, splitDownloadLocation[2], null, null, null);
+							} else {
+								errorFlag = true;
+							}
 							break;
 						case 19:
-							purl = new PackageURL(StandardTypes.NUGET, null, splitDownloadLocation[2], null, null, null);
+							if (splitDownloadLocation.length >= 3) {
+								purl = new PackageURL(StandardTypes.NUGET, null, splitDownloadLocation[2], null, null, null);
+							} else {
+								errorFlag = true;
+							}
+							break;
+						case 20:
+							try {
+								URI uri = new URI(ossMaster.getDownloadLocation());
+						        String repoUrl = uri.getScheme() + "://" + uri.getHost();
+						        String fragment = uri.getFragment();
+						        if (fragment == null || !fragment.contains(":")) {
+						        	errorFlag = true;
+						        }
+						        if (!errorFlag) {
+						        	String[] parts = fragment.split(":");
+						        	namespace = parts[0];
+							        String name = parts[1];
+							        purlString = String.format("pkg:maven/%s/%s?repository_url=%s", namespace, name, repoUrl);
+						        }
+							} catch (Exception e) {
+								log.error("PURL generation failed: {}", e.getMessage());
+						        errorFlag = true;
+							}
+							break;
+						case 21:
+							try {
+						        URL url = new URL(ossMaster.getDownloadLocation());
+						        String repoUrl = url.getProtocol() + "://" + url.getHost();
+						        if (splitDownloadLocation != null && splitDownloadLocation.length >= 4) {
+						            int artifactIdx = splitDownloadLocation.length - 3;
+						            String artifactId = splitDownloadLocation[artifactIdx];
+						            String groupId = java.util.Arrays.stream(splitDownloadLocation, 2, artifactIdx).filter(s -> !s.isEmpty()).collect(java.util.stream.Collectors.joining("."));
+						            purlString = String.format("pkg:maven/%s/%s?repository_url=%s", groupId, artifactId, repoUrl);
+						        } else {
+						            errorFlag = true;
+						        }
+						    } catch (Exception e) {
+						        log.error("PURL generation failed: {}", e.getMessage());
+						        errorFlag = true;
+						    }
+							break;
+						case 22:
+							try {
+								URI uri = new URI(ossMaster.getDownloadLocation());
+						        String path = uri.getPath();
+						        String[] segments = path.split("/");
+						        int len = segments.length;
+						        
+						        if (len < 5) {
+						        	errorFlag = true;
+						        }
+						        
+						        if (!errorFlag) {
+						        	String artifactId = segments[len - 3];
+							        StringBuilder groupIdBuilder = new StringBuilder();
+							        int startIdx = -1;
+							        for (int i = 0; i < len; i++) {
+							            if ("maven2".equals(segments[i])) {
+							                startIdx = i + 1;
+							                break;
+							            }
+							        }
+							        if (startIdx != -1) {
+							            for (int i = startIdx; i < len - 3; i++) {
+							                if (groupIdBuilder.length() > 0) {
+							                    groupIdBuilder.append(".");
+							                }
+							                groupIdBuilder.append(segments[i]);
+							            }
+							        }
+							        String groupId = groupIdBuilder.toString();
+							        String repoUrl = "https://maven.google.com";
+							        purlString = String.format("pkg:maven/%s/%s?repository_url=%s", groupId, artifactId, repoUrl);
+						        }
+							} catch (Exception e) {
+								log.error("PURL generation failed: {}", e.getMessage());
+						        errorFlag = true;
+							}
+							break;
+						case 23:
+							try {
+								if (splitDownloadLocation.length >= 5 && "source".equals(splitDownloadLocation[2])) {
+						            String packageName = splitDownloadLocation[4].replaceAll("_", "-");
+						            purl = new PackageURL(StandardTypes.PYPI, null, packageName, null, null, null);
+						        } else {
+						            errorFlag = true;
+						        }
+							} catch (Exception e) {
+						        log.error("PURL generation failed for pythonhosted: {}", e.getMessage());
+						        errorFlag = true;
+						    }
 							break;
 						default:
 							break;
 					}
 				} catch (Exception e) {
 					errorFlag = true;
-					log.error("failed to generate purl download location : {}, link generate purl {}", downloadLocation, "link:" + downloadLocation);
+					log.debug("failed to generate purl download location : {}, link generate purl {}", downloadLocation, "link:" + downloadLocation);
 				}
 				
 				if (errorFlag) {
-					purlString = "link:" + downloadLocation;
+					purlString = convertToGeneric(ossMaster);
 				} else {
 					if (purl != null) {
 						purlString = purl.toString();
-						if (urlSearchSeq == 15) {
-							purlString += namespace + subPath;
-						} else {
+						if (urlSearchSeq != 15) {
 							if (addFlag) {
-								if (urlSearchSeq == 1) {
-									if (splitDownloadLocation.length > 3) {
-										purlString += "/" + splitDownloadLocation[3];
-									}
-								} else {
-									if (splitDownloadLocation.length > 2) {
-										purlString += "/" + splitDownloadLocation[2];
-									}
+								switch(urlSearchSeq) {
+									case 1:
+									case 2:
+									case 3:
+										if (splitDownloadLocation.length > 3) {
+											purlString += "/" + splitDownloadLocation[3];
+										}
+										break;
+									case 4:
+									case 5:
+									case 6:
+									case 7:
+									case 8:
+										if (splitDownloadLocation.length > 2) {
+											purlString += "/" + splitDownloadLocation[2];
+										}
+										break;
 								}
 							}
 						}
@@ -5315,6 +5771,126 @@ public class OssServiceImpl extends CoTopComponent implements OssService {
 		return purlString;
 	}
 	
+	private String convertToGeneric(OssMaster ossMaster) {
+        String encodedName = encodeByRule(ossMaster.getOssName(), true);
+        String encodedUrl = encodeDownloadLocation(ossMaster.getDownloadLocation());
+        return String.format("pkg:generic/%s?download_url=%s", encodedName, encodedUrl);
+	}
+
+	private String encodeDownloadLocation(String url) {
+		if (isEmpty(url)) {
+			return "";
+		}
+
+		String protocol = "";
+	    String remainder = url.toLowerCase();
+
+	    int protocolIndex = remainder.indexOf("://");
+	    if (protocolIndex != -1) {
+	        protocol = remainder.substring(0, protocolIndex + 3);
+	        remainder = remainder.substring(protocolIndex + 3);
+	    }
+
+	    return protocol + Arrays.stream(remainder.split("/", -1)).map(segment -> encodeByRule(segment, false)).collect(Collectors.joining("/"));
+	}
+
+	private String encodeByRule(String inputStr, boolean isFullEncode) {
+		if (isEmpty(inputStr)) {
+            return "";
+        }
+		String result = inputStr.toLowerCase().replace(":", "%3A").replace("@", "%40").replace("?", "%3f").replace("=", "%3d").replace("&", "%26").replace("#", "%23").replace(" ", "%20");
+	    if (isFullEncode) {
+	        result = result.replace("/", "%2F");
+	    }
+	    return result;
+	}
+
+	private String downloadUrlFormatterForMaven(String downloadLocation) {
+		if (isEmpty(downloadLocation)) {
+			return "";
+		}
+
+		String protocol = "";
+	    if (downloadLocation.contains("://")) {
+	        protocol = downloadLocation.split("://")[0] + "://";
+	    }
+		
+	    if (downloadLocation.contains("#")) {
+	        String fragment = downloadLocation.split("#")[1];
+	        return protocol + "mvnrepository.com/artifact/" + fragment.replace(":", "/");
+	    }
+
+	    String[] startKeywords = {"maven2/", "milestone/", "android/", "web/"};
+	    String path = downloadLocation;
+
+	    for (String keyword : startKeywords) {
+	        if (path.contains(keyword)) {
+	            path = path.substring(path.indexOf(keyword) + keyword.length());
+	            break;
+	        }
+	    }
+
+	    if (path.equals(downloadLocation)) {
+	        path = path.substring(path.indexOf("/") + 1);
+	    }
+
+	    String[] parts = path.split("/");
+	    if (parts.length < 3) {
+	    	return downloadLocation;
+	    }
+
+	    String lastPart = parts[parts.length - 1];
+	    boolean isFile = lastPart.contains(".") && (lastPart.endsWith(".zip") || lastPart.endsWith(".jar") || lastPart.endsWith(".pom") || lastPart.endsWith(".xml"));
+
+	    int versionIndex = isFile ? parts.length - 2 : parts.length - 1;
+	    int artifactIdIndex = versionIndex - 1;
+
+	    StringBuilder groupId = new StringBuilder();
+	    for (int i = 0; i < artifactIdIndex; i++) {
+	        if (i > 0) {
+	        	groupId.append(".");
+	        }
+	        groupId.append(parts[i]);
+	    }
+	    String artifactId = parts[artifactIdIndex];
+	    return protocol + "mvnrepository.com/artifact/" + groupId.toString() + "/" + artifactId;
+	}
+	
+	private String mavenUrlFormatter(String downloadLocation) {
+        String path = downloadLocation.split("maven2/")[1];
+        path = path.replaceAll("/+$", "");
+        
+        String[] parts = path.split("/");
+        
+        String artifactId;
+        int artifactIndex;
+        
+        if (parts.length >= 2 && isVersion(parts[parts.length - 1])) {
+            artifactIndex = parts.length - 2;
+        } else if (parts.length >= 3 && isVersion(parts[parts.length - 2])) {
+            artifactIndex = parts.length - 3;
+        } else {
+            artifactIndex = parts.length - 1;
+        }
+        
+        artifactId = parts[artifactIndex];
+        
+        StringBuilder groupIdBuilder = new StringBuilder();
+        for (int i = 0; i < artifactIndex; i++) {
+            if (i > 0) {
+                groupIdBuilder.append(".");
+            }
+            groupIdBuilder.append(parts[i]);
+        }
+        
+        String groupId = groupIdBuilder.toString();
+        return "mvnrepository.com/artifact/" + groupId + "/" + artifactId;
+	}
+
+	private boolean isVersion(String value) {
+		return value.matches("^[0-9].*");
+	}
+
 	private Pattern generatePatternPurl(int urlSearchSeq, String downloadlocationUrl) {
 		Pattern p = null;
 		switch(urlSearchSeq) {
@@ -5344,10 +5920,10 @@ public class OssServiceImpl extends CoTopComponent implements OssService {
 				p = Pattern.compile("((http|https)://npmjs.(org|com)/([^/]+))");
 				break;
 			case 9: // pypi
-				p = Pattern.compile("((http|https)://pypi.python.org/project/([^/]+))");
+				p = Pattern.compile("((http|https)://pypi.python.org/(project|pypi)/([^/]+))");
 				break;
 			case 10: // pypi
-				p = Pattern.compile("((http|https)://pypi.org/project/([^/]+))");
+				p = Pattern.compile("((http|https)://pypi.org/(project|pypi)/([^/]+))");
 				break;
 			case 11: // maven
 				p = Pattern.compile("((http|https)://mvnrepository.com/artifact/([^/]+)/([^/]+))");
@@ -5385,9 +5961,17 @@ public class OssServiceImpl extends CoTopComponent implements OssService {
 
 	@Override
 	public void setOssAnalysisStatus(String prjId) {
+		setOssAnalysisStatus(prjId, loginUserName(), null);
+	}
+
+	@Override
+	public void setOssAnalysisStatus(String prjId, String userId, Integer jobSeq) {
 		OssMaster ossBean = new OssMaster();
 		ossBean.setPrjId(prjId);
-		ossBean.setCreator(loginUserName());
+		ossBean.setCreator(userId);
+		if (jobSeq != null) {
+			ossBean.setJobSeq(String.valueOf(jobSeq));
+		}
 		ossMapper.setOssAnalysisStatus(ossBean);
 	}
 
@@ -5410,6 +5994,242 @@ public class OssServiceImpl extends CoTopComponent implements OssService {
 
 	@Override
 	public OssMaster getOssVulnerabilityInfo(OssMaster ossMaster) {
+		if (!isEmpty(ossMaster.getIncludeCpe())) {
+			List<String> includeCpeList = new ArrayList<>();
+			for (String includeCpe : ossMaster.getIncludeCpe().split(",")) {
+				String[] splitIncludeCpe = includeCpe.split(":");
+				if (splitIncludeCpe.length > 2 && splitIncludeCpe.length == 13) {
+					includeCpeList.add(splitIncludeCpe[3] + ":" + splitIncludeCpe[4]);
+				} else {
+					includeCpeList.add(includeCpe);
+				}
+			}
+			if (!includeCpeList.isEmpty()) {
+				ossMaster.setIncludeCpes(includeCpeList.toArray(new String[includeCpeList.size()]));
+			}
+		}
+		if (!isEmpty(ossMaster.getExcludeCpe())) {
+			List<String> excludeCpeList = new ArrayList<>();
+			for (String excludeCpe : ossMaster.getExcludeCpe().split(",")) {
+				String[] splitExcludeCpe = excludeCpe.split(":");
+				if (splitExcludeCpe.length > 2 && splitExcludeCpe.length == 13) {
+					excludeCpeList.add(splitExcludeCpe[3] + ":" + splitExcludeCpe[4]);
+				} else {
+					excludeCpeList.add(excludeCpe);
+				}
+			}
+			if (!excludeCpeList.isEmpty()) {
+				ossMaster.setExcludeCpes(excludeCpeList.toArray(new String[excludeCpeList.size()]));
+			}
+		}
+		if (!isEmpty(ossMaster.getOssVersionAlias())) {
+			String[] ossVersionAliases = Arrays.stream(ossMaster.getOssVersionAlias().split(",")).map(String::trim).toArray(String[]::new);
+			ossMaster.setOssVersionAliases(ossVersionAliases);
+		}
 		return ossMapper.getOssVulnerabilityInfo(ossMaster);
+	}
+
+	@Override
+	public Map<String, OssMaster> checkExistsOssNicknameBulk(List<String> ossNicknames) {
+		Map<String, OssMaster> rtnMap = new HashMap<>();
+		List<OssMaster> nicknameBulkList = ossMapper.checkExistsOssNicknameBulk(ossNicknames);
+		for (OssMaster bean : nicknameBulkList) {
+			rtnMap.put(bean.getOssName().toUpperCase(), bean);
+		}
+		return rtnMap;
+	}
+
+	@Override
+	public Map<String, Map<String, String>> checkExistsUrlBulk(Map<String, String> urls, boolean isDownloadLocation) {
+		Map<String, Map<String, String>> rtnMap = new HashMap<>();
+		List<String> processedUrls = new ArrayList<>(urls.values());
+	    if (processedUrls.isEmpty()) {
+	    	return rtnMap;
+	    }
+	    
+		List<OssMaster> urlsBulkList = null;
+		if (isDownloadLocation) {
+			urlsBulkList = ossMapper.checkExistsOssDownloadLocationBulk(processedUrls);
+		} else {
+			urlsBulkList = ossMapper.checkExistsHomepageBulk(processedUrls);
+		}
+		if (CollectionUtils.isNotEmpty(urlsBulkList)) {
+			for (OssMaster master : urlsBulkList) {
+				String dbUrl = "";
+				if (isDownloadLocation) {
+					dbUrl = master.getDownloadLocation();
+				} else {
+					dbUrl = master.getHomepage();
+				}
+		        for (Map.Entry<String, String> entry : urls.entrySet()) {
+		            String originUrl = entry.getKey();
+		            String processedUrl = entry.getValue();
+		            
+		            if (dbUrl.contains(processedUrl) || processedUrl.contains(dbUrl)) {
+		                Map<String, String> info = new HashMap<>();
+		                info.put("ossName", master.getOssName());
+		                info.put("sortOrder", master.getSOrder());
+		                rtnMap.put(originUrl, info);
+		            }
+		        }
+		    }
+		}
+		return rtnMap;
+	}
+
+	@Override
+	public List<String> selectAnalysisListWithoutCoReviewer(String prjId) {
+		return ossMapper.selectAnalysisListWithoutCoReviewer(prjId);
+	}
+
+	@Override
+	public void updateAnalysisComments(String componentId, String prjId, String comments, String commentsFlag) {
+		ossMapper.updateAnalysisComments(componentId, prjId, comments, commentsFlag);
+	}
+
+	@Override
+	public OssAnalysis selectOssAnalysisOne(String componentId) {
+		return ossMapper.selectOssAnalysisOne(componentId);
+	}
+
+	@Override
+	public void updateOssAnalysis(String ossName, String ossVersion, String jobSeq, String ossId) {
+		// UPDATE ENT_ANALYSIS_JOB_DETAILS
+		ossMapper.updateEntAnalysisJobDetails(ossId, ossName, ossVersion, jobSeq);
+		// UPDATE OSS_VERSION
+		ossMapper.updateDivisionOssVersion(ossId, jobSeq);
+	}
+
+	@Override
+	public void updateOssVulnerabilityAndSendMail(Map<String, Object> map) {
+	    String ossId = String.valueOf(map.getOrDefault("ossId", ""));
+	    if (!isEmpty(ossId)) {
+	        boolean isVulnerabilityChanged = false;
+	        OssMaster beforeOssMaster = null;
+	        String beforeCveId = "";
+	        String beforeCvssScore = "";
+	        String beforeVulnType = "";
+	        if (map.containsKey("beforeBean")) {
+	            beforeOssMaster = (OssMaster)map.get("beforeBean");
+	        }
+
+	        OssMaster ossMaster = getOssInfo(ossId, true);
+	        List<Vulnerability> vulnInfoList = getMergedVulnerabilityList(ossMaster);
+	        Vulnerability vulnerability = null;
+	        if (CollectionUtils.isNotEmpty(vulnInfoList)) {
+	        	vulnerability = vulnInfoList.stream().filter(v -> !isEmpty(v.getCvssScore()) && CommonFunction.isBigDecimal(v.getCvssScore())).max(Comparator.comparing(v -> new BigDecimal(v.getCvssScore()))).orElse(null);
+	        }
+
+	        if (beforeOssMaster == null) {
+	            isVulnerabilityChanged = vulnerability != null;
+	        } else {
+	            beforeCveId = beforeOssMaster.getCveId();
+	            beforeCvssScore = beforeOssMaster.getCvssScore();
+	            beforeVulnType = beforeOssMaster.getVulnType();
+	            String afterCvssScore = vulnerability != null ? vulnerability.getCvssScore() : null;
+	            if (!isEmpty(beforeCvssScore) && !isEmpty(afterCvssScore)) {
+	                if (CommonFunction.isBigDecimal(beforeCvssScore) && CommonFunction.isBigDecimal(afterCvssScore)) {
+	                    isVulnerabilityChanged = (new BigDecimal(beforeCvssScore)).compareTo(new BigDecimal(afterCvssScore)) != 0;
+	                } else {
+	                    isVulnerabilityChanged = true;
+	                }
+	            } else {
+	                isVulnerabilityChanged = !isEmpty(beforeCvssScore) || !isEmpty(afterCvssScore);
+	            }
+	        }
+
+	        boolean isVulnMainInfoNull = false;
+	        if (isVulnerabilityChanged) {
+	            try {
+	                Map<String, Object> vulnMailInfo = new HashMap<String, Object>();
+	                String customCveId = "";
+	                String customCvssScore = "";
+	                if (!isEmpty(beforeCveId)) {
+	                    customCveId = beforeCveId + " -> ";
+	                }
+
+	                if (!isEmpty(beforeCvssScore)) {
+	                    customCvssScore = beforeCvssScore + " -> ";
+	                }
+
+	                if (vulnerability != null) {
+	                    String cveId = vulnerability.getCveId();
+	                    String source = vulnerability.getSource();
+	                    if (source.equalsIgnoreCase("NVD")) {
+	                        vulnMailInfo = vulnerabilityService.getCveInfo(cveId);
+	                    } else {
+	                        vulnMailInfo = osvDataService.getVulnerabilityInfo(cveId);
+	                    }
+
+	                    if (MapUtils.isNotEmpty(vulnMailInfo)) {
+	                    	String vulnSummary = Objects.toString(vulnMailInfo.get("VULN_SUMMARY"), "");
+	                        String cvssScore = Objects.toString(vulnMailInfo.get("CVSS_SCORE"), "0.0");
+	                        String publDate = Objects.toString(vulnMailInfo.get("PUBL_DATE"), "");
+	                        String modiDate = Objects.toString(vulnMailInfo.get("MODI_DATE"), "");
+	                        if (!isEmpty(publDate)) {
+	                            publDate = publDate.substring(0, 10);
+	                        }
+
+	                        if (!isEmpty(modiDate)) {
+	                            modiDate = modiDate.substring(0, 10);
+	                        }
+
+	                        customCveId = customCveId + cveId;
+	                        customCvssScore = customCvssScore + cvssScore;
+	                        if (!cvssScore.equals("0.0")) {
+	                            ossMaster.setVulnType(source);
+	                            ossMaster.setCveId(cveId);
+	                            ossMaster.setCvssScore(cvssScore);
+	                        }
+
+	                        if (!isEmpty(beforeCveId)) {
+	                            vulnMailInfo.put("TYPE_TO", source);
+	                        } else {
+	                            vulnMailInfo.put("TYPE", source);
+	                        }
+
+	                        vulnMailInfo.put("SOURCE", source);
+	                        vulnMailInfo.put("CVE_ID", customCveId);
+	                        vulnMailInfo.put("CVSS_SCORE", customCvssScore);
+	                        vulnMailInfo.put("PUBL_DATE", publDate);
+	                        vulnMailInfo.put("MODI_DATE", modiDate);
+	                        vulnMailInfo.put("VULN_SUMMARY", vulnSummary);
+	                        vulnerabilityMapper.updateOssVulnInfoNew(ossMaster);
+	                    } else {
+	                        isVulnMainInfoNull = true;
+	                    }
+	                } else {
+	                    customCveId = customCveId + "NONE";
+	                    customCvssScore = customCvssScore + "0.0";
+	                    vulnMailInfo.put("CVE_ID", customCveId);
+	                    vulnMailInfo.put("CVSS_SCORE", customCvssScore);
+	                    vulnMailInfo.put("VULN_SUMMARY", "");
+	                    vulnMailInfo.put("PUBL_DATE", "");
+	                    vulnMailInfo.put("MODI_DATE", "");
+	                    vulnerabilityMapper.deleteOssVulnInfo(ossId);
+	                }
+
+	                if (!isVulnMainInfoNull) {
+	                    CoCodeManager.getInstance().refreshOssInfoByOssId(beforeOssMaster, ossId);
+	                    if (!isEmpty(beforeCveId)) {
+	                        vulnMailInfo.put("TYPE", beforeVulnType);
+	                    }
+
+	                    vulnMailInfo.put("OSS_NAME", ossMaster.getOssName());
+	                    vulnMailInfo.put("OSS_VERSION", ossMaster.getOssVersion());
+	                    
+	                    CoMail mailBean = new CoMail(CoConstDef.CD_MAIL_TYPE_OSS_VULNERABILITIES_UPDATED);
+	                    mailBean.setParamOssId(ossId);
+	                    mailBean.setParamOssInfo(ossMaster);
+	                    mailBean.setParamMap(vulnMailInfo);
+	                    CoMailManager.getInstance().sendMail(mailBean);
+	                } else {
+	                    log.info("Skipped vulnerability update email because vulnMainInfo is null. OSS ID: {}", ossId);
+	                }
+	            } catch (Exception e) {
+	                log.error("Failed to send mail:" + e.getMessage());
+	            }
+	        }
+	    }
 	}
 }

@@ -61,7 +61,7 @@
 		       		if (e) {
 		       			var editorVal = $("#partnerRejectEditor").summernote('code');
 		       			
-		       			if ("" != $(editorVal).text().trim() || $(editorVal).find('img').length > 0) {
+		       			if (hasEditorContent(editorVal)) {
 		       				var param = {status : 'PROG', partnerId : [[${detail.partnerId}]], userComment : replaceWithLink(editorVal)};
 
 		    				$.ajax({
@@ -186,7 +186,7 @@
 		               	}
 		               	
 		               	var editorVal = $("#partnerConfirmEditor").summernote('code');
-		       			if ("" != $(editorVal).text().trim() || $(editorVal).find('img').length > 0) {
+		       			if (hasEditorContent(editorVal)) {
 		       			} else {
 		       				editorVal = "";
 		       			}
@@ -346,6 +346,11 @@
 		mvEditTab : function () {
 			createTabInFrame(partnerId+'_3rdParty', '/partner/edit/' + [[${detail.partnerId}]]);
 		},
+		mvIdentification : function() {
+			if ([[${detail.partnerId}]] != null) {
+				createTabInFrame([[${detail.partnerId}]] + '_3rdParty_Identify', '/partner/identification/' + [[${detail.partnerId}]]);
+			}
+		},
 		deleteLicense : function(target){
 			$(target).parent().remove();
 		},
@@ -427,18 +432,18 @@
 				alertify.alert([[${@CommonFunction.getCustomMessage('msg.common.not.edit.status', 'REQUEST')}]], function(){});
 			} else {
 				var gridList = $("#list");
-		        var targetGird = "list";
+		        var targetGrid = "list";
 
 		        var selarrrow = gridList.jqGrid("getGridParam", "selarrrow");
 		        var rowCheckedArr = [];
 		        for(var i=0; i<selarrrow.length; i++){
-					if($("input:checkbox[id='jqg_" + targetGird + "_" + selarrrow[i] + "']").is(":checked")){
+					if($("input:checkbox[id='jqg_" + targetGrid + "_" + selarrrow[i] + "']").is(":checked")){
 						rowCheckedArr.push(selarrrow[i]);
 					}
 		        }
 
 		        if(rowCheckedArr.length > 0){
-		        	com_fn.exitCell(_mainLastsel, targetGird);
+		        	com_fn.exitCell(_mainLastsel, targetGrid);
 		            
 		            var _popup = null;
 
@@ -446,7 +451,7 @@
 		                _popup = window.open("", "bulkEditViewPartnerPopup", "width=850, height=380, toolbar=no, location=no, left=100, top=100, resizable=yes");
 
 		                $("#partnerBulkEditForm > input[name=rowId]").val(rowCheckedArr);
-						$("#partnerBulkEditForm > input[name=target]").val(targetGird);
+						$("#partnerBulkEditForm > input[name=target]").val(targetGrid);
 						$("#partnerBulkEditForm").submit();
 		                
 		                if(!_popup || _popup.closed || typeof _popup.closed=='undefined') {
@@ -457,7 +462,7 @@
 		                _popup = window.open("", "bulkEditViewPartnerPopup", "width=850, height=380, toolbar=no, location=no, left=100, top=100, resizable=yes");
 
 		                $("#partnerBulkEditForm > input[name=rowId]").val(rowCheckedArr);
-						$("#partnerBulkEditForm > input[name=target]").val(targetGird);
+						$("#partnerBulkEditForm > input[name=target]").val(targetGrid);
 						$("#partnerBulkEditForm").submit();
 		            }
 		        } else {

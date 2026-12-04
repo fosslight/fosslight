@@ -7,17 +7,22 @@ package oss.fosslight.api.controller.v2;
 
 import io.swagger.annotations.*;
 import lombok.RequiredArgsConstructor;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import oss.fosslight.CoTopComponent;
+import oss.fosslight.api.annotation.ApiCommonResponses;
+import oss.fosslight.api.doc.example.BatApiExampleConstants;
 import oss.fosslight.api.entity.CommonResult;
 import oss.fosslight.api.service.ResponseService;
 import oss.fosslight.api.service.RestResponseService;
 import oss.fosslight.common.CoCodeManager;
 import oss.fosslight.common.CoConstDef;
 import oss.fosslight.common.Url.APIV2;
+import oss.fosslight.domain.T2Users;
 import oss.fosslight.service.ApiBatService;
 import oss.fosslight.service.T2UserService;
 
@@ -25,8 +30,9 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-@Api(tags = {"7. Binary"})
+@Api(tags = {"07. Binary"}, description = " ")
 @RequiredArgsConstructor
+@ApiCommonResponses
 @RestController
 @RequestMapping(value = "/api/v2")
 @Profile(value = {"stage", "prod"})
@@ -38,7 +44,24 @@ public class ApiBatV2Controller extends CoTopComponent {
 
     private final ApiBatService apibatService;
 
-    @ApiOperation(value = "Search Binary List", notes = "Search Binary Information")
+    protected static final Logger log = LoggerFactory.getLogger("DEFAULT_LOG");
+    protected static final Logger auditLog = LoggerFactory.getLogger("apiaudit");
+
+    @ApiOperation(value = "Binary 정보 조회", notes = "fileName, tlsh, checksum 중 하나 이상을 사용하여 Binary 매칭 정보를 조회합니다. platformName, platformVersion, sourcePath는 추가 필터입니다.")
+    @ApiResponses({
+            @ApiResponse(
+                    code = 200,
+                    message = "성공",
+                    response = Map.class,
+                    examples = @Example(value = @ExampleProperty(mediaType = "application/json",
+                            value = BatApiExampleConstants.BINARY_INFO_SEARCH_SUCCESS_EXAMPLE))
+            ),
+            @ApiResponse(
+                    code = 400,
+                    message = "잘못된 요청 - fileName, tlsh, checksum 중 하나 이상 필수\n\n",
+                    examples = @Example(value = @ExampleProperty(mediaType = "application/json", value = "{\"message\": \"The parameter is invalid.\"}"))
+            )
+    })
     @GetMapping(value = {APIV2.FOSSLIGHT_API_BINARY_SEARCH})
     public ResponseEntity<Map<String, Object>> getBinaryInfo(
             @ApiParam(hidden=true) @RequestHeader String authorization,
@@ -50,7 +73,9 @@ public class ApiBatV2Controller extends CoTopComponent {
             @ApiParam(value = "Source Path", required = false) @RequestParam(required = false) String sourcePath) {
 
         // 사용자 인증
-        userService.checkApiUserAuth(authorization);
+        T2Users userInfo = userService.checkApiUserAuth(authorization);
+        auditLog.info("AUDIT event=API_ACCESS method=GET api=/api/v2{} actor={}",
+                APIV2.FOSSLIGHT_API_BINARY_SEARCH, userInfo.getUserId());
         Map<String, Object> resultMap = new HashMap<String, Object>();
         Map<String, Object> paramMap = new HashMap<String, Object>();
 

@@ -13,8 +13,10 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import oss.fosslight.CoTopComponent;
+import oss.fosslight.api.annotation.ApiCommonResponses;
 import oss.fosslight.api.service.RestResponseService;
 import oss.fosslight.common.Url.APIV2;
+import oss.fosslight.domain.T2Users;
 import oss.fosslight.service.ApiCodeService;
 import oss.fosslight.service.T2UserService;
 
@@ -22,8 +24,9 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-@Api(tags = {"6. Code v2"})
+@Api(tags = {"06. Code v2"}, description = " ")
 @RequiredArgsConstructor
+@ApiCommonResponses
 @RestController()
 @RequestMapping(value = "/api/v2")
 public class ApiCodeV2Controller extends CoTopComponent {
@@ -35,8 +38,27 @@ public class ApiCodeV2Controller extends CoTopComponent {
     private final ApiCodeService apiCodeService;
 
     protected static final Logger log = LoggerFactory.getLogger("DEFAULT_LOG");
+    protected static final Logger auditLog = LoggerFactory.getLogger("apiaudit");
 
-    @ApiOperation(value = "Search Code Info", notes = "Search Code Information")
+    @ApiOperation(value = "공통 코드 조회", notes = "codeType에 해당하는 활성 상세 코드를 조회합니다. detailValue를 지정하면 코드명에 포함된 값만 조회합니다.")
+    @ApiResponses({
+            @ApiResponse(
+                    code = 200,
+                    message = "성공",
+                    response = Map.class,
+                    examples = @Example(value = @ExampleProperty(mediaType = "application/json",
+                            value = "{\"content\":[{\"cdDtlNo\":\"101\",\"cdDtlNm\":\"LGE\"}]}"))
+            ),
+            @ApiResponse(
+                    code = 400,
+                    message = "잘못된 요청 - codeType 누락\n\n",
+                    examples = @Example(value = @ExampleProperty(mediaType = "application/json", value = "{\"error\":\"Bad Request\",\"message\":\"'codeType' parameter is missing or misspelled\"}"))
+            ),
+             @ApiResponse(
+                    code = 404,
+                    message = "조회 결과 없음 - 응답 body 없음"
+            )
+    })
     @GetMapping(value = {APIV2.FOSSLIGHT_API_CODE_SEARCH})
     public ResponseEntity<Map<String, Object>> getVulnerabilityData(
             @ApiParam(hidden=true) @RequestHeader String authorization,
@@ -44,18 +66,16 @@ public class ApiCodeV2Controller extends CoTopComponent {
             @ApiParam(value = "detail Value", required = false) @RequestParam(required = false) String detailValue) {
 
         // 사용자 인증
-        userService.checkApiUserAuth(authorization);
+        T2Users userInfo = userService.checkApiUserAuth(authorization);
+        auditLog.info("AUDIT event=API_ACCESS method=GET api=/api/v2{} actor={}",
+                APIV2.FOSSLIGHT_API_CODE_SEARCH, userInfo.getUserId());
         Map<String, Object> result = new HashMap<>();
 
-        try {
-            List<Map<String, Object>> contents = apiCodeService.getCodeList(codeType, detailValue);
-            if (contents.size() == 0) {
-                return ResponseEntity.notFound().build();
-            }
-            result.put("content", contents);
-            return ResponseEntity.ok(result);
-        } catch (Exception e) {
-            return responseService.errorResponse(HttpStatus.INTERNAL_SERVER_ERROR);
+        List<Map<String, Object>> contents = apiCodeService.getCodeList(codeType, detailValue);
+        if (contents.size() == 0) {
+            return ResponseEntity.notFound().build();
         }
+        result.put("content", contents);
+        return ResponseEntity.ok(result);
     }
 }

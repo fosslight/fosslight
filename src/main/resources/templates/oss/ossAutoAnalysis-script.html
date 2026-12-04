@@ -49,6 +49,108 @@ var evt_fn = {
 	}
 };
 
+function analysisReviewQuery() {
+	try {
+		return new URLSearchParams(window.location.search);
+	} catch (e) {
+		return new URLSearchParams();
+	}
+}
+
+function analysisDetailUrl(groupId) {
+	var url = '/oss/getAnalysisResultDetail/' + groupId;
+	var note = analysisReviewQuery().get('reviewNote') || '';
+	if (note) {
+		url += '?reviewNote=' + encodeURIComponent(note);
+	}
+	return url;
+}
+
+function stripGridWarning(value) {
+	// Remove only the diff/valid message the grid appends into a cell.
+	// Any other string, including values that contain "<", is returned as-is.
+	if (typeof value !== "string" || value.indexOf("<div") === -1) {
+		return value;
+	}
+	return value.replace(/<div\b[^>]*class="[^"]*\bretxt[bg]?\b[^"]*"[^>]*>[\s\S]*?<\/div>/gi, "");
+}
+
+function analysisRowsWithoutGridMessages() {
+	// Same order as a direct title double-click: drop warning nodes, then read.
+	// Put the warnings back so the list the user is looking at stays unchanged.
+	cleanErrMsg("ossList");
+	try {
+		return $("#ossList").getRowData();
+	} finally {
+		if (ossValidMsg) {
+			gridValidMsgNew(ossValidMsg, "ossList");
+		}
+		if (ossDiffMsg) {
+			gridDiffMsg(ossDiffMsg, "ossList");
+		}
+	}
+}
+
+function openAnalysisDetailFromQuery() {
+	if (window._reviewDetailOpened) {
+		return;
+	}
+	var targetId = analysisReviewQuery().get('gridId');
+	if (!targetId) {
+		return;
+	}
+	var rows = analysisRowsWithoutGridMessages();
+	var groupId = '';
+	for (var i = 0; i < rows.length; i++) {
+		if (String(rows[i].gridId) === String(targetId) || String(rows[i].groupId) === String(targetId)) {
+			groupId = rows[i].groupId || targetId;
+			break;
+		}
+	}
+	if (!groupId) {
+		return;
+	}
+	window._reviewDetailOpened = true;
+	var postData = rows.filter(function(cur) {
+		return cur.groupId == groupId;
+	});
+	for (var i = 0; i < postData.length; i++) {
+		Object.keys(postData[i]).forEach(function(key) {
+			postData[i][key] = stripGridWarning(postData[i][key]);
+		});
+		if (postData[i].licenseName) {
+			postData[i].licenseName = postData[i].licenseName.trim();
+		}
+		var gridRowData = $("#ossList").jqGrid('getLocalRow', postData[i].gridId);
+		if (gridRowData) {
+			postData[i].askalonoLicense = gridRowData.askalonoLicense || '';
+			postData[i].scancodeLicense = gridRowData.scancodeLicense || '';
+			postData[i].needReviewLicenseScanode = gridRowData.needReviewLicenseScanode || '';
+			postData[i].jobSeq = gridRowData.jobSeq || '';
+		}
+	}
+	$.ajax({
+		url : '/oss/setSessionAnalysisResultData',
+		dataType : 'json',
+		type : 'POST',
+		cache : false,
+		data : JSON.stringify({"dataString": JSON.stringify(postData), "groupId": groupId}),
+		contentType : 'application/json',
+		success : function(resultData) {
+			if (resultData) {
+				var popup = window.open(analysisDetailUrl(groupId), "OSS Auto Analysis Result Detail" + targetId, "width=1550, height=814, toolbar=no, location=no, resizable=yes, scrollbars=yes");
+				if (!popup || popup.closed || typeof popup.closed == 'undefined') {
+					alertify.alert([[#{msg.common.window.allowpopup}]], function(){});
+				}
+			}
+		},
+		error : function() {
+			window._reviewDetailOpened = false;
+			alertify.error([[#{msg.common.valid2}]], 0);
+		}
+	});
+}
+
 var Ctrl_fn = {
 	oldRowNum:20,
 	loadAnalysisResultGrid : function(){
@@ -186,6 +288,9 @@ var Ctrl_fn = {
 			height : '650px',
 			grouping:true,
 			autoencode: true,
+			// Inline edits stay in the browser. A real editurl posts the row to this
+			// page and leaves input markup in the cells Save sends.
+			editurl: 'clientArray',
 			groupingView:{
 				groupField:['groupId'],
 				groupColumnShow:[false]
@@ -256,6 +361,7 @@ var Ctrl_fn = {
 				        }
 				    }
 				}
+				openAnalysisDetailFromQuery();
 			},
 			beforeSelectRow: function(rowid){
 				if(lastSelection != undefined && rowid != lastSelection) {
@@ -553,39 +659,56 @@ var Ctrl_fn = {
 	setDuplicateUnCheck : function(target){
 		var name = $(target).attr("name");
 		var isChecked = $(target).prop("checked");
-		
-		$("[name='"+name+"']").attr("checked", false); // Row with the same group ID cannot be checked in more than one case.
-		
+
+		// .attr("checked") does not restore the live checked state, so the row
+		// the user just selected looks unchecked and Save skips it.
+		$("[name='"+name+"']").prop("checked", false);
+
 		if(isChecked){
-			$(target).attr("checked", true);
+			$(target).prop("checked", true);
 		}
+	},
+	checkedAnalysisRows : function(){
+		var rows = [];
+		$("#ossList input[type='checkbox'][name^='checkbox_']").each(function(){
+			if (!this.checked || this.disabled) {
+				return;
+			}
+			var rowId = $(this).closest("tr.jqgrow").attr("id");
+			if (rowId) {
+				rows.push({gridId: rowId});
+			}
+		});
+		return rows;
+	},
+	analysisRowForSave : function(rowId){
+		cleanErrMsg("ossList", rowId);
+		$("#ossList").jqGrid("saveRow", rowId);
+		var rowdata = $("#ossList").getRowData(rowId);
+		Object.keys(rowdata).forEach(function(key) {
+			var value = rowdata[key];
+			if (typeof value === "string" && value.indexOf("<div") !== -1) {
+				value = value.replace(/<div\b[^>]*class="[^"]*\bretxt[bg]?\b[^"]*"[^>]*>[\s\S]*?<\/div>/gi, "");
+			}
+			rowdata[key] = value;
+		});
+		return rowdata;
 	},
 	registOss : function(){
 		$("#loading_wrap_popup").show();
-		var checkedRows = $("#ossList").getRowData().reduce(function(arr, item){
-			if(item["checkbox"].indexOf("checked") > -1){
-		       arr.push(item);
-		    }
-
-		    return arr;
-		}, []);
+		var checkedRows = Ctrl_fn.checkedAnalysisRows();
 
 		// Imported only rows that selected checkbox.
 		var result = [];
 
 		// Check whether it's okay or not.
 		var hasChecked = false;
-		var gridObj = $("#ossList");
-		var gridStr = "ossList";
 
 		window.setTimeout(function(){
 			for (var i = 0; i < checkedRows.length; i++) { //Run as many times as row id.
 			    	var rowId = checkedRows[i].gridId;
-			    	var groupId = checkedRows[i].groupId;
-			    	
-			    	cleanErrMsg("ossList", rowId);
-			    	gridObj.jqGrid('saveRow',rowId);
-					var rowdata = $("#ossList").getRowData(rowId); // Obtained row data of the id.
+					var rowdata = Ctrl_fn.analysisRowForSave(rowId);
+			    	var groupId = rowdata.groupId;
 
 				    hasChecked = true;
 					
@@ -618,9 +741,9 @@ var Ctrl_fn = {
 							} else {
 								try {
 									$('#ossList').jqGrid('setCell', rowId, 'result', resultData.validMsg);
-			        			    $("#"+rowId + " > td > [type='checkbox']").attr("checked", false);
+			        			    $("#"+rowId + " > td > [type='checkbox']").prop("checked", true);
 
-			        			    if(resultData.validMsg.toUpperCase() == "FAIL") {
+			        			    if(resultData.validMsg && resultData.validMsg.toUpperCase() == "FAIL") {
 										if(typeof resultData.resultData.validMapResult !== "undefined" && typeof resultData.resultData.diffMapResult !== "undefined"){
 											var resultValidMap = resultData.resultData.validMapResult;
 					        			    var resultDiffMap = resultData.resultData.diffMapResult;
@@ -652,9 +775,8 @@ var Ctrl_fn = {
 				        			}
 								} catch(e) {
 									$('#ossList').jqGrid('setCell', rowId, 'result', "Failed");
-			        			    $("#"+rowId).addClass("excludeRow");
-			        			    $("#"+rowId + " > td > [type='checkbox']").attr({"disabled": true, "checked": false});
-			        			    
+			        			    $("#"+rowId + " > td > [type='checkbox']").prop("checked", true);
+
 									alertify.error(e);
 								}
 							}

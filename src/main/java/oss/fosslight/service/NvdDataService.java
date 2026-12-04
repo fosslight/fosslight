@@ -2,20 +2,26 @@ package oss.fosslight.service;
 
 import java.io.BufferedReader;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.math.BigDecimal;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.nio.charset.StandardCharsets;
 import java.security.cert.CertificateException;
 import java.security.cert.X509Certificate;
+import java.sql.Timestamp;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TimeZone;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 
 import javax.net.ssl.HostnameVerifier;
@@ -28,23 +34,27 @@ import javax.net.ssl.X509TrustManager;
 
 import org.apache.commons.collections.MapUtils;
 import org.apache.ibatis.session.ExecutorType;
+import org.apache.ibatis.session.ResultContext;
+import org.apache.ibatis.session.ResultHandler;
 import org.apache.ibatis.session.SqlSession;
 import org.apache.ibatis.session.SqlSessionFactory;
-import org.json.JSONObject;
-import org.json.JSONTokener;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.env.Environment;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.CollectionUtils;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 import lombok.extern.slf4j.Slf4j;
+import oss.fosslight.CoTopComponent;
+import oss.fosslight.common.CoConstDef;
 import oss.fosslight.common.CommonFunction;
 import oss.fosslight.repository.CodeMapper;
 import oss.fosslight.repository.NvdDataMapper;
@@ -53,7 +63,7 @@ import oss.fosslight.util.StringUtil;
 
 @Service("NvdDataService")
 @Slf4j
-public class NvdDataService {
+public class NvdDataService extends CoTopComponent {
 	static final Logger schlog = LoggerFactory.getLogger("SCHEDULER_LOG");
 	
 	private final String NVD_META_REST_URL = "https://services.nvd.nist.gov/rest/json/cpematch/2.0";
@@ -64,8 +74,8 @@ public class NvdDataService {
 	private static final String NVD_REST_BASE_URL = "https://services.nvd.nist.gov";
 	private static final String NVD_REST_CPE_MATCH_URL = "/rest/json/cpematch/2.0";
 	private static final String NVD_REST_CPE_URL = "/rest/json/cves/2.0";
-	private static final int API_MATCH_CHUNK_SIZE = 500;
-	private static final int API_CPE_CHUNK_SIZE = 2000;
+	private static final int API_MATCH_CHUNK_SIZE = 150; // 500;
+	private static final int API_CPE_CHUNK_SIZE = 1000; // 2000;
 	
 	private String lastModStartDate;
 	private String lastModEndDate;
@@ -77,10 +87,13 @@ public class NvdDataService {
 	@Autowired Environment env;
 	@Autowired SqlSessionFactory sqlSessionFactory;
 	
+	@Autowired
+    private NvdDataService self;
+	
 	public String executeNvdDataSync() throws IOException {
 		
 		// check initialize flag
-		if ("Y".equalsIgnoreCase(codeMapper.getCodeDtlNm("990", "100")) ) {
+		if (CoConstDef.FLAG_YES.equalsIgnoreCase(codeMapper.getCodeDtlNm("990", "100")) ) {
 			initializeFlag = true;
 		}
 
@@ -96,7 +109,8 @@ public class NvdDataService {
 		    String endTime = sdformat.format(cal.getTime());
 
 			Calendar mon = Calendar.getInstance();
-		    mon.add(Calendar.MONTH, -1);
+			mon.add(Calendar.DATE, -4); // Set start time (1 weeks ago from current time)
+//		    mon.add(Calendar.MONTH, -1);
 		    String startTime = sdformat.format(mon.getTime());
 
 			lastModStartDate = startTime + "%2B01:00";
@@ -137,10 +151,16 @@ public class NvdDataService {
 		}
 		
 		try {
-			nvdCveDataSyncJob(true);
+			self.nvdCveDataSyncJob(true);
 		} catch (Exception e) {
 			schlog.error(e.getMessage(), e);
 			return "93";
+		}
+		
+		try {
+			self.refreshNvdSearchMaster();
+		} catch (Exception e) {
+			schlog.error(e.getMessage(), e);
 		}
 		
 		return "00";
@@ -158,7 +178,6 @@ public class NvdDataService {
 		boolean httpsUrlConnectionFlag = false;
 
 		List<Map<String, Object>> vulnerabilities = null;
-		Map<String, Object> cveInfo = null;
 		List<Map<String, Object>> cpe_match_all = null;
 		List<String> cpe_match_running_on_with = null;
 		List<Map<String, Object>> cvePatchList = null;
@@ -198,45 +217,65 @@ public class NvdDataService {
 						vulnerabilities = (List<Map<String, Object>>) responseMap.get("vulnerabilities");
 						if (vulnerabilities != null) {
 							for (Map<String, Object> vulnerability : vulnerabilities) {
-								cveInfo = restApiCveDatajsonReader(vulnerability);
+								Map<String, Object> cveInfo = restApiCveDatajsonReader(vulnerability);
 								if (cveInfo == null || cveInfo.isEmpty()) {
 									continue;
 								}
                 
 								cveId = (String) cveInfo.get("cveId");
-								Map<String, Object> existCveInfo = mapper.selectOneCveInfoV3(cveInfo);
-								if (!MapUtils.isEmpty(existCveInfo)) {
-									String baseMetric = (String) cveInfo.get("baseMetric");
-									String existBaseMetric = (String) existCveInfo.get("baseMetric");
-									Map<String, Object> param = new HashMap<>();
-									param.put("cveId", cveInfo.get("cveId"));
-									boolean updateFlag = false;
-									if (StringUtil.isEmpty(existBaseMetric) && !StringUtil.isEmpty(baseMetric)) {
-										param.put("baseMetric", baseMetric);
-										param.put("cvssScore", Float.parseFloat((String) cveInfo.get("cvssScore")));
-										param.put("summary", (String) cveInfo.get("summary"));
-										param.put("modiDate", cveInfo.get("modiDate"));
-										updateFlag = true;
-									} else if (!StringUtil.isEmpty(baseMetric) && !StringUtil.isEmpty(existBaseMetric)) {
-										if (baseMetric.equals(existBaseMetric)) {
-											if (new BigDecimal(cveInfo.get("cvssScore").toString()).compareTo(new BigDecimal(existCveInfo.get("cvssScore").toString())) > 0
-													|| new BigDecimal(cveInfo.get("cvssScore").toString()).compareTo(new BigDecimal(existCveInfo.get("cvssScore").toString())) < 0) {
+								
+								if (!initializeFlag) {
+									Map<String, Object> existCveInfo = mapper.selectOneCveInfoV3(cveInfo);
+									if (!MapUtils.isEmpty(existCveInfo)) {
+										String baseMetric = (String) cveInfo.get("baseMetric");
+										String existBaseMetric = (String) existCveInfo.get("baseMetric");
+										
+										Timestamp modiDate = (Timestamp) cveInfo.get("modiDate");
+										Timestamp existModiDate = (Timestamp) existCveInfo.get("modiDate");
+										
+										Timestamp truncatedModiDate = modiDate != null ? Timestamp.valueOf(modiDate.toLocalDateTime().withNano(0)) : null;
+										Timestamp truncatedExistModiDate = existModiDate != null ? Timestamp.valueOf(existModiDate.toLocalDateTime().withNano(0)) : null;
+										boolean modiDateChanged = truncatedModiDate != null && (truncatedExistModiDate == null || truncatedModiDate.after(truncatedExistModiDate));
+										
+										Map<String, Object> param = new HashMap<>();
+										param.put("cveId", cveInfo.get("cveId"));
+										boolean updateFlag = false;
+										if (StringUtil.isEmpty(existBaseMetric) && !StringUtil.isEmpty(baseMetric)) {
+											param.put("baseMetric", baseMetric);
+											param.put("cvssScore", Float.parseFloat((String) cveInfo.get("cvssScore")));
+											param.put("summary", (String) cveInfo.get("summary"));
+											param.put("modiDate", cveInfo.get("modiDate"));
+											updateFlag = true;
+										} else if (!StringUtil.isEmpty(baseMetric) && !StringUtil.isEmpty(existBaseMetric)) {
+											if (baseMetric.equals(existBaseMetric)) {
+												if (new BigDecimal(cveInfo.get("cvssScore").toString()).compareTo(new BigDecimal(existCveInfo.get("cvssScore").toString())) > 0
+														|| new BigDecimal(cveInfo.get("cvssScore").toString()).compareTo(new BigDecimal(existCveInfo.get("cvssScore").toString())) < 0) {
+													param.put("baseMetric", baseMetric);
+													param.put("cvssScore", Float.parseFloat((String) cveInfo.get("cvssScore")));
+													param.put("summary", (String) cveInfo.get("summary"));
+													param.put("modiDate", cveInfo.get("modiDate"));
+													updateFlag = true;
+												}
+											} else {
 												param.put("baseMetric", baseMetric);
 												param.put("cvssScore", Float.parseFloat((String) cveInfo.get("cvssScore")));
 												param.put("summary", (String) cveInfo.get("summary"));
 												param.put("modiDate", cveInfo.get("modiDate"));
 												updateFlag = true;
 											}
-										} else {
+										}
+										if (!updateFlag && modiDateChanged) {
 											param.put("baseMetric", baseMetric);
 											param.put("cvssScore", Float.parseFloat((String) cveInfo.get("cvssScore")));
 											param.put("summary", (String) cveInfo.get("summary"));
 											param.put("modiDate", cveInfo.get("modiDate"));
 											updateFlag = true;
 										}
-									}
-									if (updateFlag) {
-										mapper.updateCveInfoV3(param);
+										if (updateFlag) {
+											mapper.updateCveInfoV3(param);
+										}
+									} else {
+										mapper.insertCveInfoV3Temp(cveInfo);
 									}
 								} else {
 									mapper.insertCveInfoV3Temp(cveInfo);
@@ -248,7 +287,7 @@ public class NvdDataService {
 									continue;
 								}
 								
-								List<String> matchCriteriaIdDuplicatedList = new ArrayList<>();
+								Set<String> matchCriteriaIdDuplicatedSet = new HashSet<>();
 
 								for (Map<String, Object> cpe_match_data : cpe_match_all) {
 									// 정보에서 Version Range 조건을 고려하여 Cpe match 정보로 부터 최종적요으로 적용할 모든 대상 cpe23uri를 취득한다.
@@ -260,14 +299,16 @@ public class NvdDataService {
 //								_matchNameParams.put("cpe23Uri", criteria);
 //								_matchNameParams.put("matchCriteriaId", matchCriteriaId);
 									
+									if (criteria.equalsIgnoreCase("cpe:2.3:a:pcre:pcre2:10.48:rc1:*:*:*:*:*:*")) {
+										continue;
+									}
 
 									// configurations의 operator (AND/OR)에 따라 동일한 CVE ID에 matchCriteriaId 가 여러번 등장할 수 있음
 									// FL-Hub에서는 operator 조건을 확인하지 않기 때문에, CVEID + matchCriteriaId를 PK로 사용하는 경우 중복 오류가 발생할 수 있음
 									// ex) https://services.nvd.nist.gov/rest/json/cves/2.0?cveId=CVE-2001-1104
-									if (matchCriteriaIdDuplicatedList.contains(cveId + "-" + matchCriteriaId)) {
+									if (!matchCriteriaIdDuplicatedSet.add(cveId + "-" + matchCriteriaId)) {
 										continue;
 									}
-									matchCriteriaIdDuplicatedList.add(cveId + "-" + matchCriteriaId);
 									
 									String versionStartIncluding = null;
 									String versionEndIncluding = null;
@@ -291,31 +332,32 @@ public class NvdDataService {
 //										_matchNameParams.put("versionEndExcluding", versionEndExcluding);
 									}
 
-//									matchNames = nvdDataMapper.selectNvdMatchList(_matchNameParams);
-//
-//									// 만약 cpe match에서 cpe23uri로 조회된 결과가 없을 경우 해당 cpe23uri 만 설정한다.
-//									if (matchNames == null || matchNames.isEmpty()) {
-//										log.warn("unmatchNames matchCriteriaId : {}, criteria : {}" , matchCriteriaId, criteria);
-//										// api 호출 여부 확인
-//										continue;
-//									}
-//
-//									// cpe23uri에서 product, version 정보를 추출한다.
-//									List<Map<String, String>> nvdDataV3TempList = new ArrayList<>();
-//									matchNames.forEach(cpe23uri -> {
-//										final String[] cpeInfoArr = cpe23uri.split(":");
-//
-//										final Map<String, String> _productInfo = new HashMap<>();
-//										_productInfo.put("cveId", cveId);
-//										_productInfo.put("vendor", cpeInfoArr[3]);
-//										_productInfo.put("product", cpeInfoArr[4]);
-//										_productInfo.put("version", cpeInfoArr[5]);
-//										nvdDataV3TempList.add(_productInfo);
-//									});
-//									
-//									if(!CollectionUtils.isEmpty(nvdDataV3TempList)) {
-//										mapper.insertBulkNvdDataV3Temp(nvdDataV3TempList);
-//									}
+									Set<String> matchNames = nvdDataMapper.selectNvdMatchList(matchCriteriaId);
+
+									// 만약 cpe match에서 cpe23uri로 조회된 결과가 없을 경우 해당 cpe23uri 만 설정한다.
+									if (matchNames == null || matchNames.isEmpty()) {
+										log.warn("unmatchNames matchCriteriaId : {}, criteria : {}" , matchCriteriaId, criteria);
+										// api 호출 여부 확인
+										continue;
+									}
+									
+									// CPE23URI를 250건씩 나누어 TEMP 테이블에 저장
+									final int batchSize = 250;
+									List<String> batchList = new ArrayList<>(batchSize);
+
+									for (String cpe23uri : matchNames) {
+									    batchList.add(cpe23uri);
+
+									    if (batchList.size() >= batchSize) {
+									        nvdDataMapper.insertNvdDataV3TempBatch(cveId, batchList);
+									        batchList.clear();
+									    }
+									}
+
+									// 마지막 잔여 데이터 저장
+									if (!batchList.isEmpty()) {
+									    nvdDataMapper.insertNvdDataV3TempBatch(cveId, batchList);
+									}
 									
 									final Map<String, String> configurationInsertParam = new HashMap<>();
 									configurationInsertParam.put("cveId", cveId);
@@ -374,7 +416,7 @@ public class NvdDataService {
 									cvePatchList = null;
 								}
 								
-								mapper.insertNvdDataV3Temp(cveId);
+//								mapper.insertNvdDataV3Temp(cveId);
 							}
 
 							sqlSession.flushStatements();
@@ -382,7 +424,7 @@ public class NvdDataService {
 						}
 					}
 				} else {
-					throw new RuntimeException("url connection attempts exceeded");
+					schlog.info("Failed to get data for index: {}/{}. Skipping to next chunk.", API_MATCH_CHUNK_SIZE*limitIndex, totalCnt);
 				}
 			}
 
@@ -691,6 +733,7 @@ public class NvdDataService {
 		if(totalCnt < API_MATCH_CHUNK_SIZE) {
 			totalCnt = API_MATCH_CHUNK_SIZE;
 		}
+		
 		try (SqlSession sqlSession = sqlSessionFactory.openSession(ExecutorType.BATCH, false)) {
 			NvdDataMapper mapper = sqlSession.getMapper(NvdDataMapper.class);
 
@@ -702,7 +745,6 @@ public class NvdDataService {
 			for(int limitIndex = 0; limitIndex <= totalCnt/API_MATCH_CHUNK_SIZE; limitIndex++) {
 				schlog.info("getNvdCpeMatchData in progress {}/{}", API_MATCH_CHUNK_SIZE*limitIndex, totalCnt);
 				
-				
 				for (int i = 0; i < 5; i++) {
 					responseMap = getDataForRestApiConnection(NVD_REST_BASE_URL + NVD_REST_CPE_MATCH_URL, API_MATCH_CHUNK_SIZE, API_MATCH_CHUNK_SIZE * limitIndex, 1);
 					httpsUrlConnectionFlag = (boolean) responseMap.get("connectionFlag");
@@ -710,7 +752,7 @@ public class NvdDataService {
 						break;
 					}
 				}
-
+				
 //				String searchUrl = MessageFormat.format(NVD_REST_CPE_MATCH_URL + "?resultsPerPage={0}&startIndex={1}", API_MATCH_CHUNK_SIZE, API_MATCH_CHUNK_SIZE*limitIndex);
 //				if (!initializeFlag) {
 //					searchUrl += "&lastModStartDate=" + lastModStartDate + "&lastModEndDate=" + lastModEndDate;
@@ -729,6 +771,10 @@ public class NvdDataService {
 									String matchCriteriaId = (String) matchString.get("matchCriteriaId");
 									String cpe23Uri = (String) matchString.get("criteria");
 
+									if (!isEmpty(cpe23Uri) && cpe23Uri.equalsIgnoreCase("cpe:2.3:a:pcre:pcre2:10.48:rc1:*:*:*:*:*:*")) {
+										continue;
+									}
+									
 									Map<String, Object> cpeMatchMap = new HashMap<>();
 									cpeMatchMap.put("matchCriteriaId", matchCriteriaId);
 									cpeMatchMap.put("cpe23Uri", cpe23Uri);
@@ -792,7 +838,7 @@ public class NvdDataService {
 						}
 					}
 				} else {
-					throw new RuntimeException("url connection attempts exceeded");
+					schlog.info("Failed to get data for index: {}/{}. Skipping to next chunk.", API_MATCH_CHUNK_SIZE*limitIndex, totalCnt);
 				}
 			}
 
@@ -846,38 +892,74 @@ public class NvdDataService {
 			httpsURLConnection = (HttpsURLConnection) url.openConnection();
 			httpsURLConnection.setRequestMethod("GET");
 			httpsURLConnection.addRequestProperty("x-api-key", NVD_API_KEY);
-			httpsURLConnection.setConnectTimeout(1000 * 15);
+			httpsURLConnection.setConnectTimeout(15000);
+			httpsURLConnection.setReadTimeout(180000);
 
-			if (httpsURLConnection.getResponseCode() == HttpURLConnection.HTTP_OK) {
-				BufferedReader bufferedReader = new BufferedReader(new InputStreamReader(httpsURLConnection.getInputStream()));
-				Map<String, Object> convertMap = getFromJSONObjectToMap(bufferedReader);
-				if (convertMap != null) {
-					connectionFlag = true;
-					rtnMap = convertMap;
-				} else {
-					connectionFlag = false;
-				}
-			} else {
-				schlog.error("httpsURLConnection error : " + HttpStatus.valueOf(httpsURLConnection.getResponseCode()));
-				connectionFlag = false;
-			}
+			int responseCode = httpsURLConnection.getResponseCode();
+
+	        if (responseCode != HttpURLConnection.HTTP_OK) {
+	        	schlog.error("NVD API response error. status={}",responseCode);
+
+	        	connectionFlag = false;
+	        	rtnMap.put("connectionFlag", connectionFlag);
+	        	return rtnMap;
+	        }
+			
+	        String responseBody;
+
+	        try (
+	            InputStream is = httpsURLConnection.getInputStream();
+	            InputStreamReader isr = new InputStreamReader(is, StandardCharsets.UTF_8);
+	            BufferedReader br = new BufferedReader(isr)
+	        ) {
+	            StringBuilder sb = new StringBuilder(1024 * 1024);
+	            String line;
+	            while ((line = br.readLine()) != null) {
+	                sb.append(line);
+	            }
+	            responseBody = sb.toString();
+	        }
+
+	        schlog.info("[NVD] startIndex={}, responseLength={}", startIndex, responseBody.length());
+
+	        Map<String, Object> convertMap = getFromJSONObjectToMap(responseBody);
+	        if (convertMap != null) {
+	            rtnMap = convertMap;
+	            connectionFlag = true;
+	        } else {
+	            connectionFlag = false;
+	        }
+	        
+//			if (httpsURLConnection.getResponseCode() == HttpURLConnection.HTTP_OK) {
+//				BufferedReader bufferedReader = new BufferedReader(new InputStreamReader(httpsURLConnection.getInputStream()));
+//				Map<String, Object> convertMap = getFromJSONObjectToMap(bufferedReader);
+//				if (convertMap != null) {
+//					connectionFlag = true;
+//					rtnMap = convertMap;
+//				} else {
+//					connectionFlag = false;
+//				}
+//			} else {
+//				schlog.error("httpsURLConnection error : " + HttpStatus.valueOf(httpsURLConnection.getResponseCode()));
+//				connectionFlag = false;
+//			}
 		} catch (Exception e) {
-			schlog.error(e.getMessage());
+			schlog.error("[NVD] API connection error. startIndex={}", startIndex, e);
 			connectionFlag = false;
 		} finally {
-			if(httpsURLConnection != null) {
+			if (httpsURLConnection != null) {
 				httpsURLConnection.disconnect();
 			}
 			if (connectionFlag) {
 				try {
-					Thread.sleep(1000 * 6);
+					Thread.sleep(1000 * 8);
 				} catch (InterruptedException e) {
 					schlog.error(e.getMessage());
 				}
 			} else {
 				try {
-					schlog.warn("Try again in 15 seconds...");
-					Thread.sleep(1000 * 15);
+					schlog.warn("[NVD] Retry after 30 sec. startIndex={}", startIndex);
+					Thread.sleep(1000 * 30);
 				} catch (InterruptedException e) {
 					schlog.error(e.getMessage());
 				}
@@ -888,23 +970,21 @@ public class NvdDataService {
 		return rtnMap;
 	}
 
-	@SuppressWarnings({ "unchecked" })
-	private Map<String, Object> getFromJSONObjectToMap(BufferedReader br) {
-		Map<String, Object> map = null;
-		if (br != null) {
-			try {
-				JSONTokener tokener = new JSONTokener(br);
-			    JSONObject json = new JSONObject(tokener);
-	        	map = new ObjectMapper().readValue(json.toString(), Map.class);
-	        } catch (Exception e) {
-	        	log.error(e.getMessage(), e);
-	        	map = null;
-	        }
-		} else {
-			log.error("url connection response buffered reader null");
+	private Map<String, Object> getFromJSONObjectToMap(String json) {
+		if (isEmpty(json)) {
+			return null;
 		}
-
-		return map;
+		try {
+			ObjectMapper mapper = new ObjectMapper();
+			return mapper.readValue(json, new TypeReference<Map<String, Object>>() {});
+        } catch (Exception e) {
+        	int length = json.length();
+            String tail = json.substring(Math.max(0, length - 2000));
+            log.error("NVD JSON parsing error (Jackson): {}", e.getMessage());
+            log.error("NVD response length={}", length);
+            log.error("NVD response tail={}", tail);
+        	return null;
+        }
 	}
 
 	@Transactional
@@ -948,31 +1028,32 @@ public class NvdDataService {
 			nvdDataMapper.createTableNvdDavaScoreV3Temp();
 			nvdDataMapper.deleteNvdDataScoreV3Temp();
 			
-			int cnt = nvdDataMapper.getProducVerCnt();
-			List<Map<String, Object>> itemList = new ArrayList<>();
-			
-			try (SqlSession sqlSession = sqlSessionFactory.openSession(ExecutorType.BATCH)) {
-				NvdDataMapper mapper = sqlSession.getMapper(NvdDataMapper.class);
-				for (int idx = 0; idx < cnt; ) {
-					itemList = nvdDataMapper.getProducVerList(idx, BATCH_SIZE);
-					for (Map<String, Object> item : itemList) {
-						String vendorList = (String) item.get("VENDOR");
-						for (String vendor : vendorList.split(",")) {
-							Map<String, Object> nvdDataMap = nvdDataMapper.getMaxScoreProductVer((String)item.get("PRODUCT"), (String)item.get("VERSION"), vendor);
-							if (nvdDataMap != null) {
-								mapper.insertNvdDataScoreV3Temp(nvdDataMap);
-							}
-						}
-					}
-
-					sqlSession.flushStatements();
-					idx = idx + BATCH_SIZE;
-					itemList.clear();
-				}
-
-				sqlSession.flushStatements();
-				sqlSession.commit();
-			}
+			List<String> chunkList = new ArrayList<>();
+			AtomicInteger processedCount = new AtomicInteger(0);
+	        nvdDataMapper.streamDistinctProductList(new ResultHandler<String>() {
+	            @Override
+	            public void handleResult(ResultContext<? extends String> resultContext) {
+	                String product = resultContext.getResultObject();
+	                if (product != null && !product.trim().isEmpty()) {
+	                	chunkList.add(product);
+	                	
+	                	if (chunkList.size() >= 1000) {
+	                		insertInBatch(chunkList);
+	                		processedCount.addAndGet(chunkList.size());
+	                        schlog.info("Progress: {} products processed...", processedCount.get());
+	                        chunkList.clear();
+	                	}
+	                }
+	            }
+	        });
+	        
+	        if (!chunkList.isEmpty()) {
+	        	insertInBatch(chunkList);
+	            processedCount.addAndGet(chunkList.size());
+	            schlog.info("Progress: {} products processed...", processedCount.get());
+	        }
+	        
+	        schlog.info("Product split-loading completed. (Total products: {} items)", processedCount.get());
 
 			nvdDataMapper.deleteNvdDataScoreV3();
 			nvdDataMapper.insertNvdDataScoreV3();
@@ -986,7 +1067,7 @@ public class NvdDataService {
 			schlog.info("Nickname Migration Count : " + nickNameMgrCnt);
 			// OSS_NICKNAME 기준으로 NVD_DATA_SCORE_V3에 NICKNAME을 추가함.
 			nvdDataMapper.insertNickNameMgrtNvdDataScoreV3();
-		}else{
+		} else{
 			schlog.info("Nickname Migration Count : 0");
 		}
 
@@ -995,35 +1076,64 @@ public class NvdDataService {
 			schlog.info("MaxCvssScore Added Count : " + MaxCvssScoreCnt);
 			// NVD_DATA_SCORE_V3에서 CVSS_SCORE MAX값을 기준으로 PRODUCT에서 VERSION이 없는 DATA를 추가함.
 			nvdDataMapper.insertMaxCvssScoreNvdDataScoreV3();
-		}else{
+		} else {
 			schlog.info("MaxCvssScore Added Count : 0");
 		}
 
-		int diffCvssScoreCnt = nvdDataMapper.ossNameNickNameCvssScoreDiffCnt();
-		if (diffCvssScoreCnt > 0){
-			schlog.info("NickName -> ossName cvssScore Diff Count : " + diffCvssScoreCnt);
-			nvdDataMapper.ossNameToNickNameMgrtCvssScore();
-		} else{
-			schlog.info("NickName -> ossName cvssScore Diff Count : 0");
-		}
-
-		int ossNameToNickDiffCvssScoreCnt = nvdDataMapper.ossNameToNickMgrtCvssScoreDiffCnt();
-		if (ossNameToNickDiffCvssScoreCnt > 0){
-			schlog.info("ossName -> NickName cvssScore Diff Count : " + ossNameToNickDiffCvssScoreCnt);
-			nvdDataMapper.nickNameToOssNameMgrtCvssScore();
-		} else{
-			schlog.info("ossName -> NickName cvssScore Diff Count : 0");
-		}
+//		int diffCvssScoreCnt = nvdDataMapper.ossNameNickNameCvssScoreDiffCnt();
+//		if (diffCvssScoreCnt > 0){
+//			schlog.info("NickName -> ossName cvssScore Diff Count : " + diffCvssScoreCnt);
+//			nvdDataMapper.ossNameToNickNameMgrtCvssScore();
+//		} else{
+//			schlog.info("NickName -> ossName cvssScore Diff Count : 0");
+//		}
+//
+//		int ossNameToNickDiffCvssScoreCnt = nvdDataMapper.ossNameToNickMgrtCvssScoreDiffCnt();
+//		if (ossNameToNickDiffCvssScoreCnt > 0){
+//			schlog.info("ossName -> NickName cvssScore Diff Count : " + ossNameToNickDiffCvssScoreCnt);
+//			nvdDataMapper.nickNameToOssNameMgrtCvssScore();
+//		} else{
+//			schlog.info("ossName -> NickName cvssScore Diff Count : 0");
+//		}
 
 		int vendorProductNvdDataScoreV3Cnt = nvdDataMapper.selectVendorProductNvdDataScoreV3Cnt();
 		if (vendorProductNvdDataScoreV3Cnt > 0) {
 			schlog.info("Vendor Product NVD Data Score V3 Update Count : " + vendorProductNvdDataScoreV3Cnt);
 			nvdDataMapper.updateVendorProductNvdDataScoreV3();
 		}
-
+		
 		return resCd;
 	}
-  
+	
+	@Transactional(rollbackFor = Exception.class)
+	public void refreshNvdSearchMaster() {
+		nvdDataMapper.setGroupConcatMaxLen();
+		
+		nvdDataMapper.dropTmpNvdGrouped();
+		nvdDataMapper.createTmpNvdGrouped();
+		nvdDataMapper.createIdxTmpNvdGrouped();
+		
+		nvdDataMapper.dropNvdSearchMasterTemp();
+		nvdDataMapper.createNvdSearchMasterTemp();
+		nvdDataMapper.insertNvdSearchMasterTemp();
+		
+		nvdDataMapper.createIdxNvdSearchMasterTemp();
+		nvdDataMapper.createIdxNvdSearchMasterTemp2();
+		nvdDataMapper.createIdxNvdSearchMasterTemp3();
+		
+		nvdDataMapper.dropNvdSearchMaster();
+		nvdDataMapper.renameNvdSearchMaster();
+		
+		nvdDataMapper.dropTmpNvdGrouped();
+	}
+
+	@Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void insertInBatch(List<String> chunkList) {
+        if (!CollectionUtils.isEmpty(chunkList)) {
+            nvdDataMapper.insertNvdDataScoreV3TempList(chunkList);
+        }
+    }
+	
 	private void ignoreSsl() {
 		HostnameVerifier hv = new HostnameVerifier() {
 			public boolean verify(String urlHostName, SSLSession session) {
@@ -1070,39 +1180,4 @@ public class NvdDataService {
             return;
         }
     }
-	
-	
-//	@SuppressWarnings("unchecked")
-//	private Map<String, Object> getNvdData(String uri) throws SSLException, JsonProcessingException {
-//		final String responseString = getNvdRestWebClient().method(HttpMethod.GET).uri(uri)
-//				.header("Accept", "application/json")
-//				.header("apiKey", NVD_API_KEY).retrieve()
-//				.onStatus(HttpStatus::is4xxClientError,clientResponse -> clientResponse.createException().map(it -> new RuntimeException("code : " + clientResponse.statusCode())))
-//				.bodyToMono(String.class)
-//				.timeout(Duration.ofMillis(1000 * 10))
-//				.retryWhen(Retry.fixedDelay(5, Duration.ofSeconds(15)))
-//				.block();
-//		
-//		log.debug("getNvdData URL:{}, result:{}", uri, responseString);
-//		
-//		return new ObjectMapper().readValue(responseString, Map.class);
-//	}
-//	
-//	private WebClient getNvdRestWebClient() throws SSLException {
-//		return WebClient.builder()
-//				.codecs(c -> c.defaultCodecs().maxInMemorySize(1024 * 1024 * 1024))
-//				.clientConnector(new ReactorClientHttpConnector(getHttpClient()))
-//				.baseUrl(NVD_REST_BASE_URL)
-//				.build();
-//	}
-//	
-//	private HttpClient getHttpClient() throws SSLException {
-//		
-//	    final SslContext sslContext = SslContextBuilder
-//	            .forClient()
-//	            .trustManager(InsecureTrustManagerFactory.INSTANCE)
-//	            .build();
-//
-//	    return HttpClient.create().secure(t -> t.sslContext(sslContext));
-//	}
 }

@@ -13,7 +13,14 @@ var src_evt = {
 	init: function(){
 		src_fn.getSrcGridData();
 		
-		$('#_srcAddList').jqGrid(src_fn.setParamProject3());
+//		$('#_srcAddList').jqGrid(src_fn.setParamProject3());
+		
+		if (typeof $(".srcCsvFileSeq").val() !== "undefined") {
+			$("#srcFragmentsDiv").show();
+			$(".existFileSrc").show();
+		} else {
+			$(".existFileSrc").hide();
+		}
 		
 		var srcList = $("#srcList");
 		//Not aplicable
@@ -65,7 +72,7 @@ var src_fn = {
 		// 메인, 서브 그리드 세이브 모드
 		fn_grid_com.totalGridSaveMode('srcList');
 		// 닉네임 체크
-		src_fn.saveMakeData(true);
+		src_fn.saveMakeData(true, null);
 	},
 	projectSearch : function () {
 		var searchSelect = $("select[name='srcProjectSelect'] option:selected").val();
@@ -91,10 +98,11 @@ var src_fn = {
 			var saveMsg = [[#{msg.common.confirm.save}]];
 			var identificationSubStatusSrc = $("input[name='identificationSubStatusSrc']").val();
 			if ("N" == identificationSubStatusSrc) {
-				notApplicable = true;
-				saveMsg = [[#{msg.common.confirm.save.notApplicable}]];
-				_srcLoadListLength = 0;	
-			}
+				$("input[name='identificationSubStatusSrc']").val("Y");
+// 				notApplicable = true;
+// 				saveMsg = [[#{msg.common.confirm.save.notApplicable}]];
+// 				_srcLoadListLength = 0;	
+ 			}
 			
 			alertify.confirm(saveMsg, function (e) {
 				if (e) {
@@ -119,8 +127,11 @@ var src_fn = {
 		var accept1 = '';
 		var fileAccept = [[${@CoCodeManager.getCodeDtls(@CommonFunction.getCoConstDefVal("CD_FILE_ACCEPT"))}]];
 		for (var i in fileAccept) {
-			if ('12' == fileAccept[i].cdDtlNo) {
-				accept1 = fileAccept[i].cdDtlExp;
+			if ('12' == fileAccept[i].cdDtlNo || "42" == fileAccept[i].cdDtlNo || "43" == fileAccept[i].cdDtlNo) {
+				if ("" != accept1) {
+					accept1 += ",";
+				}
+				accept1 += fileAccept[i].cdDtlExp;
 			}
 		}
 		
@@ -130,10 +141,22 @@ var src_fn = {
 			multiple:false,
 			dragDrop:true,
 			fileName:'myfile',
+			onSelect: function(files) {
+				for (var i = 0; i < files.length; i++) {
+					if (Number(files[i].size) === 0) {
+						alertify.alert([[#{msg.file.upload.size.zero}]], function(){});
+						return false;
+					}
+				}
+				return true;
+			},
 			allowedTypes:accept1,
 			sequential:true,
 			sequentialCount:1,
 			formData:{"registFileId" : $('#srcCsvFileId').val(), "tabNm" : "SRC"},
+			onSubmit : function(files) {
+				loadingIden.show();
+			},
 			onSuccess:function(files,data,xhr,pd) {
 				var result = jQuery.parseJSON(data);
 				
@@ -142,7 +165,7 @@ var src_fn = {
 					$('.ajax-file-upload-statusbar').fadeOut('slow');
 					$('.ajax-file-upload-statusbar').remove();
 				} else {
-					if(result[0] == "FILE_SIZE_LIMIT_OVER") {
+					if(typeof result[0] === "string" && typeof result[1] === "string" && typeof result[2] === "undefined") {
 						alertify.alert(result[1], function(){
 							$('.ajax-file-upload-statusbar').fadeOut('slow');
 							$('.ajax-file-upload-statusbar').remove();
@@ -209,20 +232,22 @@ var src_fn = {
 						
 						_srcUploadFile = result[0][0];
 					} else if(result[2] == "SPDX_SPREADSHEET_FILE"){
+						_srcUploadFile = result[0][0];
 						src_fn.getSpdxSpreadsheetData(result[0][0].registSeq);
 
 						$('#srcCsvFileId').val(result[0][0].registFileId);
 						$('.ajax-file-upload-statusbar').fadeOut('slow');
 						$('.ajax-file-upload-statusbar').remove();
-
-						src_fn.makeFileTag(result[0][0]);
-					}
-					else {
+					} else {
 						alertify.error([[#{msg.common.valid}]], 0);
 						$('.ajax-file-upload-statusbar').fadeOut('slow');
 						$('.ajax-file-upload-statusbar').remove();
 					}
 				}
+			},
+			onError: function(files, status, errMsg, pd) {
+				loadingIden.hide();
+				alertify.alert("An error occurred while uploading the file", function(){});
 			}
 		});
 	},
@@ -273,7 +298,7 @@ var src_fn = {
 		});
 	},
 	// 저장 데이터 만들기
-	saveMakeData : function(resetFlag, addLoadData) {
+	saveMakeData : function(resetFlag, addLoadData, targetPrjId) {
 		var excludeNicknameAlert = false;
 		
 		cleanErrMsg("srcList");
@@ -333,6 +358,15 @@ var src_fn = {
 			srcAddDataObj["referenceDiv"] = [[${@CommonFunction.getCoConstDefVal('CD_DTL_COMPONENT_ID_SRC')}]];
 			srcAddDataObj["componentCount"] = addLoadData.length;
 			srcAddDataList.push(srcAddDataObj);
+		} else {
+			if (typeof targetPrjId !== "undefined") {
+				var srcAddDataObj = {};
+				srcAddDataObj["prjId"] = [[${project.prjId}]];
+				srcAddDataObj["referenceId"] = targetPrjId;
+				srcAddDataObj["referenceDiv"] = [[${@CommonFunction.getCoConstDefVal('CD_DTL_COMPONENT_ID_SRC')}]];
+				srcAddDataObj["componentCount"] = 0;
+				srcAddDataList.push(srcAddDataObj);
+			}
 		}
 		finalData["srcAddListData"] = JSON.stringify(srcAddDataList);
 		
@@ -398,7 +432,11 @@ var src_fn = {
 								com_fn.btnCtl(userRole, curIdenStatus);
 							}
 							
-							if (refreshComment) fn_comment.getCommentList(commentsParam);
+							if (refreshComment) {
+								fn_comment.getCommentList(commentsParam);
+							}
+							
+							com_fn.getIdentificationAddList([[${@CommonFunction.getCoConstDefVal('CD_DTL_COMPONENT_ID_BOM')}]]);
 						}
 					} else {
 						alertify.error([[#{msg.common.valid2}]], 0);
@@ -411,6 +449,8 @@ var src_fn = {
 		});
 	},
 	resetExeSave : function(finalData) {
+		finalData["resetFlag"] = "Y";
+		
 		$.ajax({
 			url : '/project/saveSrc',
 			type : 'POST',
@@ -459,6 +499,8 @@ var src_fn = {
 						if (fileSeqs.length > 0) {
 							com_fn.resetDeleteFiles(fileSeqs, 'src', 'csvFileArea');
 						}
+						
+						com_fn.getIdentificationAddList([[${@CommonFunction.getCoConstDefVal('CD_DTL_COMPONENT_ID_BOM')}]]);
 					} else {
 						alertify.error([[#{msg.common.valid2}]], 0);
 					}

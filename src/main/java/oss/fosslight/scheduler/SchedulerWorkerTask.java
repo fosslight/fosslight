@@ -25,6 +25,7 @@ import org.springframework.stereotype.Component;
 import oss.fosslight.CoTopComponent;
 import oss.fosslight.common.CoConstDef;
 import oss.fosslight.common.CommonFunction;
+import oss.fosslight.domain.OssNvdSyncResult;
 import oss.fosslight.service.*;
 import oss.fosslight.service.impl.VulnerabilityServiceImpl;
 import oss.fosslight.util.FileUtil;
@@ -37,6 +38,7 @@ public class SchedulerWorkerTask extends CoTopComponent {
 	@Autowired MailService mailService;
 	@Autowired VulnerabilityServiceImpl vulnerabilityService;
 	@Autowired NvdDataService nvdService;
+	@Autowired OsvDataService osvDataService;
 	@Autowired ProjectService projectService;
 	@Autowired PartnerService partnerService;
 	@Autowired SelfCheckService selfcheckService;
@@ -77,31 +79,39 @@ public class SchedulerWorkerTask extends CoTopComponent {
 	public void nvdDataIfJob() {
 		log.info("nvdDataIfJob start");
 		
+		boolean hasError = false;
 		String resCd = "";
 		try {
 			resCd = nvdService.executeNvdDataSync();
-			
-			if (resCd == "00") {
-				vulnerabilityService.doSyncOSSNvdInfo();
-			} else {
+			if (!resCd.equals("00")) {
+				hasError = true;
 				log.error("executeNvdDataSync - resCd : " + resCd);
 			}
 		} catch (Exception e) {
 			log.error(e.getMessage() + " (resCd : " + resCd + ")", e);
 		}
-	}
-	
-	@Scheduled(cron="0 0 9 * * ?")
-	public void sendMailNvdDataIfJob() {
-		log.info("sendMailNvdDataIfJob start");
 		
-		try {
-			vulnerabilityService.sendMailNvdDataIfJob();
-		} catch (Exception e) {
-			log.error(e.getMessage(), e);
+		if (!hasError) {
+			resCd = "";
+			try {
+				resCd = osvDataService.executeOsvDataSync();
+				if (!resCd.equals("00")) {
+					hasError = true;
+					log.error("executeNvdDataSync - resCd : " + resCd);
+				}
+			} catch (Exception e) {
+				log.error(e.getMessage() + " (resCd : " + resCd + ")", e);
+			}
 		}
 		
-		log.info("sendMailNvdDataIfJob end");
+		if (!hasError) {
+			try {
+				OssNvdSyncResult syncResult = vulnerabilityService.doSyncOSSNvdInfo();
+				vulnerabilityService.doSyncOSSNvdSendMail(syncResult);
+			} catch (Exception e) {
+				log.error(e.getMessage() + " (resCd : " + resCd + ")", e);
+			}
+		}
 	}
 	
 	// 0분 부터 5분 단위 스케줄 - 30분이 지난 메일은 삭제한다.

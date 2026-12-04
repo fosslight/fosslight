@@ -88,6 +88,9 @@ public class CoMail extends ComBean {
 	/** The param prj list. */
 	private List<Project> paramPrjList;
 	
+	/** The param partner list. */
+	private List<PartnerMaster> paramPartnerList;
+	
 	/** The receive flag. */
 	private String receiveFlag;
 	
@@ -102,6 +105,9 @@ public class CoMail extends ComBean {
 	
 	/** The param prj info. */
 	private Project paramPrjInfo;
+	
+	/** The param partner info. */
+	private PartnerMaster paramPartnerInfo;
 	
 	/** The param license info. */
 	private LicenseMaster paramLicenseInfo;
@@ -152,6 +158,8 @@ public class CoMail extends ComBean {
 	private String reviewer;
 	
 	private boolean includeAttachment = false;
+	
+	private String attachmentFileName;
 	
 	/**
 	 * Gets the snd seq.
@@ -698,6 +706,24 @@ public class CoMail extends ComBean {
 	}
 	
 	/**
+	 * Gets the param partner list.
+	 *
+	 * @return the param partner list
+	 */
+	public List<PartnerMaster> getParamPartnerList() {
+		return paramPartnerList;
+	}
+	
+	/**
+	 * Sets the param partner list.
+	 *
+	 * @param paramPartnerList the new param partner list
+	 */
+	public void setParamPartnerList(List<PartnerMaster> paramPartnerList) {
+		this.paramPartnerList = paramPartnerList;
+	}
+	
+	/**
 	 * Gets the receive flag.
 	 *
 	 * @return the receive flag
@@ -999,5 +1025,21 @@ public class CoMail extends ComBean {
 
 	public void setIncludeAttachment(boolean includeAttachment) {
 		this.includeAttachment = includeAttachment;
+	}
+
+	public String getAttachmentFileName() {
+		return attachmentFileName;
+	}
+
+	public void setAttachmentFileName(String attachmentFileName) {
+		this.attachmentFileName = attachmentFileName;
+	}
+
+	public PartnerMaster getParamPartnerInfo() {
+		return paramPartnerInfo;
+	}
+
+	public void setParamPartnerInfo(PartnerMaster paramPartnerInfo) {
+		this.paramPartnerInfo = paramPartnerInfo;
 	}
  } 

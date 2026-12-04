@@ -15,6 +15,8 @@ var commentsParam = {referenceId : [[${project.prjId}]], referenceDiv : 'securit
 var totalValidMsgData;
 var fullDiscoveredValidMsgData;
 var _scrtUploadFile;
+var vulnScoreTable;
+var needsTableAdjust = false;
 
 $(function () {
 	'use strict';
@@ -31,6 +33,10 @@ $(function () {
 		if ("Total" == tabId) {
 			$('#save').show();
 		} else {
+			if ("Overview" == tabId && needsTableAdjust) {
+				needsTableAdjust = false;
+				$('#vulnScoreTable').DataTable().columns.adjust();
+			}
 			$("#save").hide();
 		}
 	});
@@ -80,7 +86,7 @@ $(function () {
 });
 
 var sec_data = {
-	getJqGrid : function () {
+	getJqGrid : function (target) {
 		var url = '/project/securityGrid/'+[[${project.prjId}]]+'/total';
 		$.ajax({
 			url : url,
@@ -96,7 +102,11 @@ var sec_data = {
 			},
 			complete : function() {
 				fn.displayProjectInfo();
-				$("#tabMenuOverview").trigger("click");
+				if ("overview" == target) {
+					$("#tabMenuOverview").trigger("click");
+				} else {
+					needsTableAdjust = true;
+				}
 			}
 		});
 	},
@@ -140,7 +150,7 @@ var sec_com_evt = {
 		commentsParam.height = $(window).height() - 120;
 		fn_comment.getCommentList(commentsParam);
 		$("#tabMenuOverview").trigger("click");
-		sec_data.getJqGrid();
+		sec_data.getJqGrid("overview");
 	}
 }
 
@@ -303,41 +313,41 @@ var sec_com_fn = {
 	},
 	bulkEdit : function(tab){
     	var gridList;
- 		var targetGird = "";
+ 		var targetGrid = "";
       
       	switch(tab){
           	case 'total' : 
-              	gridList = $("#totalList"); targetGird = "totalList";
+              	gridList = $("#totalList"); targetGrid = "totalList";
               	break;
           	case 'fixed' : 
-              	gridList = $("#fixedList"); targetGird = "fixedList";
+              	gridList = $("#fixedList"); targetGrid = "fixedList";
               	break;
           	case 'notFixed' : 
-              	gridList = $("#notFixedList"); targetGird = "notFixedList";
+              	gridList = $("#notFixedList"); targetGrid = "notFixedList";
               	break;
       	}
 
       	var selarrrow = gridList.jqGrid("getGridParam", "selarrrow");
       	var rowCheckedArr = [];
-      	var rowGirdIdArr = [];
+      	var rowGridIdArr = [];
       	var versionEmptyFlag = false;
       
       	for(var i=0; i<selarrrow.length; i++){
-      		if($("input:checkbox[id='jqg_" + targetGird + "_" + selarrrow[i] + "']").is(":checked")){
+      		if($("input:checkbox[id='jqg_" + targetGrid + "_" + selarrrow[i] + "']").is(":checked")){
       			var rowData = gridList.jqGrid("getRowData", selarrrow[i]);
       			if ("" != rowData["ossVersion"]) {
       				rowCheckedArr.push(selarrrow[i]);
-      				rowGirdIdArr.push(rowData["gridId"]);
+      				rowGridIdArr.push(rowData["gridId"]);
       			}
 			}
  		}
 		
       	if (rowCheckedArr.length > 0) {
-          	fn_grid_com.totalGridSaveMode(targetGird);
+          	fn_grid_com.totalGridSaveMode(targetGrid);
           	
           	$("#secBulkEditForm > input[name=rowId]").val(rowCheckedArr);
-      		$("#secBulkEditForm > input[name=gridId]").val(rowGirdIdArr);
-			$("#secBulkEditForm > input[name=target]").val(targetGird);
+      		$("#secBulkEditForm > input[name=gridId]").val(rowGridIdArr);
+			$("#secBulkEditForm > input[name=target]").val(targetGrid);
 			
 			$.ajax({
 				url: "/project/secBulkEditPopup",
@@ -539,23 +549,63 @@ var sec_com_fn = {
 		return url;
 	},
 	displayLineBreakData : function(cellvalue, options, rowObject){
-		var data = "";
-		if(cellvalue != null && cellvalue !== undefined && "" != cellvalue){
-			var dataInfo = cellvalue;
-			if (dataInfo.indexOf("|") > -1){
-				dataInfo = dataInfo.split("|");
-				for (var i=0; i < dataInfo.length; i++){
-					data += dataInfo[i];
-					if (i < dataInfo.length-1){
-						data += "<br/>";
-					}
-				}
-			} else {
-				data = cellvalue;
+		var display = "";
+		if (typeof cellvalue !== "undefined" && cellvalue != null && "" != cellvalue) {
+			var cpeName = cellvalue;
+			if (cpeName.endsWith("|")) {
+				cpeName = cpeName.slice(0, -1);
+            }
+			
+			if (cpeName.indexOf("|") > -1) {
+                var items = cpeName.split("|");
+                for (var i = 0; i < items.length; i++) {
+                	display += items[i];
+                    if (i < items.length - 1) {
+                    	display += "<br/>";
+                    }
+                }
+            } else {
+            	display += cpeName;
+            }
+		}
+		return display;
+	},
+	displayLineBreakDataRange : function(cellvalue, options, rowObject){
+		var display = "";
+		if (typeof cellvalue !== "undefined" && cellvalue != null && "" != cellvalue) {
+			var cleanValue = cellvalue.replace(/^#|#$/g, ''); 
+	        if ("" === cleanValue) {
+	        	return "";
+	        }
+			
+			var groups = cleanValue.split("#");
+			var length = groups.length;
+			
+			for (var g = 0; g < length; g++) {
+				var groupData = groups[g];
+				
+				if (groupData.endsWith("|")) {
+	                groupData = groupData.slice(0, -1);
+	            }
+				
+				if (groupData.indexOf("|") > -1) {
+	                var items = groupData.split("|");
+	                for (var i = 0; i < items.length; i++) {
+	                	display += items[i];
+	                    if (i < items.length - 1) {
+	                    	display += "<br/>";
+	                    }
+	                }
+	            } else {
+	            	display += groupData;
+	            }
+				
+				if (g < length - 1) {
+					display += "<hr>";
+	            }
 			}
 		}
-		
-		return data;
+		return display;
 	},
 	showVulnViewPage : function(_ossName, _ossVersion){
 		var prjId = [[${project.prjId}]];
@@ -625,7 +675,7 @@ var com_fn = {
 				if ("true" == data.isValid){
 					alertify.success([[#{msg.common.success}]]);
 					saveFlag = true;
-					sec_com_evt.dataInit();
+					sec_data.getJqGrid(target);
 					reloadTabInframe('/project/list');
 				} else {
 					alertify.error([[#{msg.common.valid2}]], 0);
@@ -804,11 +854,16 @@ var overview = {
 			sortedObj[obj] = data[obj];
 		});
 		
+		for (let key in sortedObj) {
+			labels.push(key);
+			dataArr.push(data[key]);
+		};
+		
 		if (!init) {
-			for (let key in sortedObj) {
-				labels.push(key);
-				dataArr.push(data[key]);
-			};
+			for (let key in labels) {
+	 			var newOption = new Option(labels[key], labels[key].charAt(0), false, false);
+	 			$('#vulnScoreChartDivision').append(newOption);
+	 		}
 		}
 		
 		let color = new Array();
@@ -968,49 +1023,155 @@ var overview = {
 		});
 	},
 	vulnScoreByOssVersionTable : function(data) {
-		for (let key in data) {
-			let tr = document.createElement("tr");
-			
-			let ossName = key.split("_")[0];
-			let ossVersion = key.split("_")[1];
-			
-			let vulnCount = data[key];
-			let vulnHtml = "";
-			for (let vulnKey in vulnCount) {
-				let vulnStr = vulnKey[0];
-				let cnt = vulnCount[vulnKey];
-				
-				vulnHtml += "<span style=\"cursor: pointer;\" onclick=\"overview.vulnDetailPopup('" + ossName + "', '" + ossVersion + "', '" + vulnStr + "', '" + cnt + "');\">";
-				if ("C" == vulnStr) {
-					vulnHtml += '<span class="badge badge-dark p-2">C</span>';
-				} else if ("H" == vulnStr) {
-					vulnHtml += '<span class="badge badge-danger p-2 ml-4">H</span>';
-				} else if ("M" == vulnStr) {
-					vulnHtml += '<span class="badge badge-orange p-2 ml-4">M</span>';
-				} else {
-					vulnHtml += '<span class="badge badge-yellow2 p-2 ml-4">L</span>';
-				}
-				vulnHtml += "<span class=\"ml-2\">" + cnt + "</span></span>";
-			}
-			
-			let ossNameTd = document.createElement("td");
-			ossNameTd.innerHTML = ossName;
-			let ossVersionTd = document.createElement("td");
-			ossVersionTd.innerHTML = ossVersion;
-			let vulnCountTd = document.createElement("td");
-			vulnCountTd.classList.add("text-center");
-			vulnCountTd.innerHTML = vulnHtml;
-			
-			tr.appendChild(ossNameTd);
-			tr.appendChild(ossVersionTd);
-			tr.appendChild(vulnCountTd);
-			
-			$("#vulnScoreTableBody").append(tr);
-		}
+		vulnScoreTable = $('#vulnScoreTable').DataTable({
+   			deferRender: true,
+   			searching : false,
+   			paging : true,
+    		info : true,
+    		autoWidth : true,
+    		responsive : true,
+    		lengthChange : true,
+    		order: [],
+    		ordering : true,
+    		destroy: true,
+            scrollCollapse: true,
+			scrollY: '450px',
+			dom: '<"top mb-1"f>rt<"d-flex justify-content-between align-items-center"ip>',
+    		columnDefs : [
+        		{
+        			targets : [0],
+        			className : "text-center",
+        			width: "30%"
+        		},
+        		{
+        			targets : [1],
+        			className : "text-center",
+        			width: "20%",
+        			orderable: false
+        		},
+        		{
+        			targets : [2],
+        			defaultContent : "",
+        			render : function (data, type, row) {
+        				if (type === 'sort' || type === 'type') {
+                            return data.sort;
+                        }
+        				return data.display;
+        			},
+        			className : "text-center",
+        			width: "50%"
+        		}
+        	],
+        	drawCallback : function(settings) {
+                $(settings.nTableWrapper).find('.dataTables_scroll').addClass("mb-3");
+                
+                const $pagination = $(settings.nTableWrapper).find('.pagination');
+                $pagination.find('.page-link').css({'color': '#444', 'background-color': '#fff', 'border-color': '#dee2e6', 'outline': 'none', 'box-shadow': 'none'});
+                $pagination.find('.page-item.active .page-link').css({'color': '#fff', 'background-color': '#adb5bd', 'border-color': '#adb5bd'});
+                $pagination.find('.page-item:first-child .page-link, .page-item:last-child .page-link').css({'color': '#495057', 'background-color': '#e9ecef', 'border-color': '#dee2e6'});
+
+                $pagination.find('.page-link').on('focus', function() {
+                    $(this).css({
+                        'box-shadow': '0 0 0 0.2rem rgba(173, 181, 189, 0.25)',
+                        'border-color': '#adb5bd'
+                    });
+                }).on('blur', function() {
+                    $(this).css('box-shadow', 'none');
+                });
+
+                $pagination.find('.page-link').on('mouseenter', function() {
+                    if(!$(this).parent().hasClass('active')) {
+                        $(this).css('background-color', '#dee2e6');
+                    }
+                }).on('mouseleave', function() {
+                    const isPrevNext = $(this).parent().is(':first-child, :last-child');
+                    const isActive = $(this).parent().hasClass('active');
+                    if (isActive) $(this).css('background-color', '#adb5bd');
+                    else if (isPrevNext) $(this).css('background-color', '#e9ecef');
+                    else $(this).css('background-color', '#fff');
+                });
+        	}
+        });
+		
+		overview.renderVulnTable(data);
+	},
+	renderVulnTable(data) {
+		vulnScoreTable.clear();
+
+        let rowData = [];
+
+        for (let key in data) {
+            let parts = key.split("_");
+            let ossName = parts[0] || "";
+            let ossVersion = parts[1] || "";
+            
+            let totalCount = 0;
+            let vulnCount = data[key];
+            let vulnHtml = "";
+
+            for (let vulnKey in vulnCount) {
+                let vulnStr = vulnKey[0];
+                let cnt = vulnCount[vulnKey];
+                totalCount += cnt;
+                
+                let badgeClass = "";
+                let label = vulnStr;
+
+                if (vulnStr === "C") {
+                	badgeClass = "badge-dark";
+                } else if (vulnStr === "H") {
+                	badgeClass = "badge-danger ml-4";
+                } else if (vulnStr === "M") {
+                	badgeClass = "badge-orange ml-4";
+                } else { 
+                	badgeClass = "badge-yellow2 ml-4"; 
+                	label = "L";
+                }
+
+                vulnHtml += `
+                    <span style="cursor: pointer;" onclick="overview.vulnDetailPopup('${ossName}', '${ossVersion}', '${vulnStr}', '${cnt}');">
+                        <span class="badge ${badgeClass} p-2">${label}</span>
+                        <span class="ml-2">${cnt}</span>
+                    </span>`;
+            }
+
+            rowData.push({name: ossName, version: ossVersion, display: vulnHtml, total: totalCount});
+        }
+
+        rowData.sort(function(a, b) {
+            if (a.name.toLowerCase() < b.name.toLowerCase()) {
+            	return -1;
+            }
+            if (a.name.toLowerCase() > b.name.toLowerCase()) {
+            	return 1;
+            }
+
+            const vA = a.version.split('.').map(Number);
+            const vB = b.version.split('.').map(Number);
+            
+            for (let i = 0; i < Math.max(vA.length, vB.length); i++) {
+                let numA = vA[i] || 0;
+                let numB = vB[i] || 0;
+                if (numA < numB) {
+                	return -1;
+                }
+                if (numA > numB) {
+                	return 1;
+                }
+            }
+            return 0;
+        });
+        
+        const finalData = rowData.map(item => [item.name, item.version, {"display": item.display, "sort": item.total}]);
+        vulnScoreTable.rows.add(finalData).draw();
+        
+        setTimeout(function() {
+        	vulnScoreTable.columns.adjust().draw();
+        }, 200);
 	},
 	vulnDetailPopup : function (ossName, ossVersion, flag, cnt) {
 		if (cnt > 0) {
-			var _url = '/vulnerability/vulnpopup?ossName=' + ossName + '&ossVersion=' + ossVersion + '&vulnType=' + '&range=' + flag;
+			var _url = '/vulnerability/vulnpopup?prjId=' + [[${project.prjId}]] + '&ossName=' + ossName + '&ossVersion=' + ossVersion + '&vulnType=' + '&range=' + flag;
 			openNVD2(ossName, _url);
 		} else {
 			alertify.alert("There are no vulnerabilities at this level.", function(){});
@@ -1072,7 +1233,7 @@ var total = {
 		colModelArr.push(colModelObj);
 		colModelObj = {name: 'cveId', index: 'cveId', width: 70, align: 'left', template: searchStringOptions, editable:false};
 		colModelArr.push(colModelObj);
-		colModelObj = {name: 'cvssScore', index: 'cvssScore', width: 70, align: 'left', template: searchStringOptions, editable:false};
+		colModelObj = {name: 'cvssScore', index: 'cvssScore', width: 70, align: 'left', template: searchStringOptions, editable:false, sortable : true, sorttype: 'float'};
 		colModelArr.push(colModelObj);
 		colModelObj = {name: 'publDate', index: 'publDate', width: 70, align: 'left', template: searchStringOptions, editable:false};
 		colModelArr.push(colModelObj);
@@ -1090,10 +1251,10 @@ var total = {
 		colModelArr.push(colModelObj);
 		colModelObj = {name: 'vulnerabilityLink', index: 'vulnerabilityLink', width: 120, align: 'left', formatter: sec_com_fn.displayVulnerabilityLink, template: searchStringOptions, editable:false};
 		colModelArr.push(colModelObj);
-		colModelObj = {name: 'verStartEndRange', index: 'verStartEndRange', width: 120, align: 'left', formatter: sec_com_fn.displayLineBreakData, template: searchStringOptions, editable:false,
+		colModelObj = {name: 'verStartEndRange', index: 'verStartEndRange', width: 120, align: 'left', formatter: sec_com_fn.displayLineBreakDataRange, template: searchStringOptions, editable:false,
 						cellattr: function (rowId, tv, rawObject, cm, rdata) {
 							if (typeof rawObject.verStartEndRange !== "undefined") {
-								return ' title="' + rawObject.verStartEndRange.replaceAll('|', '&#10;') + '"';
+								return ' title="' + rawObject.verStartEndRange.replaceAll('#', '').replaceAll('|', '&#10;') + '"';
 							}
 						}
 		};
@@ -1127,6 +1288,7 @@ var total = {
 			sortable: function (permutation) {
 			},
 			loadonce:true,
+			ignoreCase: true,
 			sortorder: 'desc',
 			height: 'auto',
 			toppager:true,
@@ -1260,6 +1422,15 @@ var total = {
 			multiple:false,
 			dragDrop:true,
 			fileName:'myfile',
+			onSelect: function(files) {
+				for (var i = 0; i < files.length; i++) {
+					if (Number(files[i].size) === 0) {
+						alertify.alert([[#{msg.file.upload.size.zero}]], function(){});
+						return false;
+					}
+				}
+				return true;
+			},
 			allowedTypes:accept1,
 			sequential:true,
 			sequentialCount:1,
@@ -1276,7 +1447,7 @@ var total = {
 					$('.ajax-file-upload-statusbar').fadeOut('slow');
 					$('.ajax-file-upload-statusbar').remove();
 				} else {
-					if(result[0] == "FILE_SIZE_LIMIT_OVER") {
+					if(typeof result[0] === "string" && typeof result[1] === "string" && typeof result[2] === "undefined") {
 						alertify.alert(result[1], function(){
 							$('.ajax-file-upload-statusbar').fadeOut('slow');
 							$('.ajax-file-upload-statusbar').remove();
@@ -1371,7 +1542,7 @@ var fullDiscovered = {
 			colModelArr.push(colModelObj);
 			colModelObj = {name: 'cveId', index: 'cveId', width: 70, align: 'left', editable:false, template: searchStringOptions};
 			colModelArr.push(colModelObj);
-			colModelObj = {name: 'cvssScore', index: 'cvssScore', width: 70, align: 'left', editable:false, template: searchStringOptions};
+			colModelObj = {name: 'cvssScore', index: 'cvssScore', width: 70, align: 'left', editable:false, template: searchStringOptions, sortable : true, sorttype: 'float'};
 			colModelArr.push(colModelObj);
 			colModelObj = {name: 'publDate', index: 'publDate', width: 70, align: 'left', editable:false, template: searchStringOptions};
 			colModelArr.push(colModelObj);
@@ -1389,10 +1560,10 @@ var fullDiscovered = {
 			colModelArr.push(colModelObj);
 			colModelObj = {name: 'vulnerabilityLink', index: 'vulnerabilityLink', width: 120, align: 'left', formatter: sec_com_fn.displayVulnerabilityLink, template: searchStringOptions, editable:false};
 			colModelArr.push(colModelObj);
-			colModelObj = {name: 'verStartEndRange', index: 'verStartEndRange', width: 120, align: 'left', formatter: sec_com_fn.displayLineBreakData, template: searchStringOptions, editable:false,
+			colModelObj = {name: 'verStartEndRange', index: 'verStartEndRange', width: 120, align: 'left', formatter: sec_com_fn.displayLineBreakDataRange, template: searchStringOptions, editable:false,
 							cellattr: function (rowId, tv, rawObject, cm, rdata) {
 								if (typeof rawObject.verStartEndRange !== "undefined") {
-									return ' title="' + rawObject.verStartEndRange.replaceAll('|', '&#10;') + '"';
+									return ' title="' + rawObject.verStartEndRange.replaceAll('#', '').replaceAll('|', '&#10;') + '"';
 								}
 							}		
 			};
@@ -1426,6 +1597,7 @@ var fullDiscovered = {
 				sortable: function (permutation) {
 				},
 				loadonce:true,
+				ignoreCase: true,
 				toppager:true,
 				sortorder: 'desc',
 				height: 'auto',
@@ -1928,18 +2100,20 @@ var fn = {
 			fn.closeAlertifyView();
 		},
 		activateCommentArea : function () {
-			// change tab area
-			if (!$(".comment-area").is(":visible")) {
-				$(".contents-area").removeClass("col-12");
-				$(".contents-area").addClass("col-lg-9");
-				
-				fn_comment.getCommentList(commentsParam);
-				$(".comment-area").show();
-			} else {
-	 			$(".contents-area").removeClass("col-lg-9");
-	 			$(".contents-area").addClass("col-12");
-	 			$(".comment-area").hide();
-			}
+			var $commentArea = $(".comment-area");
+		    var $contentsArea = $(".contents-area");
+		    
+		    if (!$commentArea.is(":visible")) {
+		        $contentsArea.removeClass("col-12").addClass("col-lg-9");
+		        $commentArea.show();
+		    } else {
+		        $contentsArea.removeClass("col-lg-9 col-9").addClass("col-12");
+		        $commentArea.hide();
+		    }
+		    
+		    setTimeout(function() {
+		        $(window).trigger('resize');
+		    }, 100);
 		},
 		showCommentHistory : function () {
 			fn_comment.activateCommentArea();

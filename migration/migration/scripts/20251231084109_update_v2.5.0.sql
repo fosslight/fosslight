@@ -85,6 +85,83 @@ UPDATE `T2_CODE_DTL` SET CD_DTL_EXP = '850,851,852,853,854,855,856,857' WHERE CD
 
 UPDATE `T2_CODE_DTL` SET CD_DTL_NM = '[FOSSLight][PRJ-${Project ID}] : "${Reviewer}" approved edit permission : "${Project Name}"' WHERE CD_NO = '102' AND CD_DTL_NO = '856';
 UPDATE `T2_CODE_DTL` SET CD_DTL_NM = '[FOSSLight][3rd-${3rd Party ID}] : "${Reviewer}" approved edit permission : "${3rd Party Name}"' WHERE CD_NO = '102' AND CD_DTL_NO = '857';
+
+INSERT INTO `T2_CODE` (`CD_NO`, `CD_NM`, `CD_EXP`, `SYS_CD_YN`) VALUES ('211', '3rd Party Status', '', 'N');
+INSERT INTO `T2_CODE_DTL` (`CD_NO`, `CD_DTL_NO`, `CD_DTL_NM`, `CD_SUB_NO`, `CD_DTL_EXP`, `CD_ORDER`, `USE_YN`) VALUES
+       	('211', 'PROG', 'Progress', NULL, '', 1, 'Y'),
+		('211', 'REQ', 'Request', NULL, '', 2, 'Y'),
+		('211', 'REV', 'Review', NULL, '', 3, 'Y'),
+		('211', 'CONF', 'Confirm', NULL, '', 4, 'Y');
+		
+DROP TABLE IF EXISTS `OSS_COMPONENTS_SNAPSHOT`;
+CREATE TABLE `OSS_COMPONENTS_SNAPSHOT` (
+	`REFERENCE_ID` INT(11) NOT NULL,
+	`REFERENCE_DIV` VARCHAR(6) NOT NULL,
+	`OSS_NAME` VARCHAR(200) NULL DEFAULT NULL,
+	`OSS_VERSION` VARCHAR(100) NULL DEFAULT NULL,
+	`LICENSE_NAME` VARCHAR(600) NULL DEFAULT NULL,
+	INDEX `REFERENCE_ID` (`REFERENCE_ID`) USING BTREE,
+	INDEX `OSS_NAME` (`OSS_NAME`) USING BTREE,
+	INDEX `OSS_VERSION` (`OSS_VERSION`) USING BTREE,
+	INDEX `LICENSE_NAME` (`LICENSE_NAME`) USING BTREE,
+	INDEX `REFERENCE_DIV` (`REFERENCE_DIV`) USING BTREE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+INSERT INTO `T2_CODE_DTL` (`CD_NO`, `CD_DTL_NO`, `CD_DTL_NM`, `CD_SUB_NO`, `CD_DTL_EXP`, `CD_ORDER`, `USE_YN`) VALUES
+       ('102', '140', '[FOSSLight][PRJ-${Project ID}] Started re-review', '', '', 140, 'Y'),
+       ('102', '141', '[FOSSLight][3rd-${3rd Party ID}] Started re-review', '', '', 141, 'Y'),
+       ('103', '140', 'SBOM Compare', '', '200', 140, 'Y'),
+       ('103', '141', 'SBOM Compare For Partner', '', '205', 141, 'Y'),
+       ('110', '31', 'commentWithProjectInfo.html', '', '31,34,35,36,42,43,44,45,46,52,53,54,55,56,65,101,140,812,820', 6, 'Y'),
+       ('110', '40', 'partnerInfo.html', '', '70,71,72,73,74,75,76,77,141,701,710,844', 7, 'Y');
+       
+ALTER TABLE `COMMENTS_HISTORY` ADD INDEX `STATUS`(`STATUS`);
+
+UPDATE `T2_CODE_DTL` SET CD_DTL_NM = 'SELECT T0.OSS_ID, T1.OSS_NAME, T1.OSS_VERSION, T2.CVE_ID, T2.CVSS_SCORE, T2.VULN_SUMMARY, DATE_FORMAT(T2.MODI_DATE, \'%Y-%m-%d\') AS MODI_DATE, DATE_FORMAT(T2.PUBL_DATE, \'%Y-%m-%d\') AS PUBL_DATE FROM OSS_DISCOVERED_SND_EMAIL T0 INNER JOIN OSS_MASTER T1 ON T0.OSS_ID = T1.OSS_ID AND T0.SND_YN = \'N\' AND T1.USE_YN = \'Y\' LEFT JOIN NVD_CVE_V3 T2 ON T0.CVE_ID = T2.CVE_ID WHERE ? GROUP BY T0.OSS_ID, T2.CVE_ID ORDER BY T1.OSS_NAME, T1.OSS_VERSION, T2.CVSS_SCORE DESC' WHERE CD_NO = '104' AND CD_DTL_NO = '208';
+
+INSERT INTO `T2_CODE_DTL` (`CD_NO`, `CD_DTL_NO`, `CD_DTL_NM`, `CD_SUB_NO`, `CD_DTL_EXP`, `CD_ORDER`, `USE_YN`) VALUES
+		('102', '432', '[FOSSLight][PRJ-${Project ID}] Security, ${User} commented : "${Project Name}"', '', '', 432, 'Y'),
+		('103', '432', 'Security add comment', '', '200', 432, 'Y');
+UPDATE `T2_CODE_DTL` SET CD_DTL_EXP = '31,34,35,36,42,43,44,45,46,52,53,54,55,56,65,101,140,432,812,820' WHERE CD_NO = '110' AND CD_DTL_NO = '31';
+
+UPDATE `T2_CODE_DTL` SET CD_DTL_EXP = '${User} Added ${Email} as a Editor of ${Project Name} <br><br>Please Register at FOSSLight to Watch ${Project Name}' WHERE CD_NO = '102' AND CD_DTL_NO = '63';
+UPDATE `T2_CODE_DTL` SET CD_DTL_EXP = '${User} Registered at FOSSLight.<br><br>Now, ${User} has "Editor"\'s Authority for ${Project Name}' WHERE CD_NO = '102' AND CD_DTL_NO = '64';
+UPDATE `T2_CODE_DTL` SET CD_DTL_EXP = '${User} Added ${Email} as a Editor of ${3rd Party Name} <br><br>Please Register at FOSSLight to Watch ${3rd Party Name}' WHERE CD_NO = '102' AND CD_DTL_NO = '78';
+UPDATE `T2_CODE_DTL` SET CD_DTL_EXP = '${User} Registered at FOSSLight.<br><br>Now, ${User} has "Editor"\'s Authority for ${3rd Party Name}' WHERE CD_NO = '102' AND CD_DTL_NO = '79';
+
+INSERT INTO `T2_CODE_DTL` (`CD_NO`, `CD_DTL_NO`, `CD_DTL_NM`, `CD_SUB_NO`, `CD_DTL_EXP`, `CD_ORDER`, `USE_YN`) VALUES 
+		('120', '42', 'Spdx File Extension', '', 'rdf,tag,json,yaml,spdx', 16, 'Y'),
+		('120', '43', 'CycloneDX File Extension', '', 'json,xml', 17, 'Y');
+
+INSERT INTO `T2_CODE_DTL` (`CD_NO`, `CD_DTL_NO`, `CD_DTL_NM`, `CD_SUB_NO`, `CD_DTL_EXP`, `CD_ORDER`, `USE_YN`) VALUES
+		('913', '021', 'maven.google.com', '', 'maven', 21, 'Y'),
+		('913', '022', 'repo.spring.io/milestone', '', 'maven', 22, 'Y'),
+		('913', '023', 'dl.google.com', '', 'maven', 23, 'Y');
+		
+UPDATE `T2_CODE_DTL` SET CD_DTL_EXP = 'SELECT RTN.OSS_ID, RTN.OSS_NAME, RTN.OSS_VERSION, RTN.CVSS_SCORE, RTN.CVE_ID, RTN.VULN_SUMMARY, RTN.MODI_DATE, RTN.PUBL_DATE FROM ( SELECT T2.OSS_ID, T2.OSS_NAME, T2.OSS_VERSION, T4.CVSS_SCORE, T4.CVE_ID, T5.VULN_SUMMARY, DATE_FORMAT(T5.MODI_DATE, \'%Y-%m-%d\') AS MODI_DATE, DATE_FORMAT(T5.PUBL_DATE, \'%Y-%m-%d\') AS PUBL_DATE FROM PROJECT_MASTER T1 INNER JOIN OSS_COMPONENTS T2 ON T1.PRJ_ID = T2.REFERENCE_ID AND T2.REFERENCE_DIV = ( SELECT CASE WHEN NOTICE_TYPE = \'80\' THEN \'14\' ELSE \'13\' END REFERENCE_DIV FROM OSS_NOTICE WHERE PRJ_ID = ?) AND T2.EXCLUDE_YN != \'Y\' INNER JOIN OSS_MASTER T3 ON IFNULL(T2.REF_OSS_NAME, T2.OSS_NAME) = T3.OSS_NAME AND IFNULL(T2.OSS_VERSION, \'\') = IFNULL(T3.OSS_VERSION, \'\') AND T3.USE_YN = \'Y\' INNER JOIN OSS_DISCOVERED_SND_EMAIL T4 ON T3.OSS_ID = T4.OSS_ID AND T4.SND_YN != \'Y\' LEFT JOIN NVD_CVE_V3 T5 ON T4.CVE_ID = T5.CVE_ID WHERE T1.PRJ_ID = ?) RTN GROUP BY RTN.OSS_ID, RTN.CVE_ID ORDER BY RTN.OSS_NAME, RTN.CVSS_SCORE DESC, RTN.MODI_DATE DESC' WHERE CD_NO = '104' AND CD_DTL_NO = '207';
+
+ALTER TABLE `T2_FILE` ADD `REF_FILE_SEQ` INT(11) DEFAULT NULL;
+
+DELETE FROM `T2_CODE_DTL` WHERE CD_NO = '104';
+DELETE FROM `T2_CODE` WHERE CD_NO = '104';
+
+INSERT INTO `T2_CODE_DTL` (`CD_NO`, `CD_DTL_NO`, `CD_DTL_NM`, `CD_SUB_NO`, `CD_DTL_EXP`, `CD_ORDER`, `USE_YN`) VALUES
+		('903', '011', 'files.pythonhosted.org/packages/source/', '1', 'pypi url', 11, 'Y'),
+		('913', '024', 'files.pythonhosted.org/packages/source/', '', 'pypi', 24, 'Y')
+ON DUPLICATE KEY UPDATE
+		`CD_DTL_NM`  = VALUES(`CD_DTL_NM`),
+    	`CD_SUB_NO`  = VALUES(`CD_SUB_NO`),
+    	`CD_DTL_EXP` = VALUES(`CD_DTL_EXP`),
+    	`CD_ORDER`   = VALUES(`CD_ORDER`),
+    	`USE_YN`     = VALUES(`USE_YN`);
+    	
+INSERT INTO `T2_CODE_DTL` (`CD_NO`, `CD_DTL_NO`, `CD_DTL_NM`, `CD_SUB_NO`, `CD_DTL_EXP`, `CD_ORDER`, `USE_YN`) VALUES 
+		('102', '461', '[FOSSLight][PRJ-${Project ID}] Vulnerability Summary : "${Project Name}"', '', '', 461, 'Y'),
+		('103', '461', 'identification confirm 시', '', '200', 461, 'Y'),
+		('110', '73', 'vulnerabilitySummary.html', '', '461', 19, 'Y');
+		
+ALTER TABLE `USER_NOTICE` ADD `FIX_YN` CHAR(1) DEFAULT 'N' NOT NULL;
+
 -- //@UNDO
 -- SQL to undo the change goes here.
 

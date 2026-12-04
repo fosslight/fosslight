@@ -38,6 +38,8 @@ public interface T2UserService extends UserDetailsService {
 	public List<T2Users> getReviwer();
 
 	public List<T2Users> selectAllUsers();
+
+	public List<T2Users> getAllUsersBasic();
 	
 	public List<T2Users> getAllUsersDivision();
 
@@ -62,12 +64,18 @@ public interface T2UserService extends UserDetailsService {
 	public boolean checkPassword(String rawPassword, T2Users bean);
 	
 	public boolean existUserIdOrEmail(String userId);
+
+	public boolean existUserId(String userId);
 	
 	public int updateUserNameDivision(T2Users userInfo);
+
+	public int updateUserDivisionByUserId(String userId, String division, String modifier);
 	
 	public String[] checkUserInfo(T2Users userInfo);
-
+	
 	public boolean isAdmin(String _token);
+	
+	public boolean isApiAdmin(String _token);
 	
 	public Map<String, Object> checkByADUser(String user_id, String user_pw, Map<String, Object> rtnMap);
 	

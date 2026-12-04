@@ -22,6 +22,7 @@ import oss.fosslight.domain.PartnerMaster;
 import oss.fosslight.domain.Project;
 import oss.fosslight.domain.ProjectIdentification;
 import oss.fosslight.domain.T2File;
+import oss.fosslight.domain.Vulnerability;
 
 @Mapper
 public interface ProjectMapper {
@@ -95,7 +96,7 @@ public interface ProjectMapper {
 
 	void updateFileId(Project project);
 
-	List<T2File> selectCsvFile(@Param("csvFileId") String csvFileId);
+	List<T2File> selectCsvFile(@Param("referenceId") String referenceId, @Param("referenceDiv") String referenceDiv, @Param("csvFileId") String csvFileId);
 	
 	void deleteFileBySeq(T2File file);
 
@@ -383,8 +384,6 @@ public interface ProjectMapper {
 
 	public List<OssComponents> selectOssComponentsListClassAppend(ProjectIdentification identification);
 
-	List<OssComponents> selectVulnerabilityResolutionSecurityList(Project project);
-
 	int copySecurityDataForProjectCnt(Project project);
 
 	void copySecurityDataForProject(Project project);
@@ -399,11 +398,15 @@ public interface ProjectMapper {
 
 	Float getCvssScoreForNotFixed(String prjId);
 
-	List<ProjectIdentification> selectSecurityListForProject(ProjectIdentification identification);
+	List<Vulnerability> selectSecurityListForProject(ProjectIdentification identification);
 	
 	void updateProjectForSecurity(Project project);
 
 	int resetOssComponentsAndLicense(@Param("referenceId")String referenceId, @Param("referenceDiv")String referenceDiv);
+	
+	int resetOssComponentsLicense(@Param("referenceId")String referenceId, @Param("referenceDiv")String referenceDiv);
+	
+	int resetOssComponents(@Param("referenceId")String referenceId, @Param("referenceDiv")String referenceDiv);
 	
 	int resetSecurityData(@Param("prjId")String prjId);
 	
@@ -453,7 +456,9 @@ public interface ProjectMapper {
 
 	void deleteProjectPartnerAddList(@Param("prjId") String prjId, @Param("referenceId") String referenceId);
 
-	void deleteLoadedOssComponents(@Param("prjId") String prjId, @Param("referenceDiv") String referenceDiv, @Param("refLoadedVal") String refLoadedVal);
+	int deleteLoadedOssComponents(@Param("prjId") String prjId, @Param("referenceDiv") String referenceDiv, @Param("refLoadedVal") String refLoadedVal);
+	
+	int removeLoadedOssComponents(@Param("prjId") String prjId, @Param("referenceDiv") String referenceDiv, @Param("refLoadedVal") String refLoadedVal);
 
 	int selectProjectFileList(@Param("prjId") String prjId, @Param("fileId") String fileId);
 
@@ -474,4 +479,18 @@ public interface ProjectMapper {
 	void insertProjectIdentificationCopy(ProjectIdentification bean);
 
 	void insertOssComponentsLicenseCopy2(OssComponents bean);
+
+	void deleteOssComponentsSnapshot(ProjectIdentification bean);
+	
+	void insertOssComponentsSnapshot(List<ProjectIdentification> list);
+	
+	List<ProjectIdentification> selectOssComponentsSnapshot(ProjectIdentification bean);
+	
+	String selectRefFileSeq(@Param("fileSeq") String fileSeq);
+	
+	Double selectMaxProjectVersion(@Param("prjName") String prjName);
+	
+	List<Vulnerability> selectMaxScoreSecurityListForProject(ProjectIdentification identification);
+
+	List<Project> selectProjectFileListForCopy(@Param("prjId") String prjId, @Param("identificationCsvFileId") String identificationCsvFileId);
 }

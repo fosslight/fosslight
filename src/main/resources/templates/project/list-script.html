@@ -56,6 +56,7 @@ var evt = {
 		$('select[name=prjDivision]').select2({placeholder: "Select Division", allowClear: true});
 		if ([[${searchBean != null}]] && [[${searchBean.prjDivision}]] != null) $('select[name=prjDivision]').val([[${searchBean.prjDivision}]]).prop("selected", true);
 		$('select[name=noticeType]').select2({placeholder: "OSS Notice", allowClear: true});
+		$('select[name=osType]').select2({placeholder: "Operating System", allowClear: true});
 		
 		$('#priority').select2({placeholder: "Priority", allowClear: true});
 		$("#prjStatusSelect").select2({placeholder: "Status", allowClear: true,})
@@ -63,7 +64,14 @@ var evt = {
 		$('#statuses').select2({placeholder: "Status", allowClear: true});
         $('#distributionTypeSelect').select2({placeholder: "Distribution Type", allowClear: true});
         $('#secMailYnSelect').select2({placeholder: "Security Mail(Vulnerabiltiy)", allowClear: true});
-
+        
+        var distributionTypes = [[${searchBean.distributionTypes}]];
+        if (distributionTypes && distributionTypes.length > 0) {
+        	setTimeout(function() {
+                $('#distributionTypeSelect').val(distributionTypes).trigger('change');
+            }, 50);
+        }
+        
         var startDate;
         var endDate;
         
@@ -155,15 +163,15 @@ var evt = {
 			$(".optionSelected").hide();
 		}
         
-		refreshParam = fn.setGridParam();
+		refreshParam = fn.setGridParam(true);
 		
 		$('#search').on('click',function(e){
 			e.preventDefault();
 			var exPostdata = $("#list").jqGrid('getGridParam','postData');
 			exPostdata.ossId = ''; 
-			var postData = fn.setGridParam();
+			var postData = fn.setGridParam(false);
 			
-			var localStorageData = fn.setGridParam();
+			var localStorageData = fn.setGridParam(false);
             sessionStorage.setItem("projectSearchConditions", JSON.stringify(localStorageData));
 			
             optionSelectedFlag = false;
@@ -668,11 +676,12 @@ var fn = {
 	},
 	displayComment : function(cellvalue, options, rowObject){
 		var display = "";
-		
-		if(cellvalue !="") {
+
+        if (cellvalue != null && cellvalue !== "") {
+			var commentText = String(cellvalue);
 			var tmpStr = new RegExp();
 			tmpStr = /[<][^>]*[>]/gi;
-			display ="<div style=\"height : 29px; overflow: hidden;\">"+cellvalue.replace(tmpStr , "")+"</div>";
+			display ="<div style=\"height : 29px; overflow: hidden;\">"+commentText.replace(tmpStr , "")+"</div>";
 		}
 		
 		return display;
@@ -732,7 +741,7 @@ var fn = {
 	downloadExcel : function(){
 		loading.show();
 		if (isMaximumRowCheck(totalRow)) {
-			var data = fn.setGridParam();
+			var data = fn.setGridParam(false);
 			
 			$.ajax({
 				type: "POST",
@@ -823,7 +832,7 @@ var fn = {
 			alertify.alert([[${@CommonFunction.getCustomMessage('msg.project.check.division.permissions', 'projects')}]], function(){});
 		}
 	},
-	setGridParam : function(){
+	setGridParam : function(init){
 		var paramData = $('#projectSearch').serializeObject();
 		
 		//public 값 넣어주기
@@ -838,6 +847,16 @@ var fn = {
 			paramData.statuses = paramData.statuses.replace(/\"|\[|\]/gi, "");
 		} else {
 			paramData.statuses = "";
+		}
+		
+		if (init && typeof paramData.distributionType === "undefined" && [[${searchBean.distributionTypes}]] != null) {
+			paramData.distributionType = [[${searchBean.distributionTypes}]];
+		}
+		if (paramData.distributionType != null) {
+			paramData.distributionType = JSON.stringify(paramData.distributionType);
+			paramData.distributionType = paramData.distributionType.replace(/\"|\[|\]/gi, "");
+		} else {
+			paramData.distributionType = "";
 		}
 		
 		return paramData;
@@ -1958,7 +1977,7 @@ var fn = {
 	           			if (e) {
 		           			var editorVal = $("#delPrjListEditor").summernote('code');
 		           			
-		           			if ("" != $(editorVal).text().trim() || $(editorVal).find('img').length > 0) {
+		           			if (hasEditorContent(editorVal)) {
 		           				chkPrjIds = fn.checkStatus(permissions);
 		 						fn.beforeDeleteSubmit(permissions, notPermissions, chkPrjIds);
 							} else {
@@ -2206,7 +2225,7 @@ var list = {
 		colModelArr.push(colModelObj);
 		colModelObj = {name: 'distributionType', index: 'distributionType', width: 80, align: 'left', sortable : true, title:false};
 		colModelArr.push(colModelObj);
-		colModelObj = {name: 'cvssScore', index: 'cvssScore', width: 70, align: 'center', formatter:fn.displayVulnerability, unformatter:fn.unformatter, sortable : false, title:false};
+		colModelObj = {name: 'cvssScore', index: 'cvssScore', width: 70, align: 'center', formatter:fn.displayVulnerability, unformatter:fn.unformatter, sortable : true, title:false};
 		colModelArr.push(colModelObj);
 		colModelObj = {name: 'division', index: 'division', width: 50, align: 'left', sortable : true, title:false};
 		colModelArr.push(colModelObj);

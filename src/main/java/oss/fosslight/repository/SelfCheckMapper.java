@@ -295,5 +295,4 @@ public interface SelfCheckMapper {
 	void updateComment(Project project);
 
 	List<Project> selectSelfChecksModifiedBeforeMonths(@Param("months") int months);
-
 }

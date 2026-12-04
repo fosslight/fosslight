@@ -582,27 +582,19 @@ public class PartnerController extends CoTopComponent{
 	}
 	
 	@GetMapping(value=PARTNER.AUTOCOMPLETE_SW_NM_AJAX)
-	public @ResponseBody ResponseEntity<Object> autoCompleteSwNmAjax(
-			PartnerMaster partnerMaster
-			, HttpServletRequest req
-			, HttpServletResponse res
-			, Model model){
+	public @ResponseBody ResponseEntity<Object> autoCompleteSwNmAjax(PartnerMaster partnerMaster, HttpServletRequest req, HttpServletResponse res, Model model) {
 		partnerMaster.setCreator(CommonFunction.isAdmin() ? "ADMIN" : loginUserName());
 		
 		return makeJsonResponseHeader(partnerService.getPartnerSwNmList(partnerMaster));
 	}
 	
 	@GetMapping(value=PARTNER.USER_LIST)
-	public @ResponseBody ResponseEntity<Object> getUserList(
-			T2Users t2Users
-			, HttpServletRequest req
-			, HttpServletResponse res
-			, Model model){
+	public @ResponseBody ResponseEntity<Object> getUserList(T2Users t2Users, HttpServletRequest req, HttpServletResponse res, Model model){
 		List<T2Users> result = null;
 		
-		try{
+		try {
 			result = partnerService.getUserList(t2Users);	
-		}catch(Exception e){
+		} catch(Exception e) {
 			log.error(e.getMessage());
 		}
 		
@@ -610,11 +602,7 @@ public class PartnerController extends CoTopComponent{
 	}
 	
 	@PostMapping(value = PARTNER.UPDATE_REVIEWER)
-	public @ResponseBody ResponseEntity<Object> partnerMod(
-			@RequestBody PartnerMaster vo
-			, HttpServletRequest req
-			, HttpServletResponse res
-			, Model model) throws Exception{
+	public @ResponseBody ResponseEntity<Object> partnerMod(@RequestBody PartnerMaster vo, HttpServletRequest req, HttpServletResponse res, Model model) throws Exception {
 		PartnerMaster orgPartnerMaster = null;
 		boolean reviewerEmptyFlag = false;
 		
@@ -1029,6 +1017,8 @@ public class PartnerController extends CoTopComponent{
 		try {
 			CoMail mailBean = new CoMail(CoConstDef.CD_MAIL_TYPE_PARTER_DELETED);
 			mailBean.setParamPartnerId(partnerMaster.getPartnerId());
+			mailBean.setParamPartnerInfo(partnerInfo);
+			
 			if (!isEmpty(partnerMaster.getUserComment())) {
 				mailBean.setComment(partnerMaster.getUserComment());
 			}
@@ -1075,6 +1065,7 @@ public class PartnerController extends CoTopComponent{
 		
 		for (String partnerId : partnerMaster.getPartnerIds()) {
 			param.setPartnerId(partnerId);
+			PartnerMaster partnerInfo = partnerService.getPartnerMasterOne(param);
 			
 			try{
 				History h = partnerService.work(param);
@@ -1087,6 +1078,8 @@ public class PartnerController extends CoTopComponent{
 			try {
 				CoMail mailBean = new CoMail(CoConstDef.CD_MAIL_TYPE_PARTER_DELETED);
 				mailBean.setParamPartnerId(param.getPartnerId());
+				mailBean.setParamPartnerInfo(partnerInfo);
+				
 				if (!isEmpty(param.getUserComment())) {
 					mailBean.setComment(param.getUserComment());
 				}
@@ -1444,21 +1437,45 @@ public class PartnerController extends CoTopComponent{
 			_param2.setPartnerId(partnerMaster.getPartnerId());
 			PartnerMaster orgInfo = partnerService.getPartnerMasterOne(_param2);
 			
-			partnerService.changeStatus(partnerMaster, false);
+			partnerService.changeStatus(partnerMaster);
 			
 			try {
+				boolean isRejected = false;
+				
 				if (CoConstDef.CD_DTL_IDENTIFICATION_STATUS_REQUEST.equals(partnerMaster.getStatus())) {
 					mailbean = new CoMail(CoConstDef.CD_MAIL_TYPE_PARTER_REQ_REVIEW);
 				} else if (CoConstDef.CD_DTL_IDENTIFICATION_STATUS_PROGRESS.equals(partnerMaster.getStatus())) {
 					if (CoConstDef.CD_DTL_IDENTIFICATION_STATUS_CONFIRM.equals(orgInfo.getStatus())) {
 						// confirm -> reject
+						isRejected = true;
 						mailbean = new CoMail(CoConstDef.CD_MAIL_TYPE_PARTER_CANCELED_CONF);
 					} else if (CoConstDef.CD_DTL_IDENTIFICATION_STATUS_REVIEW.equals(orgInfo.getStatus())) {
 						// review -> reject
+						isRejected = true;
 						mailbean = new CoMail(CoConstDef.CD_MAIL_TYPE_PARTER_REJECT);
 					} else if (CoConstDef.CD_DTL_IDENTIFICATION_STATUS_REQUEST.equals(orgInfo.getStatus())) {
 						// self reject
+						isRejected = true;
 						mailbean = new CoMail(CoConstDef.CD_MAIL_TYPE_PARTER_SELF_REJECT);
+					}
+				}
+				
+				if (isRejected || CoConstDef.CD_DTL_PROJECT_STATUS_REVIEW.equals(partnerMaster.getStatus().toUpperCase())) {
+					ProjectIdentification param = new ProjectIdentification();
+					param.setReferenceId(partnerMaster.getPartnerId());
+					param.setReferenceDiv(CoConstDef.CD_DTL_COMPONENT_PARTNER_BOM);
+					param.setMerge(CoConstDef.FLAG_NO);
+					
+					List<ProjectIdentification> bomList = null;
+					Map<String, Object> map = projectService.getIdentificationGridList(param, true);
+					if (map != null && map.containsKey("rows")) {
+						bomList = (List<ProjectIdentification>) map.get("rows");
+					}
+					
+					if (isRejected) {
+						partnerService.saveRejectSnapshot(param, bomList);
+					} else if (CoConstDef.CD_DTL_PROJECT_STATUS_REVIEW.equals(partnerMaster.getStatus().toUpperCase())) {
+						projectService.sbomComparisonService(param, bomList);
 					}
 				}
 				
@@ -2094,13 +2111,13 @@ public class PartnerController extends CoTopComponent{
 	
 	@PostMapping(value = PARTNER.REQUEST_PERMISSION)
 	public @ResponseBody ResponseEntity<Object> requestPermission(@RequestBody PartnerMaster partnerMaster, HttpServletRequest req, HttpServletResponse res, Model model) {
-		Map<String, Object> map = projectService.requestProjectPermission("3rd_" + partnerMaster.getPartnerId(), loginUserName(), CoConstDef.CD_DTL_IDENTIFICATION_STATUS_REQUEST);
+		Map<String, Object> map = projectService.requestProjectPermission("3rd_" + partnerMaster.getPartnerId(), partnerMaster.getComment(), loginUserName(), CoConstDef.CD_DTL_IDENTIFICATION_STATUS_REQUEST);
 		return makeJsonResponseHeader(true, null, map);
 	}
 	
 	@PostMapping(value = PARTNER.CANCEL_REQUEST_PERMISSION)
 	public @ResponseBody ResponseEntity<Object> cancelRequestPermission(@RequestBody PartnerMaster partnerMaster, HttpServletRequest req, HttpServletResponse res, Model model) {
-		Map<String, Object> map = projectService.requestProjectPermission("3rd_" + partnerMaster.getPartnerId(), loginUserName(), CoConstDef.ACTION_CODE_CANCELED);
+		Map<String, Object> map = projectService.requestProjectPermission("3rd_" + partnerMaster.getPartnerId(), partnerMaster.getComment(), loginUserName(), CoConstDef.ACTION_CODE_CANCELED);
 		return makeJsonResponseHeader(true, null, map);
 	}
 	
@@ -2110,8 +2127,9 @@ public class PartnerController extends CoTopComponent{
 		
 		if (isEmpty(partnerMaster.getRejPerUserNm())) {
 			if (CollectionUtils.isNotEmpty(parInfo.getReqPerUserIds())) {
+				String loginUserName = !isEmpty(partnerMaster.getReviewer()) ? partnerMaster.getReviewer() : loginUserName();
 				T2Users bean = new T2Users();
-				bean.setUserId(loginUserName());
+				bean.setUserId(loginUserName);
 				bean = userService.getUser(bean);
 				String reviewer = "";
 				if (bean != null) {
@@ -2129,6 +2147,7 @@ public class PartnerController extends CoTopComponent{
 					reviewer = avoidNull(reviewer, "민경선/책임연구원/SW공학(연)Open Source TP(kyungsun.min)");
 					String en = "";
 					String ko = "";
+					String comment = avoidNull(partnerMaster.getComment());
 					
 					if (partnerMaster.getStatus().equalsIgnoreCase("APP")) {
 						// add watcher
@@ -2145,12 +2164,17 @@ public class PartnerController extends CoTopComponent{
 						en = messageSource.getMessage("msg.common.reject.permission", null, Locale.ENGLISH);
 						ko = messageSource.getMessage("msg.common.reject.permission", null, Locale.KOREAN);
 					}
-					en = en.replaceAll("Reviewer", reviewer);
-					ko = ko.replaceAll("Reviewer", reviewer);
+					en = en.replaceAll("User", user.getUserName()).replaceAll("Reviewer", reviewer);
+					ko = ko.replaceAll("User", user.getUserName()).replaceAll("Reviewer", reviewer);
+					if (!isEmpty(comment)) {
+						comment += "<br>";
+					}
+					comment += "<p>" + en + "<br>" + ko + "</p>";
 					
 					mailBean.setLoginUserName(userId);
 					mailBean.setParamPartnerId(partnerMaster.getPartnerId());
-					mailBean.setComment("<p>" + en + "<br>" + ko + "</p>");
+					mailBean.setParamUserId(loginUserName);
+					mailBean.setComment(comment);
 					mailBean.setReviewer(reviewer);
 					CoMailManager.getInstance().sendMail(mailBean);
 				}

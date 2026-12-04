@@ -71,7 +71,7 @@ var party_evt = {
 		// 그리드 로드
 		$('#_list').jqGrid(party_evt.setParamParty1());
 		$('#_list2').jqGrid(party_evt.setParamParty2());
-		$('#_3rdAddList').jqGrid(party_evt.setParamParty3());
+//		$('#_3rdAddList').jqGrid(party_evt.setParamParty3());
 		
 		$("select[name=3rdSerarchSelect]").on("change", function() {
 			var value = $(this).val();
@@ -345,12 +345,12 @@ var party_evt = {
 		if (com_fn.checkStatus()){
 			var notApplicable = false;
 			var saveMsg = [[#{msg.common.confirm.save}]];
-			var identificationSubStatusPartner = $("input[name='identificationSubStatusPartner']").val();
-			if ("N" == identificationSubStatusPartner) {
-				notApplicable = true;
-				saveMsg = [[#{msg.common.confirm.save.notApplicable}]];
-				_3rdLoadListLength = 0;
-			}
+// 			var identificationSubStatusPartner = $("input[name='identificationSubStatusPartner']").val();
+// 			if ("N" == identificationSubStatusPartner) {
+// 				notApplicable = true;
+// 				saveMsg = [[#{msg.common.confirm.save.notApplicable}]];
+// 				_3rdLoadListLength = 0;
+// 			}
 			
 			alertify.confirm(saveMsg, function (e) {
 				if (e) {
@@ -397,6 +397,53 @@ var party_evt = {
 				el["prjId"] = [[${project.prjId}]];
 				addDataList.push(el);
 			});
+		} else {
+			var loadedData = $('#identificationAddList').jqGrid('getGridParam','data');
+			if (loadedData && loadedData.length > 0) {
+			    for (var i = 0; i < loadedData.length; i++) {
+			        var row = loadedData[i];
+			        var item = row.item;
+
+			        if (item && item.indexOf("3rd-") === 0) {
+			            var loadedItem = row.loadedItem || "";
+			            var loadedTab = row.loadedTab || "";
+			            var partnerId = item.replace("3rd-", "");
+
+			            var partnerName = "";
+			            var softwareName = "";
+			            var softwareVersion = "";
+
+			            if (loadedItem.includes("-")) {
+			                var parts = loadedItem.split("-");
+			                partnerName = parts[0].trim();
+			                
+			                var fullSoftwarePart = parts.slice(1).join("-").trim();
+
+			                var versionMatch = fullSoftwarePart.match(/\(([^)]+)\)/);
+			                if (versionMatch) {
+			                    softwareVersion = versionMatch[1];
+			                    softwareName = fullSoftwarePart.replace(versionMatch[0], "").trim();
+			                } else {
+			                    softwareName = fullSoftwarePart;
+			                }
+			            }
+
+			            var componentCount = 0;
+			            var countMatch = loadedTab.match(/\((\d+)\)/);
+			            if (countMatch) {
+			                componentCount = countMatch[1];
+			            }
+
+			            addDataList.push({
+			            	partnerId: partnerId,
+			                partnerName: partnerName,
+			                softwareName: softwareName,
+			                softwareVersion: softwareVersion,
+			                componentCount: componentCount
+			            });
+			        }
+			    }
+			}
 		}
 		finalData["thirdPartyData"] = JSON.stringify(addDataList);
 		

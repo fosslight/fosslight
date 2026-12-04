@@ -17,8 +17,15 @@ var bin_evt = {
 	init: function(){
 		bin_fn.getBinGridData();
 		
-		if ("N" != $("input[name='identificationSubStatusBin']").val()) {
-			$('#_binAddList').jqGrid(bin_fn.setParamProject3());
+// 		if ("N" != $("input[name='identificationSubStatusBin']").val()) {
+// 			$('#_binAddList').jqGrid(bin_fn.setParamProject3());
+// 		}
+		
+		if (typeof $(".binCsvFileSeq").val() !== "undefined" || typeof $(".binBinaryFileSeq").val() !== "undefined") {
+			$("#binFragmentsDiv").show();
+			$(".existFileBin").show();
+		} else {
+			$(".existFileBin").hide();
 		}
 		
 		var binList = $("#binList");
@@ -114,7 +121,7 @@ var bin_fn = {
 		});
 	},
 	// 저장 데이터 만들기
-	saveMakeData : function(resetFlag, addLoadData) {
+	saveMakeData : function(resetFlag, addLoadData, targetPrjId) {
 		var excludeNicknameAlert = false;
 		
 		cleanErrMsg("binList");
@@ -183,6 +190,15 @@ var bin_fn = {
 			binAddDataObj["referenceDiv"] = [[${@CommonFunction.getCoConstDefVal('CD_DTL_COMPONENT_ID_BIN')}]];
 			binAddDataObj["componentCount"] = addLoadData.length;
 			binAddDataList.push(binAddDataObj);
+		} else {
+			if (typeof targetPrjId !== "undefined") {
+				var binAddDataObj = {};
+				binAddDataObj["prjId"] = [[${project.prjId}]];
+				binAddDataObj["referenceId"] = targetPrjId;
+				binAddDataObj["referenceDiv"] = [[${@CommonFunction.getCoConstDefVal('CD_DTL_COMPONENT_ID_BIN')}]];
+				binAddDataObj["componentCount"] = 0;
+				binAddDataList.push(binAddDataObj);
+			}
 		}
 		finalData["binAddListData"] = JSON.stringify(binAddDataList);
 		
@@ -264,6 +280,8 @@ var bin_fn = {
 		});
 	},
 	resetExeSave : function(finalData){
+		finalData["resetFlag"] = "Y";
+		
 		$.ajax({
 			url : '/project/saveBin',
 			type : 'POST',
@@ -311,6 +329,9 @@ var bin_fn = {
 						}
 						
 						com_fn.changeMode("view", false);
+						fn_comment.getCommentList(commentsParam);
+						
+						com_fn.getIdentificationAddList([[${@CommonFunction.getCoConstDefVal('CD_DTL_COMPONENT_ID_BOM')}]]);
 					} else {
 						alertify.error([[#{msg.common.valid2}]]);
 					}
@@ -902,8 +923,11 @@ var bin_fn = {
 		var accept1 = '';
 		var fileAccept = [[${@CoCodeManager.getCodeDtls(@CommonFunction.getCoConstDefVal("CD_FILE_ACCEPT"))}]];
 		for (var i in fileAccept) {
-			if ('12' == fileAccept[i].cdDtlNo) {
-				accept1 = fileAccept[i].cdDtlExp;
+			if ('12' == fileAccept[i].cdDtlNo || "42" == fileAccept[i].cdDtlNo || "43" == fileAccept[i].cdDtlNo) {
+				if ("" != accept1) {
+					accept1 += ",";
+				}
+				accept1 += fileAccept[i].cdDtlExp;
 			}
 		}
 		
@@ -913,6 +937,15 @@ var bin_fn = {
 			multiple:false,
 			dragDrop:true,
 			fileName:'myfile',
+			onSelect: function(files) {
+				for (var i = 0; i < files.length; i++) {
+					if (Number(files[i].size) === 0) {
+						alertify.alert([[#{msg.file.upload.size.zero}]], function(){});
+						return false;
+					}
+				}
+				return true;
+			},
 			allowedTypes:accept1,
 			sequential:true,
 			sequentialCount:1,
@@ -921,6 +954,9 @@ var bin_fn = {
 				
 				return data;
 			},
+			onSubmit : function(files) {
+				loadingIden.show();
+			},
 			onSuccess:function(files,data,xhr,pd){
 				var result = jQuery.parseJSON(data);
 				if(result[1] == null) {
@@ -928,7 +964,7 @@ var bin_fn = {
 					$('.ajax-file-upload-statusbar').fadeOut('slow');
 					$('.ajax-file-upload-statusbar').remove();
 				} else {
-					if(result[0] == "FILE_SIZE_LIMIT_OVER") {
+					if(typeof result[0] === "string" && typeof result[1] === "string" && typeof result[2] === "undefined") {
 						alertify.alert(result[1], function() {
 							$('.ajax-file-upload-statusbar').fadeOut('slow');
 							$('.ajax-file-upload-statusbar').remove();
@@ -996,19 +1032,22 @@ var bin_fn = {
 						
 						_binUploadFile = result[0][0];	
 					} else if(result[2] == "SPDX_SPREADSHEET_FILE"){
+						_binUploadFile = result[0][0];	
 						bin_fn.getSpdxSpreadsheetData(result[0][0].registSeq);
 
 						$('#binCsvFileId').val(result[0][0].registFileId);
 						$('.ajax-file-upload-statusbar').fadeOut('slow');
 						$('.ajax-file-upload-statusbar').remove();
-
-						bin_fn.makeFileTag(result[0][0], 'spdx');
 					} else {
 						alertify.error([[#{msg.common.valid}]], 0);
 						$('.ajax-file-upload-statusbar').fadeOut('slow');
 						$('.ajax-file-upload-statusbar').remove();
 					}
 				}
+			},
+			onError: function(files, status, errMsg, pd) {
+				loadingIden.hide();
+				alertify.alert("An error occurred while uploading the file", function(){});
 			}
 		});
 	},
@@ -1131,10 +1170,11 @@ var bin_fn = {
 			var saveMsg = [[#{msg.common.confirm.save}]];
 			var identificationSubStatusBin = $("input[name='identificationSubStatusBin']").val();
 			if ("N" == identificationSubStatusBin) {
-				notApplicable = true;
-				saveMsg = [[#{msg.common.confirm.save.notApplicable}]];
-				_binLoadListLength = 0;	
-			}
+				$("input[name='identificationSubStatusBin']").val("Y");
+// 				notApplicable = true;
+// 				saveMsg = [[#{msg.common.confirm.save.notApplicable}]];
+// 				_binLoadListLength = 0;	
+ 			}
 			
 			alertify.confirm(saveMsg, function (e) {
 				if (e) {

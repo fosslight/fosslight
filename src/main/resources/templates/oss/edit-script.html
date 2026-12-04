@@ -4,6 +4,8 @@
 <script th:inline="javascript">
 	var lastsel;	
 	var tempNewOssId;
+	var tempOssIds;
+	var skipMergeYn = "N";
 	var temp={
 		obligation:''
 	};
@@ -114,8 +116,8 @@
 								downloadLocationHtml 		+=			'<input class="form-control pr-4" name="downloadLocations" type="text" value="'+downloadLocation+'"/ onblur="fn.urlDuplication(this);">';
 								downloadLocationHtml 		+=			'<button type="button" class="btn btn-tool xbox" onclick="fn.removeTag(this);"><i class="fas fa-times"></i></button>';
 								downloadLocationHtml 		+=		'</div>';
-								downloadLocationHtml 		+=		'<span class="urltxt"></span>';
-								downloadLocationHtml 		+=		'<span class="retxt"></span>';
+								downloadLocationHtml 		+=		'<span class="ml-2 urltxt"></span>';
+								downloadLocationHtml 		+=		'<span class="ml-2 retxt"></span>';
 								downloadLocationHtml 		+= 	'</div>';
 								
 								$(".multiDownloadLocationSet").append(downloadLocationHtml);
@@ -184,19 +186,7 @@
 								if (index == 0) {
 									$('.multiTxtSet').empty();
 								}
-								let nickHtml 	= 	'<div class="col-lg-4" style="margin-top: 5px;">';
-								nickHtml 		+= 		'<div class="form-group mb-0">';
-	                            if(isReadOnly == 'true' || isReadOnly) {
-	                                nickHtml 		+=			'<input class="form-control" name="ossNicknames" type="text" value="'+nickName+'" disabled/>';
-	                            } else {
-	                                nickHtml 		+=			'<input class="form-control" name="ossNicknames" type="text" value="'+nickName+'"/>';
-	                                nickHtml 		+=			'<button type="button" class="btn btn-tool xbox" onclick="fn.removeTag(this);"><i class="fas fa-times"></i></button>';
-	                            }
-								nickHtml 		+=		'</div>';
-								nickHtml 		+=		'<span class="retxt"></span>';
-								nickHtml 		+= 	'</div>';
-								
-								$('.multiTxtSet').append(nickHtml);
+								fn.addOssNickname(nickName, false);
 							}
 						});
 						
@@ -207,42 +197,7 @@
 								if (index == 0) {
 									$('.multiDownloadLocationSet').empty();
 								}
-								
-								var download = "";
-								var purl = "";
-								
-								if (downloadLocation.indexOf("|") > -1) {
-									download = downloadLocation.split("|")[0];
-									purl = downloadLocation.split("|")[1];
-								} else {
-									download = downloadLocation;
-								}
-								
-									let downloadLocationHtml 	= 	'<div class="col-md-12">';
-									downloadLocationHtml 		+=		'<div class="row">';
-									downloadLocationHtml 		+= 			'<div class="col-lg-12" style="margin-top: 5px;">';
-									downloadLocationHtml 		+= 				'<div class="form-group mb-0">';
-				               	if (isReadOnly == 'true' || isReadOnly) {
-	                                downloadLocationHtml 		+=					'<input class="form-control pr-4" name="downloadLocations" type="text" value="'+download+'" onblur="fn.urlDuplication(this)" disabled>';
-				                } else {
-	                                downloadLocationHtml 		+=					'<input class="form-control pr-4" name="downloadLocations" type="text" value="'+download+'" onblur="fn.urlDuplication(this)">';
-				                    downloadLocationHtml 		+=					'<button type="button" class="btn btn-tool xbox" onclick="fn.downloadRemoveTag(this);"><i class="fas fa-times"></i></button>';
-				                }
-									downloadLocationHtml 		+=				'</div>';
-									downloadLocationHtml 		+= 			'</div>';
-									downloadLocationHtml 		+= 			'<div class="col-lg-12 purlArea">';
-									downloadLocationHtml 		+= 				'<div class="form-group mb-0">';
-									downloadLocationHtml 		+=					'<input class="form-control" style="background-color:#fff !important; border-width:0;" name="purl" type="text" value="' + purl + '" readonly>';
-									downloadLocationHtml 		+=					'<input class="form-control" type="hidden" name="refDownloadLocation" value="'+download+'">';
-									downloadLocationHtml 		+=				'</div>';
-									downloadLocationHtml 		+=				'<span class="urltxt"></span>';
-									downloadLocationHtml 		+=				'<span class="retxt"></span>';
-									downloadLocationHtml 		+= 			'</div>';
-									downloadLocationHtml 		+= 		'</div>';
-									downloadLocationHtml 		+= 	'</div>';
-								
-								$(".multiDownloadLocationSet").append(downloadLocationHtml);
-								$(".multiDownloadLocationSet > div:last").find("input").trigger("blur");
+								fn.addDownloadLocation(downloadLocation, false);
 							}
 						});
 						
@@ -426,7 +381,7 @@
 				} else {
 					let downloadLocationHtml 	= 	'<div class="col-md-12">';
 					downloadLocationHtml 		+=		'<div class="row">';
-					downloadLocationHtml 		+= 			'<div class="col-lg-6" style="margin-top: 5px;">';
+					downloadLocationHtml 		+= 			'<div class="col-lg-12 mt-1">';
 					downloadLocationHtml 		+= 				'<div class="form-group mb-0">';
 	                if (isReadOnly == 'true' || isReadOnly) {
 	                    downloadLocationHtml 		+=				'<input class="form-control pr-4" name="downloadLocations" type="text" value="'+downloadLocation+'"/ onblur="fn.urlDuplication(this);" disabled>';
@@ -434,17 +389,11 @@
 	                    downloadLocationHtml 		+=				'<input class="form-control pr-4" name="downloadLocations" type="text" value="'+downloadLocation+'"/ onblur="fn.urlDuplication(this);">';
 	                    downloadLocationHtml 		+=				'<button type="button" class="btn btn-tool xbox" onclick="fn.downloadRemoveTag(this);"><i class="fas fa-times"></i></button>';
 	                }
-					downloadLocationHtml 		+=				'</div>';
+	                downloadLocationHtml 		+=				'</div>';
 					downloadLocationHtml 		+= 			'</div>';
-					downloadLocationHtml 		+= 			'<div class="col-lg-6 purlArea" style="margin-top: 5px;">';
-					downloadLocationHtml 		+= 				'<div class="row">';
-					downloadLocationHtml 		+= 					'<div class="col-lg-12">';
-					downloadLocationHtml 		+=						'<input class="form-control" name="purl" type="text" style="background-color:#fff !important; border-width:0;" placeholder="Package URL" readonly/>';
-					downloadLocationHtml 		+=						'<input class="form-control" name="refDownloadLocation" type="hidden" value="'+downloadLocation+'"/>';
-					downloadLocationHtml 		+=					'</div>';
-					downloadLocationHtml 		+=					'<span class="urltxt"></span>';
-					downloadLocationHtml 		+=					'<span class="retxt"></span>';
-					downloadLocationHtml 		+=				'</div>';
+					downloadLocationHtml 		+= 			'<div class="col-lg-12 ml-2 mt-1 purlArea">';
+					downloadLocationHtml 		+=				'<span class="ml-2 urltxt"></span>';
+					downloadLocationHtml 		+=				'<span class="ml-2 retxt"></span>';
 					downloadLocationHtml 		+= 			'</div>';
 					downloadLocationHtml 		+= 		'</div>';
 					downloadLocationHtml 		+= 	'</div>';
@@ -547,7 +496,7 @@
                 alertify.delOssDialog()
                     .set('onok', function(event){
                         var editorVal = $("#deleteOssEditor").summernote('code');
-                        if ("" != $(editorVal).text().trim() || $(editorVal).find('img').length > 0) {
+                        if (hasEditorContent(editorVal)) {
                         } else {
                         	alertify.alert([[#{msg.oss.required.deletion}]], function(){});
                             return false;
@@ -656,6 +605,7 @@
 					ossCommonId : [[${ossCommonId}]],
 					ossId : [[${ossId}]],
 					newOssId : tempNewOssId,
+					ossIds : tempOssIds,
 					comment : editorVal
 				};
 				
@@ -711,7 +661,10 @@
 
 
             $("[name='ossName']").on("blur", function(e){
-				fn.urlDuplicationAll();
+            	$('.is-registered').remove();
+				if (ossId == null) {
+					fn.fetchOssDetail($(this).val());
+				}
 			});
 
 			$("#deactivateFlag").on("click", function(){
@@ -940,7 +893,7 @@
 					rtnCpeVal += cpeVal[i] + ":";
 				}
 			}
-			rtnCpeVal = rtnCpeVal.substring(0,rtnCpeVal.length-1);console.log(rtnCpeVal);
+			rtnCpeVal = rtnCpeVal.substring(0,rtnCpeVal.length-1);
 			return rtnCpeVal;
 		} else {
 			return val;
@@ -1829,22 +1782,25 @@
 		$('input[name=ossLicensesJson]').val(JSON.stringify(newRows));
 		
 		var pattern = /\s/g;
-		var patternFlag = false;
 		var patternCheckFlag = false;
+		
 		$("[name='downloadLocations']").each(function(idx, cur){
 			var value = $(cur).val().trim();
 			$(cur).val(value);
 			if (value.match(pattern)) {
-				$(cur).parent().next("span.urltxt").empty();
-				$(cur).parent().next("span.urltxt").css("display", "none");
-				$(cur).parent().next().next("span.retxt").empty();
-				$(cur).parent().next().next("span.retxt").html("Remove spaces").show();
-				patternFlag = true;
+				var $purlArea = $(cur).closest('.row').find('.purlArea');
+				$purlArea.find("span.urltxt").empty().css("display", "none");
+		        $purlArea.find("span.retxt").html("Remove spaces").css("display", "block");
+		        
 				patternCheckFlag = true;
+				return false;
 			}
 		});
-		if (patternFlag) alertify.error("DownloadLocation remove spaces", 0);
-		patternFlag = false;
+		if (patternCheckFlag) {
+			alertify.error("DownloadLocation remove spaces", 0);
+			return false;
+		}
+		
 		$("[name='homepage']").each(function(idx, cur){
 			var value = $(cur).val().trim();
 			$(cur).val(value);
@@ -1853,26 +1809,29 @@
 				$(cur).next("span.urltxt").css("display", "none");
 				$(cur).next().next("span.retxt").empty();
 				$(cur).next().next("span.retxt").html("Remove spaces").show();
-				patternFlag = true;
+				
 				patternCheckFlag = true;
+				return false;
 			}
 		});
-		if (patternFlag) alertify.error("Homepage remove spaces", 0);
-		if (patternCheckFlag) return false;
+		if (patternCheckFlag) {
+			alertify.error("Homepage remove spaces", 0);
+			return false;
+		}
 		
 		var nicknameFormatErrorFlag = true;
 		$("[name='ossNicknames']").each(function(idx, cur){
 			var nickname = $(cur).val();
 			
-			if(nickname.indexOf(",") > -1){
+			if (nickname.indexOf(",") > -1) {
 				fn.checkNickName(cur);
 				nicknameFormatErrorFlag = false;
+				return false;
 			}
 		});
 
-		if(!nicknameFormatErrorFlag){
+		if (!nicknameFormatErrorFlag) {
 			alertify.alert("Format error", function(){});
-			
 			return false;
 		}
 
@@ -1928,8 +1887,9 @@
 	
 	//OSS등록로직
 	function registSubmit(){
-		if(validationDataSet()){
-			fn.checkAddData();
+		fn.checkAddData();
+		
+		if (validationDataSet()) {
 			$("input[name=ossName]").prop("disabled", false);
 			
 			$("#ossForm").ajaxForm({
@@ -1959,7 +1919,7 @@
 					if (isDisabled) {
 						$("input[name='ossName']").prop("disabled", true);
 					}
-					$('.ossSelectPop').show();
+					handleDeleteMergeOption(ossId);
 				} else if (parseInt(data) == 0) {
 					deleteOssByOne();
 				} else {
@@ -1973,6 +1933,131 @@
 			}
 		});
 	};	
+	
+	function handleDeleteMergeOption(ossId) {
+		var ossName = [[${detail?.ossName}]];
+		var ossVersion = [[${detail?.ossVersion}]];
+		var message = [[${@CommonFunction.getCustomMessage('msg.oss.check.delete.merge', (detail?.ossName ?: '') + ' (' + (detail?.ossVersion ?: 'N/A') + ')')}]];
+		
+		ossName = ossName.split("&#034;").join("\"").split("&#039;").join("\'");
+		
+        getAjaxData({ossName: ossName}, "/oss/getOssListByName", "json", function (res) {
+        	const htmlContent = `
+    			<div class="p-2">
+    			    <div class="mb-3">
+    			        <p>${message}</p>
+    			    </div>
+    			    <div class="mt-3">
+    		            <table id="delTargetTable" class="table table-sm table-bordered w-100">
+    		                <thead>
+    		                    <tr>
+    		                        <th class="text-center p-2"><input type="checkbox" id="delCheckAll"></th>
+    		                        <th class="text-center p-2">OSS Name (Version)</th>
+    		                    </tr>
+    		                </thead>
+    		            </table>
+    		        </div>
+    			</div>
+        	`;
+        	
+      		var dlg = alertify.confirm();
+    	    dlg.setContent(htmlContent);
+    	    dlg.set('onok', function (closeEvent) {
+    	    	const table = $('#delTargetTable').DataTable();
+    	        const selectedData = table.rows(function (idx, data, node) {
+    	            return $(node).find('.row-checkbox').prop('checked');
+    	        }).data().toArray();
+
+    	        if (selectedData.length === 0) {
+    	            alertify.alert("Please select the items you want to delete.", function(){});
+    	            return false;
+    	        }
+
+    	        const selectedIds = selectedData.reduce(function(acc, item) {
+    	            if (item.ossId) {
+    	            	acc.push(item.ossId);
+    	            }
+    	            return acc;
+    	        }, []);
+    	        
+    	        var existOssConf = false;
+    	        for (var i in selectedIds) {
+    	        	$.ajax({
+    	    			url : '/oss/checkExistOssConf',
+    	    			type : 'GET',
+    	    			dataType : 'json',
+    	    			cache : false,
+    	    			async : false,
+    	    			data : {'ossId' : selectedIds[i]},
+    	    			success : function(data){
+    	    				if (parseInt(data) > 0) {
+    	    					existOssConf = true;
+    	    				}
+    	    			},
+    	    			error : function(){
+    	    				alertify.error([[#{msg.common.valid2}]], 0);
+    	    			}
+    	    		});
+    	        }
+    	        
+    	        if (existOssConf) {
+    	        	tempOssIds = selectedIds;
+    	        	$("#blind_wrap").show();
+    	        	$('.ossSelectPop').show();
+    	        } else {
+    	        	loading.show();
+    	        	postAjaxData({"ossIds": selectedIds}, "/oss/multiDelAjax", "json", function (res) {
+    	        		loading.hide();
+    	        		alertify.alert([[#{msg.common.success}]], function () {
+    	        			deleteTabInFrame('/oss/edit/' + [[${ossId}]]);
+    						callCreateTabInFrame('Open Source', '/oss/list', 'oss-list', true);
+                        });
+    	        	}, function () {
+                        alertify.error(String([[#{msg.common.valid2}]]), 0);
+                    });
+    	        }
+    		});
+    	    dlg.show();
+    	    
+    	    var popupTable = $('#delTargetTable').DataTable({
+    	        data: res.ossList,
+    	        paging: false,
+    	        searching: false,
+    	        info: false,
+    	        lengthChange: false,
+    	        pageLength: 5,
+    	        autoWidth: false,
+    	        order: [],
+        		ordering : false,
+    	        destroy: true,
+    	        columns: [
+    	            {
+    	                data: null,
+    	                orderable: false,
+    	                className: 'text-center p-2',
+    	                render: function (data, type, row) {
+    	                    return '<input type="checkbox" class="row-checkbox">';
+    	                }
+    	            },
+    	            { 
+    	                data: "ossName",
+    	                className: 'text-left p-2',
+    	                render: function(data, type, row) {
+    	                    const version = row.ossVersion ? row.ossVersion : 'N/A';
+    	                    return `${data} (${version})`;
+    	                }
+    	            }
+    	        ],
+    	        drawCallback: function() {
+    	            $('#delCheckAll').prop('checked', false);
+    	        }
+    	    });
+
+    	    $(document).off('click', '#delCheckAll').on('click', '#delCheckAll', function() {
+    	        $('.row-checkbox').prop('checked', this.checked);
+    	    });
+        });
+	}
 	
 	// OSS 삭제
 	function deleteOssByOne(){
@@ -2155,13 +2240,17 @@
 					$(".multiTxtIncludeCpe").empty();
 					existItems += "Include CPE,";
 					let arr = json.resultData.addIncludeCpe.split(",");
-					fn.addIncludeCpe(arr);
+					for (var i in arr) {
+						fn.addIncludeCpe(arr[i], false);
+					}
 				}
 				if (typeof json.resultData.addExcludeCpe !== "undefined") {
 					$(".multiTxtExcludeCpe").empty();
 					existItems += "Exclude CPE,";
 					let arr = json.resultData.addExcludeCpe.split(",");
-					fn.addExcludeCpe(arr);
+					for (var i in arr) {
+						fn.addExcludeCpe(arr[i], false);
+					}
 				}
 				if ("" != existItems) {
 					existItems = existItems.substring(0, existItems.length-1);
@@ -2606,8 +2695,15 @@
 		$('.mergeOssCheckPop').show();
 
 		$('#_ossMergeCheckList').jqGrid({
-            url: '/oss/ossMergeCheckList/' + [[${ossId}]] + '/' + newOssId,
+			url: '/oss/ossMergeCheckList/' + [[${ossId}]] + '/' + newOssId,
 			datatype: 'json',
+			mtype: 'GET',
+		    postData: {
+		    	ossIds: tempOssIds
+		    },
+		    serializeGridData: function(postData) {
+		        return $.param(postData, true); 
+		    },
 			jsonReader:{
 				repeatitems: false,
 				id:'ossId',
@@ -2869,7 +2965,7 @@
 				$(target).parent().parent().next().find("span.urltxt").empty();
 				$(target).parent().parent().next().find("span.urltxt").css("display", "none");
 				$(target).parent().parent().next().find("span.retxt").empty();
-				$(target).parent().parent().next().find("span.retxt").html("Remove spaces").show();
+//				$(target).parent().parent().next().find("span.retxt").html("Remove spaces").show();
 			} else {
 				$(target).parent().parent().next().find("span.retxt").empty();
 				$(target).parent().parent().next().find("span.retxt").css("display", "none");
@@ -2896,15 +2992,12 @@
 			        			}
 			        		
 			        			$(target).parent().parent().next().find("span.urltxt").empty();
-			        			$(target).parent().parent().next().find("span.urltxt").html(downloadLocation).show();
+			        			$(target).parent().parent().next().find("span.urltxt").html(downloadLocation).css("display", "block");
 			        			$(target).addClass("is-warning");
 			        		}
 		        		} else {
 		        			$(target).parent().parent().next().find("span.urltxt").empty();
 		        		}
-		        		
-		        		$(target).parent().parent().next().find("input[name='purl']").val(json.resultData);
-		        		$(target).parent().parent().next().find("input[name='refDownloadLocation']").val(value);
 		        	},
 	            	error : onError
 		    	}).submit();
@@ -2928,7 +3021,7 @@
 					$(cur).parent().next("span.urltxt").empty();
 					$(cur).parent().next("span.urltxt").css("display", "none");
 					$(cur).parent().next().next("span.retxt").empty();
-					$(cur).parent().next().next("span.retxt").html("Remove spaces");
+//					$(cur).parent().next().next("span.retxt").html("Remove spaces");
 				}
 			});
 			
@@ -3015,8 +3108,8 @@
 			        				homepageHtml = homepageHtml.replaceAll("createTabInFrame", "fn.loadUrl");
 			        			}
 			        		
-			        			$(target).parent().next().children().empty();
-								$(target).parent().next().children().html(homepageHtml).show();
+			        			$(target).parent().next().find(".urltxt").empty();
+								$(target).parent().next().find(".urltxt").html(homepageHtml).show();
 								$(target).addClass("is-warning");
 		        			}
 		        		} else {
@@ -3190,7 +3283,7 @@
            		.set('onok', function(e) {
            			if (e) {
            				var editorVal = $("#ossSaveEditor").summernote('code');
-           				if ("" != $(editorVal).text().trim() || $(editorVal).find('img').length > 0) {
+           				if (hasEditorContent(editorVal)) {
 							$("input[name='comment']").val(editorVal);
 						} else {
 							var localDeactivateFlag = $("[name='deactivateFlag']").val();
@@ -3627,44 +3720,273 @@
             _popup = window.open(url, "vulnListMorePopup", "width=950, height=600, toolbar=no, location=no, left=100, top=100");
         }
     },
+    addOssNickname : function(nickName, shouldMerge) {
+    	const addClass = shouldMerge ? 'is-registered' : '';
+    	const nickHtml = `
+    	    <div class="col-lg-4 ${addClass}" style="margin-top: 5px;">
+    	        <div class="form-group mb-0">
+    	            <input class="form-control" name="ossNicknames" type="text" value="${nickName}" ${isReadOnly == 'true' || isReadOnly ? 'disabled' : ''} />
+    	            ${!(isReadOnly == 'true' || isReadOnly) ? `
+    	                <button type="button" class="btn btn-tool xbox" onclick="fn.removeTag(this);">
+    	                    <i class="fas fa-times"></i>
+    	                </button>
+    	            ` : ''}
+    	        </div>
+    	        <span class="ml-2 retxt" style="display: ${shouldMerge ? 'block' : 'none'};">${shouldMerge ? 'Existing Information' : ''}</span>
+    	    </div>
+    	`;
+		$('.multiTxtSet').append(nickHtml);
+    },
+    addDownloadLocation : function(downloadLocation, shouldMerge) {
+    	var download = "";
+    	var purl = "";
+
+    	if (downloadLocation.indexOf("|") > -1) {
+    	    var parts = downloadLocation.split("|");
+    	    download = parts[0];
+    	    purl = parts[1];
+    	} else {
+    	    download = downloadLocation;
+    	}
+
+    	const downloadLocationHtml = `
+    	    <div class="col-md-12 ${shouldMerge ? 'is-registered' : ''}">
+    	        <div class="row">
+    	            <div class="col-lg-12" style="margin-top: 5px;">
+    	                <div class="form-group mb-0">
+    	                    <input class="form-control pr-4" name="downloadLocations" type="text" value="${download}" onblur="fn.urlDuplication(this)" ${(isReadOnly == 'true' || isReadOnly) ? 'disabled' : ''}>
+    	                    ${!(isReadOnly == 'true' || isReadOnly) ? `
+    	                        <button type="button" class="btn btn-tool xbox" onclick="fn.downloadRemoveTag(this);">
+    	                            <i class="fas fa-times"></i>
+    	                        </button>
+    	                    ` : ''}
+    	                </div>
+    	                ${purl ? '' : `
+    	                	<span class="ml-2 retxt" style="display: ${shouldMerge ? 'block' : 'none'};">
+	    	                    ${shouldMerge ? 'Existing Information' : ''}
+	    	                </span>
+    	                `}
+    	            </div>
+    	            ${purl ? `
+	    	            <div class="col-lg-12 purlArea">
+	    	                <div class="form-group mb-0">
+	    	                    <input class="form-control" style="background-color:#fff !important; border-width:0;" name="purl" type="text" value="${purl}" readonly>
+	    	                    <input class="form-control" type="hidden" name="refDownloadLocation" value="${download}">
+	    	                </div>
+	    	                <span class="ml-2 urltxt"></span>
+	    	                <span class="ml-2 retxt" style="display: ${shouldMerge ? 'block' : 'none'};">
+	    	                    ${shouldMerge ? 'Existing Information' : ''}
+	    	                </span>
+	    	            </div>
+    	            ` : ''}
+    	        </div>
+    	    </div>
+    	`;
+
+    	$(".multiDownloadLocationSet").append(downloadLocationHtml);
+    },
     addIncludeCpe : function(includeCpes) {
-    	includeCpes.forEach(function(includeCpe, index, obj){
-			if (index == 0){
-				$('.multiTxtIncludeCpe').empty();
-			}
-			let includeCpeHtml 		= 	'<div class="col-lg-12" style="margin-top: 5px;">';
-			includeCpeHtml 			+= 		'<div class="form-group mb-0">';
-            if(isReadOnly == 'true' || isReadOnly) {
-            	includeCpeHtml 		+=			'<input class="form-control" name="includeCpes" type="text" value="'+includeCpe+'"/ disabled>';
-            } else {
-            	includeCpeHtml 		+=			'<input class="form-control" name="includeCpes" type="text" value="'+includeCpe+'"/>';
-            	includeCpeHtml 		+=			'<button type="button" class="btn btn-tool xbox" onclick="fn.removeTag(this);"><i class="fas fa-times"></i></button>';
-            }
-            includeCpeHtml 			+=		'</div>';
-            includeCpeHtml 			+= 	'</div>';
-			
-			$(".multiTxtIncludeCpe").append(includeCpeHtml);
-		});
+    	const includeCpeHtml = `
+		    <div class="col-lg-12 ${shouldMerge ? 'is-registered' : ''}" style="margin-top: 5px;">
+		        <div class="form-group mb-0">
+		            <input class="form-control" name="includeCpes" type="text" value="${includeCpe}" ${(isReadOnly == 'true' || isReadOnly) ? 'disabled' : ''} />
+		            ${!(isReadOnly == 'true' || isReadOnly) ? `
+		                <button type="button" class="btn btn-tool xbox" onclick="fn.removeTag(this);">
+		                    <i class="fas fa-times"></i>
+		                </button>
+		            ` : ''}
+		        </div>
+		        <span class="ml-2 retxt" style="display: ${shouldMerge ? 'block' : 'none'}; color: #856404; font-size: 11px;">
+		            ${shouldMerge ? 'Existing Information' : ''}
+		        </span>
+		    </div>
+		`;
+		$(".multiTxtIncludeCpe").append(includeCpeHtml);
     },
     addExcludeCpe : function(excludeCpes) {
-    	excludeCpes.forEach(function(excludeCpe, index, obj){
-			if (index == 0){
-				$('.multiTxtExcludeCpe').empty();
+    	const excludeCpeHtml = `
+		    <div class="col-lg-12 ${shouldMerge ? 'is-registered' : ''}" style="margin-top: 5px;">
+		        <div class="form-group mb-0">
+		            <input class="form-control" name="excludeCpes" type="text" value="${excludeCpe}" ${(isReadOnly == 'true' || isReadOnly) ? 'disabled' : ''} />
+		            ${!(isReadOnly == 'true' || isReadOnly) ? `
+		                <button type="button" class="btn btn-tool xbox" onclick="fn.removeTag(this);">
+		                    <i class="fas fa-times"></i>
+		                </button>
+		            ` : ''}
+		        </div>
+		        <span class="ml-2 retxt" style="display: ${shouldMerge ? 'block' : 'none'}; color: #856404; font-size: 11px;">
+		            ${shouldMerge ? 'Existing Information' : ''}
+		        </span>
+		    </div>
+		`;
+		$(".multiTxtExcludeCpe").append(excludeCpeHtml);
+    },
+	fetchOssDetail : function(ossName) {
+		if ("" != ossName) {
+			$.ajax({
+				url : '/oss/fetchOssDetail',
+				type : 'GET',
+				data : {"ossName" : ossName},
+				dataType : 'json',
+				cache : false,
+				contentType : 'application/json',
+				success : function(data){
+					if (typeof data.fetchOssInfo !== "undefined") {
+						fn.mergeOssInfoByOssName(data.fetchOssInfo);
+					}
+				},
+				error : function(){
+					alertify.error([[#{msg.common.valid2}]], 0);
+				}
+			});
+		}
+	},
+	mergeOssInfoByOssName : function(data) {
+		if (!data) {
+			return;
+		}
+		const formData = $('#ossForm').serializeObject();
+		fn.mergeAndAppend(data, formData);
+		fn.setOrSuggestData(data, formData);
+	},
+	mergeAndAppend : function (data, formData) {
+		if (typeof data.ossNicknames !== "undefined") {
+			var existsOssNicknames = data.ossNicknames;
+			if (typeof formData.ossNicknames !== "undefined") {
+				var currentNicks = formData.ossNicknames;
+				if (!currentNicks) {
+				    currentNicks = [];
+				} else if (typeof currentNicks === 'string') {
+				    currentNicks = [currentNicks];
+				}
+				var mergeOssNicknames = $.grep(existsOssNicknames, function(nick) {
+					var trimmedNick = $.trim(nick);
+				    return $.inArray(trimmedNick, currentNicks) === -1;
+			    });
+				$.each(mergeOssNicknames, function(index, nick) {
+					fn.addOssNickname(nick, true);
+				});
+			} else {
+				for (var i in existsOssNicknames) {
+					fn.addOssNickname(existsOssNicknames[i], true);
+				}
 			}
-			let excludeCpeHtml 		= 	'<div class="col-lg-12" style="margin-top: 5px;">';
-			excludeCpeHtml 			+= 		'<div class="form-group mb-0">';
-            if(isReadOnly == 'true' || isReadOnly) {
-            	excludeCpeHtml 		+=			'<input class="form-control" name="excludeCpes" type="text" value="'+excludeCpe+'"/ disabled>';
-            } else {
-            	excludeCpeHtml 		+=			'<input class="form-control" name="excludeCpes" type="text" value="'+excludeCpe+'"/>';
-            	excludeCpeHtml 		+=			'<button type="button" class="btn btn-tool xbox" onclick="fn.removeTag(this);"><i class="fas fa-times"></i></button>';
-            }
-            excludeCpeHtml 			+=		'</div>';
-            excludeCpeHtml 			+= 	'</div>';
+		}
+		if (typeof data.downloadLocation !== "undefined" && "" != data.downloadLocation) {
+			var existsDownloadLocations = data.downloadLocations || [];
+			var existsPurl = (data.purl || "").split(",");
 			
-			$(".multiTxtExcludeCpe").append(excludeCpeHtml);
-		});
-    }
+			var maxLength = Math.max(existsDownloadLocations.length, existsPurl.length);
+			for (var i = 0; i < maxLength; i++) {
+				var download = existsDownloadLocations[i] || "";
+			    var purl = existsPurl[i] || "";
+			    if (download === "" && purl === "") {
+			    	continue;
+			    }
+			    fn.addDownloadLocation(download + "|" + purl, true);
+			}
+		}
+		if (typeof data.includeCpe !== "undefined" && "" != data.includeCpe) {
+			var existsIncludeCpes = (data.includeCpe || "").split(",");
+			if (typeof formData.includeCpes !== "undefined") {
+				var curIncludeCpes = formData.includeCpes;
+				if (!curIncludeCpes) {
+					curIncludeCpes = [];
+				} else if (typeof curIncludeCpes === 'string') {
+					curIncludeCpes = [curIncludeCpes];
+				}
+				var mergeIncludeCpes = $.grep(existsIncludeCpes, function(cpe) {
+					var trimmedIncludeCpe = $.trim(cpe);
+				    return $.inArray(trimmedIncludeCpe, curIncludeCpes) === -1;
+			    });
+				for (var i in mergeIncludeCpes) {
+					fn.addIncludeCpe(mergeIncludeCpes[i], true);
+				};
+			} else {
+				for (var i in existsIncludeCpes) {
+					fn.addIncludeCpe(existsIncludeCpes[i], true);
+				}
+			}
+		}
+		if (typeof data.excludeCpe !== "undefined" && "" != data.excludeCpe) {
+			var existsExcludeCpes = (data.excludeCpe || "").split(",");
+			if (typeof formData.excludeCpes !== "undefined") {
+				var curExcludeCpes = formData.excludeCpes;
+				if (!curExcludeCpes) {
+					curExcludeCpes = [];
+				} else if (typeof curExcludeCpes === 'string') {
+					curExcludeCpes = [curExcludeCpes];
+				}
+				var mergeExcludeCpes = $.grep(existsExcludeCpes, function(cpe) {
+					var trimmedExcludeCpe = $.trim(cpe);
+				    return $.inArray(trimmedExcludeCpe, curExcludeCpes) === -1;
+			    });
+				for (var i in mergeExcludeCpes) {
+					fn.addExcludeCpe(mergeExcludeCpes[i], true);
+				};
+			} else {
+				for (var i in existsExcludeCpes) {
+					fn.addExcludeCpe(existsExcludeCpes[i], true);
+				}
+			}
+		}
+	},
+	setOrSuggestData : function (data, formData) {
+		if (typeof data.summaryDescription !== "undefined" && "" != data.summaryDescription) {
+			if (typeof formData.summaryDescription !== "undefined" && "" != formData.summaryDescription) {
+				const summaryDescriptionHtml = `
+					<span class="ml-2 retxt is-registered" style="display: block; white-space: pre-line !important; word-break: break-all;">
+						${data.summaryDescription}
+				   	</span>
+				`;
+				$('#summaryDescription').after(summaryDescriptionHtml);
+			} else {
+				$('#summaryDescription').val(data.summaryDescription);
+				const summaryDescriptionHtml = `
+					<span class="ml-2 retxt is-registered" style="display: block;">
+	                	Existing Information
+	            	</span>
+				`;
+				$('#summaryDescription').after(summaryDescriptionHtml);
+			}
+		}
+		if (typeof data.importantNotes !== "undefined" && "" != data.importantNotes) {
+			if (typeof formData.importantNotes !== "undefined" && "" != formData.importantNotes) {
+				const importantNotesHtml = `
+					<span class="ml-2 retxt is-registered" style="display: block; white-space: pre-line !important; word-break: break-all;">
+						${data.importantNotes}
+				   	</span>
+				`;
+				$('#importantNotes').after(importantNotesHtml);
+			} else {
+				$('#importantNotes').val(data.importantNotes);
+				const importantNotesHtml = `
+					<span class="ml-2 retxt is-registered" style="display: block;">
+	                	Existing Information
+	            	</span>
+				`;
+				$('#importantNotes').after(importantNotesHtml);
+			}
+		}
+		if (typeof data.homepage !== "undefined" && "" != data.homepage) {
+			if (typeof formData.homepage !== "undefined" && "" != formData.homepage) {
+				const homepageHtml = `
+					<span class="ml-2 retxt is-registered" style="display: block;">
+						${data.importantNotes}
+				   	</span>
+				`;
+				$('input[name=homepage]').after(homepageHtml);
+			} else {
+				$('input[name=homepage]').val(data.homepage);
+				const homepageHtml = `
+					<span class="ml-2 retxt is-registered" style="display: block;">
+	                	Existing Information
+	            	</span>
+				`;
+				$('input[name=homepage]').after(homepageHtml);
+			}
+		}
+	}
 }
 </script>
 </th:block>

@@ -7,6 +7,7 @@
 		.commentDiv table {border: 1px solid #ddd;}
 		.commentDiv table th {border: 1px solid #ddd;}
 		.commentDiv table td {border: 1px solid #ddd;}
+		.text-ellipsis {padding:5px; max-width: 130px; text-overflow: ellipsis; white-space: nowrap; overflow: hidden;}
 	</style>
 	<title>FOSSLight Hub</title>
 </head>
@@ -179,13 +180,15 @@
 
 								<th:block th:if="${vulnerability_prj_oss_info != null}">
 									<h2 th:style="'margin:20px 0 0;padding:10px;font-size:16px;'" th:utext="'« Vulnerability Information »'"></h2>
+									<div th:if="${vulnerability_no_version_msg != null}" th:style="'margin:0 0 10px;padding:0 10px;font-size:12px;color:#333;'" th:utext="${vulnerability_no_version_msg}"></div>
 									<table cellspacing="0" cellpadding="0" width="100%" border="1" th:style="'font-size:12px;border-color:#ddd;'">
 										<tr>
 											<th th:style="'padding:5px;background:#f0f0f0;'" th:utext="'OSS Name'"></th>
 											<th th:style="'padding:5px;background:#f0f0f0;'" th:utext="'OSS Version'"></th>
-											<th th:style="'padding:5px;background:#f0f0f0;'" th:utext="'CVE ID'"></th>
+											<th th:style="'padding:5px;background:#f0f0f0;'" th:utext="'Vulnerability ID'"></th>
 											<th th:style="'padding:5px;background:#f0f0f0;'" th:utext="'Score'"></th>
 											<th th:style="'padding:5px;background:#f0f0f0;'" th:utext="'Summary'"></th>
+											<th th:style="'padding:5px;background:#f0f0f0;'" th:utext="'Official Security Patch Link'"></th>
 											<th th:style="'padding:5px;background:#f0f0f0;'" th:utext="'Published Date'"></th>
 											<th th:style="'padding:5px;background:#f0f0f0;'" th:utext="'Modified Date'"></th>
 										</tr>
@@ -195,6 +198,7 @@
 											<td th:style="'padding:5px;'"><span th:utext="${vulnerability.cveId}"></span></td>
 											<td th:style="'padding:5px;'" th:utext="${vulnerability.cvssScore}"></td>
 											<td th:style="'padding:5px;'" th:utext="${vulnerability.vulnSummary}"></td>
+											<td class="text-ellipsis" th:utext="${vulnerability.patchLink}"></td>
 											<td th:style="'padding:5px;'" th:utext="${vulnerability.publishedDate}"></td>
 											<td th:style="'padding:5px;'" th:utext="${vulnerability.modifiedDate}"></td>
 										</tr>

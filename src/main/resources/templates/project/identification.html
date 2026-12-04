@@ -28,6 +28,7 @@
                             <div class="float-right">
                                 <button th:if="${@CommonFunction.isAdmin() and @environment.getProperty('ai.server.url') != null}" type="button" class="btn btn-outline-lg-red btn-sm width-10rem px-1" id="ai"><i class="fas fa-user-astronaut pt-1"></i> AI(Experimental)</button>
                                 <button th:if="${@CommonFunction.isAdmin() and project.identificationStatus != 'CONF' and project.dropYn != 'Y'}" type="button" class="btn btn-outline-lg-red btn-sm width-7rem px-1" id="autoReview">CoReviewer</button>
+                                <button th:if="${@CommonFunction.isAdmin() and project.ossAnalysisStatus == 'PROGRESS'}" type="button" class="btn btn-outline-lg-red btn-sm width-8rem px-1" th:onclick="|fn.handleProgressingAnalysis()|">Check CoReviewer</button>
                             	<button th:if="${@CommonFunction.isAdmin() and project.identificationStatus != 'CONF' and project.dropYn != 'Y'}" type="button" class="btn btn-outline-lg-red btn-sm width-7rem px-1" style="display: none;" id="autoReviewStop">Stop CoReviewer</button>
                         		<th:block th:if="${project.completeYn != 'Y' and project.dropYn != 'Y' and project.distributeDeployYn != 'Y'}">
                                 	<button type="button" class="btn btn-outline-lg-red btn-sm width-6rem px-1 confirm" th:style="${display.confirmBtn == 'N'} ? 'display:none;'" id="bomConfirm" th:text="Confirm" th:onclick="|com_fn.confirm()|"></button>
@@ -114,13 +115,13 @@
 				                            </ul>
 				                        </div>
 			                            <div class="d-flex-align" style="margin-left: auto;">
-			                                <span th:if="${project.statusPermission > 0 and project.identificationStatus == 'PROG' and project.dropYn != 'Y'}" class="ml-2 mr-2 px-2 pointer" id="coReviewerBtn" th:onclick="|fn.onCheckIdentification()|" title="coReviewer">
+			                                <span th:if="${project.statusPermission > 0 and project.identificationStatus == 'PROG' and project.dropYn != 'Y'}" class="ml-2 mr-2 px-2 pointer" data-toggle="tooltip" data-placement="right" id="coReviewerBtn" th:onclick="|fn.onCheckIdentification()|" title="coReviewer">
 			                            		<i class="fas fa-clipboard-check customIcon2"></i>
 			                           		</span>
-			                            	<span th:if="${project.statusPermission > 0 and project.identificationStatus != 'CONF'}" class="px-2 pointer idenReset" id="reset" title="reset" th:onclick="|com_fn.reset('Bom')|">
+			                            	<span th:if="${project.statusPermission > 0 and project.identificationStatus != 'CONF'}" class="px-2 pointer idenReset" data-toggle="tooltip" data-placement="right" id="reset" data-original-title="reset" onclick="com_fn.reset('Bom')">
 			                            		<i class="fas fa-undo-alt customIcon2"></i>
 											</span>
-											<span th:if="${project.statusPermission > 0 and project.identificationStatus != 'CONF'}" class="ml-2 mr-2 px-2 pointer idenSave" id="save" th:onclick="|com_fn.save('Bom')|" title="save">
+											<span th:if="${project.statusPermission > 0 and project.identificationStatus != 'CONF'}" class="ml-2 mr-2 px-2 pointer idenSave" data-toggle="tooltip" data-placement="right" id="save" onclick="com_fn.save('Bom')" data-original-title="save">
 												<i class="fas fa-save customIcon2"></i>
 											</span>
 			                           	 	<span class="btn btn-tool ml-1 mr-2 pointer" id="expandBtn" data-card-widget="collapse" title="Collapse">
@@ -132,56 +133,31 @@
 			                            <div class="tab-content" id="identification-tabContent">
 			                            	<!-- 3rd party -->
 			                            	<div class="tab-pane fade" id="menu-third-party" role="tabpanel" aria-labelledby="custom-tabs-four-home-tab">
-			                            		<th:block th:if="${editMode == 'Y'}">
-			                            			<th:block th:replace="project/fragments/edit :: partyFragments"></th:block>
-			                            		</th:block>
-			                            		<th:block th:unless="${editMode == 'Y'}">
-			                            			<th:block th:replace="project/fragments/view :: partyFragments"></th:block>
-			                            		</th:block>
+			                            		<th:block th:replace="project/fragments/view :: partyFragments"></th:block>
 			                            	</div>
 			                            	 <!-- /.3rd party -->
 			
 			                            	<!-- dep -->
 			                                <div class="tab-pane fade" id="menu-dep" role="tabpanel" aria-labelledby="custom-tabs-four-home-tab">
-			                                	<th:block th:if="${editMode == 'Y'}">
-			                                		<th:block th:replace="project/fragments/edit :: depFragments"></th:block>
-			                                	</th:block>
-			                                	<th:block th:unless="${editMode == 'Y'}">
-			                                		<th:block th:replace="project/fragments/view :: depFragments"></th:block>
-			                                	</th:block>
+			                                	<th:block th:replace="project/fragments/view :: depFragments"></th:block>
 			                                </div>
 			                                <!-- /. dep -->
 			                                
 			                                <!-- src -->
 			                                <div class="tab-pane fade" id="menu-src" role="tabpanel" aria-labelledby="custom-tabs-four-home-tab">
-			                                	<th:block th:if="${editMode == 'Y'}">
-			                                		<th:block th:replace="project/fragments/edit :: srcFragments"></th:block>
-			                                	</th:block>
-			                                	<th:block th:unless="${editMode == 'Y'}">
-			                                		<th:block th:replace="project/fragments/view :: srcFragments"></th:block>
-			                                	</th:block>
+			                                	<th:block th:replace="project/fragments/view :: srcFragments"></th:block>
 			                                </div>
 			                                <!-- /.src -->
 			                                
 			                                <!-- bin -->
 			                                <div class="tab-pane fade" id="menu-bin" role="tabpanel" aria-labelledby="custom-tabs-four-home-tab">
-			                                	<th:block th:if="${editMode == 'Y'}">
-			                                		<th:block th:replace="project/fragments/edit :: binFragments"></th:block>
-			                                	</th:block>
-			                                	<th:block th:unless="${editMode == 'Y'}">
-			                                		<th:block th:replace="project/fragments/view :: binFragments"></th:block>
-			                                	</th:block>
+			                                	<th:block th:replace="project/fragments/view :: binFragments"></th:block>
 			                                </div>
 			                                <!-- /.bin -->
 			                                
 			                                <!-- bom -->
 			                                <div class="tab-pane fade" id="menu-bom" role="tabpanel" aria-labelledby="custom-tabs-four-home-tab">
-			                                    <th:block th:if="${editMode == 'Y'}">
-			                                		<th:block th:replace="project/fragments/edit :: bomFragments"></th:block>
-			                                	</th:block>
-			                                	<th:block th:unless="${editMode == 'Y'}">
- 			                                		<th:block th:replace="project/fragments/view :: bomFragments"></th:block>
-			                                	</th:block>
+			                                    <th:block th:replace="project/fragments/view :: bomFragments"></th:block>
 			                                </div>
 			                                <!-- /.bom -->
 			                                
