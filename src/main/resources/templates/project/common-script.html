@@ -3679,6 +3679,7 @@ var com_fn = {
 									var sheetTr = "<tr>";
 									var checkFlag = false;
  									var sheetName = result[1][i].name.toUpperCase().trim();
+									var sheetDefaultTabNm = (!isExcel && sheetName.indexOf("PER FILE") > -1) ? "SRC" : defaultTabNm;
 									
  									for (var j = 0; j < checkSheetNms.length; j++) {
  										if (sheetName.toUpperCase().indexOf(checkSheetNms[j]) > -1) {
@@ -3700,7 +3701,7 @@ var com_fn = {
  	 												sheetTr += '<td class="text-center"><input type="radio" name="sheetNameSelect' + result[1][i].no + '" value="' + result[1][i].no + '_' + checkTabNms[j] + '" id="sheet' + result[1][i].no + '" style="margin-left: -0.5rem !important;" class="form-check-input"></td>';
  												}
  											} else {
- 												if (defaultTabNm == checkTabNms[j]) {
+												if (sheetDefaultTabNm == checkTabNms[j]) {
  	 												sheetTr += '<td class="text-center"><input type="radio" name="sheetNameSelect' + result[1][i].no + '" value="' + result[1][i].no + '_' + checkTabNms[j] + '" id="sheet' + result[1][i].no + '" style="margin-left: -0.5rem !important;" class="form-check-input" checked></td>';
  												} else {
  	 												sheetTr += '<td class="text-center"><input type="radio" name="sheetNameSelect' + result[1][i].no + '" value="' + result[1][i].no + '_' + checkTabNms[j] + '" id="sheet' + result[1][i].no + '" style="margin-left: -0.5rem !important;" class="form-check-input"></td>';
