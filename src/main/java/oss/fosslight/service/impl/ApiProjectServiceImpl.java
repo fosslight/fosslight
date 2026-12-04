@@ -850,7 +850,7 @@ public class ApiProjectServiceImpl extends CoTopComponent implements ApiProjectS
 		if (CollectionUtils.isEmpty(items)) {
 			return new ArrayList<>();
 		}
-		return items.stream()
+		return projectService.filterMaxScoreWithoutVersion(items).stream()
 				.map(SecurityExportItemDto::from)
 				.collect(Collectors.toList());
 	}
