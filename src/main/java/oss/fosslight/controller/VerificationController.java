@@ -107,7 +107,7 @@ public class VerificationController extends CoTopComponent {
 		
 		List<OssComponents> list = null;
 		try {
-			if (!projectMaster.getDistributionType().equals(CoConstDef.CD_DTL_NOTICE_TYPE_CONTRIBUTION)) {
+			if (!projectMaster.getDistributionType().equals(CoConstDef.CD_DTL_NOTICE_TYPE_CONTRIBUTION) && !projectMaster.getDistributionType().equals(CoConstDef.CD_DTL_NOTICE_TYPE_SECURITYONLY)) {
 				list = verificationService.getVerifyOssList(projectMaster);
 				if (CollectionUtils.isNotEmpty(list)) {
 					list = verificationService.setMergeGridData(list);
@@ -229,7 +229,7 @@ public class VerificationController extends CoTopComponent {
 
 		List<OssComponents> list = null;
 		try {
-			if(!projectMaster.getDistributionType().equals(CoConstDef.CD_DTL_NOTICE_TYPE_CONTRIBUTION)) {
+			if(!projectMaster.getDistributionType().equals(CoConstDef.CD_DTL_NOTICE_TYPE_CONTRIBUTION) && !projectMaster.getDistributionType().equals(CoConstDef.CD_DTL_NOTICE_TYPE_SECURITYONLY)) {
 				list = verificationService.getVerifyOssList(projectMaster);
 				if (list != null) list = verificationService.setMergeGridData(list);
 			}
@@ -620,9 +620,11 @@ public class VerificationController extends CoTopComponent {
 			if ("conf".equals(confirm)){
 				boolean ignoreMailSend = false;
 				
-				Map<String, Object> checkMap = verificationService.checkNoticeHtmlInfo(ossNotice);
-				if (!(boolean) checkMap.get("isValid")) {
-					return makeJsonResponseHeader((boolean) checkMap.get("isValid"), null, (List<String>) checkMap.get("data"));
+				if (!CoConstDef.CD_DTL_NOTICE_TYPE_SECURITYONLY.equals(prjMasterInfo.getDistributionType())) {
+					Map<String, Object> checkMap = verificationService.checkNoticeHtmlInfo(ossNotice);
+					if (!(boolean) checkMap.get("isValid")) {
+						return makeJsonResponseHeader((boolean) checkMap.get("isValid"), null, (List<String>) checkMap.get("data"));
+					}
 				}
 				
 				String userComment = ossNotice.getUserComment();

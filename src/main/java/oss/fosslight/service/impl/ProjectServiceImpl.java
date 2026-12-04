@@ -4494,6 +4494,8 @@ public class ProjectServiceImpl extends CoTopComponent implements ProjectService
 			Project prjParam = new Project();
 			prjParam.setPrjId(project.getPrjId());
 			Project prjInfo = getProjectDetail(prjParam);
+			boolean isSecurityOnlyProject = prjInfo != null
+					&& CoConstDef.CD_DTL_NOTICE_TYPE_SECURITYONLY.equals(prjInfo.getDistributionType());
 			
 			// confirm 시 다시 DB Data를 가져와서 체크한다.
 			ProjectIdentification param = new ProjectIdentification();
@@ -4567,7 +4569,7 @@ public class ProjectServiceImpl extends CoTopComponent implements ProjectService
 					isAdminCheck = vr.isAdminCheck((List<String>) map.get("adminCheckList"));
 				}
 				// return validator result
-				if (!vr.isValid() && !isAdminCheck) {
+				if (!vr.isValid() && !isAdminCheck && !isSecurityOnlyProject) {
 //					return makeJsonResponseHeader(vr.getValidMessageMap());
 					resultMap.put("validMap", vr.getValidMessageMap());
 					return resultMap;
@@ -4622,6 +4624,13 @@ public class ProjectServiceImpl extends CoTopComponent implements ProjectService
 				}
 			}
 			
+			// Security Only는 Identification 단계까지만 진행한다.
+			if (isSecurityOnlyProject) {
+				project.setSkipPackageFlag(CoConstDef.FLAG_YES);
+				project.setVerificationStatus(CoConstDef.CD_DTL_IDENTIFICATION_STATUS_NA);
+				project.setDistributionStatus(CoConstDef.CD_DTL_DISTRIBUTE_STATUS_NA);
+			}
+			
 			if (CoConstDef.CD_NOTICE_TYPE_NA.equals(prjInfo.getNoticeType())) {
 				if (prjInfo.getDistributionType().equals(CoConstDef.CD_DTL_NOTICE_TYPE_CONTRIBUTION) || !hasSourceOss) {
 					project.setSkipPackageFlag(CoConstDef.FLAG_YES);
@@ -4648,7 +4657,8 @@ public class ProjectServiceImpl extends CoTopComponent implements ProjectService
 
 			// permissive로만 이루어져있고, notice type이 기본인 경우, 바로 packaging review상태로
 			// 변경한다.
-			if ((!isAndroidModel && !hasNotificationOss) 
+			if (isSecurityOnlyProject
+					|| (!isAndroidModel && !hasNotificationOss) 
 					|| (CoConstDef.FLAG_YES.equals(prjInfo.getNetworkServerType()) && !isNetworkRestriction) // Network service Only : yes 이지만 network restriction이 없는 case 
 					|| (CoConstDef.CD_NOTICE_TYPE_NA.equals(prjInfo.getNoticeType()) && !hasSourceOss)) { // OSS Notice가 N/A이면서 packaging이 필요 없는 경우
 				// do nothing
