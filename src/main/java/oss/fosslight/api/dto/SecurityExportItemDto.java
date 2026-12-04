@@ -1,5 +1,7 @@
 package oss.fosslight.api.dto;
 
+import static oss.fosslight.common.CommonFunction.isEmpty;
+
 import lombok.Builder;
 import lombok.Data;
 import oss.fosslight.domain.OssComponents;
@@ -24,21 +26,22 @@ public class SecurityExportItemDto {
     private String gridId;
 
     public static SecurityExportItemDto from(OssComponents item) {
+        boolean withoutVersion = isEmpty(item.getOssVersion());
         return SecurityExportItemDto.builder()
                 .ossName(toEmpty(item.getOssName()))
                 .ossVersion(toEmpty(item.getOssVersion()))
                 .score(toEmpty(item.getCvssScore()))
-                .vulnerabilityId(toEmpty(item.getCveId()))
-                .publDate(toEmpty(item.getPublDate()))
+                .vulnerabilityId(withoutVersion ? "" : toEmpty(item.getCveId()))
+                .publDate(withoutVersion ? "" : toEmpty(item.getPublDate()))
                 .modiDate(toEmpty(item.getModiDate()))
                 .vulnSummary(toEmpty(item.getVulnSummary()))
-                .vulnerabilityResolution(toEmpty(item.getVulnerabilityResolution()))
+                .vulnerabilityResolution(withoutVersion ? "" : toEmpty(item.getVulnerabilityResolution()))
                 .vulnerabilityLink(toEmpty(item.getVulnerabilityLink()))
-                .officialPatchLink(toEmpty(item.getOfficialPatchLink()))
-                .securityPatchLink(toEmpty(item.getSecurityPatchLink()))
+                .officialPatchLink(withoutVersion ? "" : toEmpty(item.getOfficialPatchLink()))
+                .securityPatchLink(withoutVersion ? "" : toEmpty(item.getSecurityPatchLink()))
                 .securityComments(toEmpty(item.getSecurityComments()))
-                .cpeName(toEmpty(item.getCpeName()))
-                .verStartEndRange(toEmpty(item.getVerStartEndRange()))
+                .cpeName(withoutVersion ? "" : toEmpty(item.getCpeName()))
+                .verStartEndRange(withoutVersion ? "" : toEmpty(item.getVerStartEndRange()))
                 .gridId(toEmpty(item.getGridId()))
                 .build();
     }
