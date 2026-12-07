@@ -6377,10 +6377,7 @@ public class CommonFunction extends CoTopComponent {
 			comment = "<p><b>" + msg + "</b></p>";
 		}
 
-		String contents = 	"<details>" +
-							"<summary style=\"display:list-item;cursor:pointer;\">" +
-							getMessage("msg.common.change.details.toggle") + "</summary>" +
-							"<div class=\"custom-layout card-body p-0\">";
+		String contents = 	"<div class=\"custom-layout card-body p-0\">";
 		if (isEmpty(msg) && !target.equals("nick")) {
 			if (target.equals("oss")) {
 				contents += "<b>Open Source</b>";
@@ -6388,7 +6385,10 @@ public class CommonFunction extends CoTopComponent {
 				contents += "<b>License</b>";
 			}
 		}
-				contents += "	<table class=\"table table-bordered\">" +
+				contents += "<details>" +
+							"<summary style=\"display:list-item;cursor:pointer;\">" +
+							getMessage("msg.common.change.details.toggle") + "</summary>" +
+							"	<table class=\"table table-bordered\">" +
 							"		<thead>";
 		if (target.equals("oss") || target.equals("nick")) {
 				contents += "			<tr>" +
@@ -6434,8 +6434,8 @@ public class CommonFunction extends CoTopComponent {
 		
 			contents += 	"		</tbody>" +
 							"	</table>" +
-							"</div>" +
-							"</details>";
+							"</details>" +
+							"</div>";
 		rtnString += comment + contents;
 		return rtnString;
 	}
