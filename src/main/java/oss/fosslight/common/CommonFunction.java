@@ -75,6 +75,7 @@ import org.jsoup.nodes.Element;
 import org.jsoup.nodes.Node;
 import org.jsoup.parser.Parser;
 import org.jsoup.select.Elements;
+import org.springframework.context.NoSuchMessageException;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -125,6 +126,8 @@ import oss.fosslight.validation.custom.T2CoOssValidator;
 public class CommonFunction extends CoTopComponent {
 	
 	private static final Pattern REVISION_PATTERN = Pattern.compile("-r\\d+");
+	private static final String COMMENT_DETAILS_TOGGLE_KEY = "msg.common.change.details.toggle";
+	private static final String COMMENT_DETAILS_TOGGLE_PLACEHOLDER = "{{" + COMMENT_DETAILS_TOGGLE_KEY + "}}";
 	
 	private static T2UserService t2UserService;
 	
@@ -6387,7 +6390,7 @@ public class CommonFunction extends CoTopComponent {
 		}
 				contents += "<details>" +
 							"<summary style=\"display:list-item;cursor:pointer;\">" +
-							getMessage("msg.common.change.details.toggle") + "</summary>" +
+							COMMENT_DETAILS_TOGGLE_PLACEHOLDER + "</summary>" +
 							"	<table class=\"table table-bordered\">" +
 							"		<thead>";
 		if (target.equals("oss") || target.equals("nick")) {
@@ -6438,6 +6441,19 @@ public class CommonFunction extends CoTopComponent {
 							"</div>";
 		rtnString += comment + contents;
 		return rtnString;
+	}
+
+	public static String resolveCommentI18nPlaceholder(String contents) {
+		if (isEmpty(contents) || !contents.contains(COMMENT_DETAILS_TOGGLE_PLACEHOLDER)) {
+			return contents;
+		}
+
+		try {
+			return contents.replace(COMMENT_DETAILS_TOGGLE_PLACEHOLDER, getMessage(COMMENT_DETAILS_TOGGLE_KEY));
+		} catch (NoSuchMessageException e) {
+			log.warn("Missing i18n message key for comment toggle: {}", COMMENT_DETAILS_TOGGLE_KEY);
+			return contents;
+		}
 	}
 	
 	public static String getCommentForChangeNickname(String comment, List<String> beforeNicknames, List<String> afterNicknames) {
