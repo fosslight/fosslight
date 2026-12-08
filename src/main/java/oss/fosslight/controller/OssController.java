@@ -1816,6 +1816,9 @@ public class OssController extends CoTopComponent{
 		if (sidx != null) {
 			sidx  = sidx.split("[,]")[1].trim();
 		}
+		if (rows <= 0) {
+		    rows = 1;
+		}
 		
 		ossMaster.setSidx(sidx);
 		

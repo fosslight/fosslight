@@ -120,6 +120,27 @@ public class OssServiceImpl extends CoTopComponent implements OssService {
 	
 	@Autowired OsvDataService osvDataService;
 	
+	private static class NvdUpdateResult {
+	    private boolean updateNvdFlag;
+	    private String nickChangeComment;
+
+	    public boolean isUpdateNvdFlag() {
+	        return updateNvdFlag;
+	    }
+
+	    public void setUpdateNvdFlag(boolean updateNvdFlag) {
+	        this.updateNvdFlag = updateNvdFlag;
+	    }
+
+	    public String getNickChangeComment() {
+	        return nickChangeComment;
+	    }
+
+	    public void setNickChangeComment(String nickChangeComment) {
+	        this.nickChangeComment = nickChangeComment;
+	    }
+	}
+	
 	@Override
 	public Map<String,Object> getOssMasterList(OssMaster ossMaster) {
 		// 기간 검색 조건
@@ -482,6 +503,18 @@ public class OssServiceImpl extends CoTopComponent implements OssService {
 					bean.setOssNicknames(nickNames.toArray(new String[nickNames.size()]));
 				}
 				
+				OssMaster includeCpeInfo = ossMapper.selectOssIncludeCpeList(bean);
+				if (includeCpeInfo != null && !isEmpty(includeCpeInfo.getIncludeCpe())) {
+					bean.setIncludeCpe(includeCpeInfo.getIncludeCpe());
+					bean.setIncludeCpes(includeCpeInfo.getIncludeCpe().split(","));
+				}
+				
+				OssMaster excludeCpeInfo = ossMapper.selectOssExcludeCpeList(bean);
+				if (excludeCpeInfo != null && !isEmpty(excludeCpeInfo.getExcludeCpe())) {
+					bean.setExcludeCpe(excludeCpeInfo.getExcludeCpe());
+					bean.setExcludeCpes(excludeCpeInfo.getExcludeCpe().split(","));
+				}
+				
 				List<OssMaster> detectedLicenseList = ossMapper.selectOssDetectedLicenseList(bean);
 				if (detectedLicenseList.size() > 0) {
 					String detectedLicense = "";
@@ -510,6 +543,10 @@ public class OssServiceImpl extends CoTopComponent implements OssService {
 						
 						bean.setPurl(sb.toString());
 					}
+				}
+				
+				if (!isEmpty(bean.getOssVersionAlias()) && bean.getOssVersionAliases() == null) {
+					bean.setOssVersionAliases(bean.getOssVersionAlias().split(","));
 				}
 				
 				if (isMailFormat) {
@@ -3369,6 +3406,8 @@ public class OssServiceImpl extends CoTopComponent implements OssService {
 		}
 
 		Map<String, List<OssMaster>> updateOssNameVersionDiffMergeObject = null;
+		boolean updateNvdFlag = false;
+		
 		try {
 			History h;
 			if (CoConstDef.FLAG_YES.equals(avoidNull(ossMaster.getOssCopyFlag()))) {
@@ -3378,45 +3417,12 @@ public class OssServiceImpl extends CoTopComponent implements OssService {
 			// OSS 수정
 			if (!isNew) {
 				beforeBean = getOssInfo(ossId, true);
-				
-				boolean updateNvdFlag = false;
-				List<String> nicknames = null;
 				String nickChangeComment = "";
-				if (beforeBean.getOssNicknames() != null) {
-					nicknames = Arrays.asList(beforeBean.getOssNicknames());
-				}
-				OssMaster includeCpeInfo = ossMapper.selectOssIncludeCpeList(ossMaster);
-				OssMaster excludeCpeInfo = ossMapper.selectOssExcludeCpeList(ossMaster);
 				
-				List<String> includeCpeList = new ArrayList<>();
-				List<String> excludeCpeList = new ArrayList<>();
+				NvdUpdateResult nvdUpdateResult = isNvdUpdateRequired(ossMaster, beforeBean);
+				updateNvdFlag = nvdUpdateResult.isUpdateNvdFlag();
+				nickChangeComment = nvdUpdateResult.getNickChangeComment();
 				
-				if (includeCpeInfo != null) {
-					includeCpeList = Arrays.asList(includeCpeInfo.getIncludeCpe().split(","));
-				}
-				if (excludeCpeInfo != null) {
-					excludeCpeList = Arrays.asList(excludeCpeInfo.getExcludeCpe().split(","));
-				}
-				
-				List<String> newIncludeCpes = new ArrayList<>();
-				if (ossMaster.getIncludeCpes() != null) {
-					newIncludeCpes = Arrays.asList(ossMaster.getIncludeCpes());
-				}
-				List<String> newExcludeCpes = new ArrayList<>();
-				if (ossMaster.getExcludeCpes() != null) {
-					newExcludeCpes = Arrays.asList(ossMaster.getExcludeCpes());
-				}
-				List<String> newNicknames = null;
-				if (ossMaster.getOssNicknames() != null) {
-					newNicknames = Arrays.asList(ossMaster.getOssNicknames());
-				}
-				if (!CollectionUtils.isEmpty(nicknames) || !CollectionUtils.isEmpty(newNicknames)) {
-					nickChangeComment = CommonFunction.getCommentForChangeNickname("", nicknames, newNicknames);
-				}
-				if (!Objects.equals(includeCpeList, newIncludeCpes) || !Objects.equals(excludeCpeList, newExcludeCpes) || !Objects.equals(nicknames, newNicknames)
-						|| !avoidNull(ossMaster.getOssName()).equals(avoidNull(beforeBean.getOssName())) || !ossMaster.getOssVersion().equals(beforeBean.getOssVersion())) {
-					updateNvdFlag = true;
-				}
 				if (CoConstDef.FLAG_YES.equals(ossMaster.getRenameFlag())) {
 					updateOssNameVersionDiffMergeObject = updateOssNameVersionDiff(ossMaster);
 				} else {
@@ -3477,8 +3483,10 @@ public class OssServiceImpl extends CoTopComponent implements OssService {
 				// 기존에 동일한 이름으로 등록되어 있는 OSS Name인 지 확인
 				isNewVersion = CoCodeManager.OSS_INFO_UPPER_NAMES.containsKey(ossMaster.getOssName().toUpperCase());
 				if (isNewVersion) {
-					setExistedOssInfo(ossMaster);
 					ossCommonId = ossMaster.getOssCommonId();
+					setExistedOssInfo(ossMaster);
+					NvdUpdateResult nvdUpdateResult = isNvdUpdateRequired(ossMaster, null);
+					updateNvdFlag= nvdUpdateResult.isUpdateNvdFlag();
 				} else {
 					ossMaster.setOssCommonId(null);
 				}
@@ -3522,6 +3530,7 @@ public class OssServiceImpl extends CoTopComponent implements OssService {
 			resMap.put("isChangedName", isChangedName);
 			resMap.put("isDeactivateFlag", isDeactivateFlag);
 			resMap.put("isActivateFlag", isActivateFlag);
+			resMap.put("updateNvdFlag", updateNvdFlag);
 			if (beforeBean != null) {
 				resMap.put("beforeBean", beforeBean);
 			}
@@ -3536,117 +3545,60 @@ public class OssServiceImpl extends CoTopComponent implements OssService {
 		return resMap;
 	}
 
-	private void updateVulnInfoByOssMaster(OssMaster ossMaster, boolean delFlag) {
-		if (delFlag) {
-			vulnerabilityMapper.deleteOssVulnInfo(ossMaster.getOssId());
-		}
+	private NvdUpdateResult isNvdUpdateRequired(OssMaster ossMaster, OssMaster beforeBean) {
+		NvdUpdateResult result = new NvdUpdateResult();
+	    result.setUpdateNvdFlag(false);
+	    result.setNickChangeComment("");
 		
-		List<String> includeCpeList = null;
-		if (ossMaster.getIncludeCpes() != null) {
-			includeCpeList = new ArrayList<>(Arrays.asList(ossMaster.getIncludeCpes()));
-		}
-		List<String> excludeCpeList = null;
-		if (ossMaster.getExcludeCpes() != null) {
-			excludeCpeList = new ArrayList<>(Arrays.asList(ossMaster.getExcludeCpes()));
-		}
-		List<String> ossVersionAlias = new ArrayList<>();
-		ossVersionAlias.add(isEmpty(ossMaster.getOssVersion()) ? "-" : ossMaster.getOssVersion());
-		if (ossMaster.getOssVersionAliases() != null) {
-			ossVersionAlias.addAll(Arrays.asList(ossMaster.getOssVersionAliases()));
-		}
-		boolean isNoVersion = isEmpty(ossMaster.getOssVersion()) ? true : false;
+		Set<String> nicknames = null;
+		Set<String> includeCpeList = null;
+		Set<String> excludeCpeList = null;
 		
-		List<String> includeCpeEnvironmentList = new ArrayList<>();
-		List<String> excludeCpeEnvironmentList = new ArrayList<>();
-		
-		List<Map<String, Object>> includeVendorProductInfoList = null;
-		List<Map<String, Object>> excludeVendorProductInfoList = null;
-		OssMaster param = new OssMaster();
-		param.setOssVersionAliases(ossVersionAlias.toArray(new String[ossVersionAlias.size()]));
-		
-		if (includeCpeList != null && !includeCpeList.isEmpty()) {
-			generateIncludeCpeParam(param, includeCpeList, includeCpeEnvironmentList);
-			includeVendorProductInfoList = vulnerabilityMapper.selectVendorProductByIncludeCpeInfo(param);
-		}
-		
-		if (excludeCpeList != null && !excludeCpeList.isEmpty()) {
-			generateExcludeCpeParam(param, excludeCpeList, excludeCpeEnvironmentList);
-			excludeVendorProductInfoList = vulnerabilityMapper.selectVendorProductByExcludeCpeInfo(param);
-		}
-		
-		List<Map<String, Object>> filteredVendorProductInfoList = new ArrayList<>();
-		
-		if (includeVendorProductInfoList != null && !includeVendorProductInfoList.isEmpty()) {
-			if (excludeVendorProductInfoList != null && !excludeVendorProductInfoList.isEmpty()) {
-				generateIncludeCpeMatchList(includeVendorProductInfoList, excludeVendorProductInfoList, includeCpeEnvironmentList, filteredVendorProductInfoList, isNoVersion);
-			} else {
-				generateIncludeCpeMatchList(includeVendorProductInfoList, null, includeCpeEnvironmentList, filteredVendorProductInfoList, isNoVersion);
+		if (beforeBean != null) {
+			if (beforeBean.getOssNicknames() != null) {
+				nicknames = new HashSet<>(Arrays.asList(beforeBean.getOssNicknames()));
 			}
-		}
-		
-		Map<String, Object> maxScoreVulnMap = null;
-		if (filteredVendorProductInfoList != null && !filteredVendorProductInfoList.isEmpty()) {
-			Collections.sort(filteredVendorProductInfoList, new Comparator<Map<String, Object>>() {
-				@Override
-				public int compare(Map<String, Object> o1, Map<String, Object> o2) {
-					if (new BigDecimal(o1.get("CVSS_SCORE").toString()).compareTo(new BigDecimal(o2.get("CVSS_SCORE").toString())) > 0) {
-						return -1;
-					}else {
-						return 1;
-					}
-				}
-			});
-			
-			maxScoreVulnMap = filteredVendorProductInfoList.get(0);
-			ossMaster.setInCpeMatchFlag(CoConstDef.FLAG_YES);
+			if (beforeBean.getIncludeCpes() != null) {
+				includeCpeList = new HashSet<>(Arrays.asList(beforeBean.getIncludeCpes()));
+			}
+			if (beforeBean.getExcludeCpes() != null) {
+				excludeCpeList = new HashSet<>(Arrays.asList(beforeBean.getExcludeCpes()));
+			}
 		} else {
-			List<String> inCpeMatchList = ossMapper.selectIncludeCpeMatchOssInfo();
-			
-			if (!isEmpty(ossMaster.getOssVersion())) {
-				List<Map<String, Object>> nvdInfoList = vulnerabilityMapper.selectNvdInfo(ossMaster);
-				if (nvdInfoList != null && !nvdInfoList.isEmpty()) {
-					List<Map<String, Object>> filteredNvdInfoList = new ArrayList<>();
-					for (Map<String, Object> nvdInfo : nvdInfoList) {
-						String cveId = (String) nvdInfo.get("CVE_ID");
-						if (!inCpeMatchList.contains(cveId)) {
-							filteredNvdInfoList.add(nvdInfo);
-						}
-					}
-					
-					if (filteredNvdInfoList != null && !filteredNvdInfoList.isEmpty()) {
-						Collections.sort(filteredNvdInfoList, new Comparator<Map<String, Object>>() {
-							@Override
-							public int compare(Map<String, Object> o1, Map<String, Object> o2) {
-								if (new BigDecimal(o1.get("CVSS_SCORE").toString()).compareTo(new BigDecimal(o2.get("CVSS_SCORE").toString())) > 0) {
-									return -1;
-								}else {
-									return 1;
-								}
-							}
-						});
-						
-						maxScoreVulnMap = filteredNvdInfoList.get(0);
-						ossMaster.setInCpeMatchFlag(CoConstDef.FLAG_YES);
-					}
-				}
-			} else {
-				List<Map<String, Object>> nvdInfoList = vulnerabilityMapper.selectNvdInfoWithOutVer(ossMaster);
-				if (nvdInfoList != null && !nvdInfoList.isEmpty()) {
-					Map<String, Object> nvdInfo = nvdInfoList.get(0);
-					String cveId = (String) nvdInfo.get("CVE_ID");
-					if (!inCpeMatchList.contains(cveId)) {
-						maxScoreVulnMap = nvdInfo;
-					}
-				}
+			if (ossMaster.getExistOssNickNames() != null) {
+				nicknames = new HashSet<>(Arrays.asList(ossMaster.getExistOssNickNames()));
+			}
+			if (ossMaster.getExistIncludeCpes() != null) {
+				includeCpeList = new HashSet<>(Arrays.asList(ossMaster.getExistIncludeCpes()));
+			}
+			if (ossMaster.getExistExcludeCpes() != null) {
+				excludeCpeList = new HashSet<>(Arrays.asList(ossMaster.getExistExcludeCpes()));
 			}
 		}
 		
-		if (maxScoreVulnMap != null) {
-			ossMaster.setCveId((String) maxScoreVulnMap.get("CVE_ID"));
-			Float cvssScore = (Float) maxScoreVulnMap.get("CVSS_SCORE");
-			ossMaster.setCvssScore(String.valueOf(cvssScore));
-			vulnerabilityMapper.updateOssVulnInfoNew(ossMaster);
+		Set<String> newNicknames = null;
+		Set<String> newIncludeCpes = null;
+		Set<String> newExcludeCpes = null;
+		
+		if (ossMaster.getIncludeCpes() != null) {
+			newIncludeCpes = new HashSet<>(Arrays.asList(ossMaster.getIncludeCpes()));
 		}
+		if (ossMaster.getExcludeCpes() != null) {
+			newExcludeCpes = new HashSet<>(Arrays.asList(ossMaster.getExcludeCpes()));
+		}
+		if (ossMaster.getOssNicknames() != null) {
+			newNicknames = new HashSet<>(Arrays.asList(ossMaster.getOssNicknames()));
+		}
+		
+		if (!Objects.equals(includeCpeList, newIncludeCpes) || !Objects.equals(excludeCpeList, newExcludeCpes) || !Objects.equals(nicknames, newNicknames)) {
+			result.setUpdateNvdFlag(true);
+		}
+		
+		if (beforeBean != null && (CollectionUtils.isNotEmpty(nicknames) || CollectionUtils.isNotEmpty(newNicknames))) {
+			result.setNickChangeComment(CommonFunction.getCommentForChangeNickname("", nicknames, newNicknames));
+		}
+		
+		return result;
 	}
 
 	private void generateIncludeCpeMatchList(List<Map<String, Object>> includeVendorProductInfoList, List<Map<String, Object>> excludeVendorProductInfoList
@@ -5981,8 +5933,9 @@ public class OssServiceImpl extends CoTopComponent implements OssService {
 		OssMaster ossBean = getOssInfo(null, ossMaster.getOssName(), true);
 		if (ossBean != null) {
 			ossMaster.setOssCommonId(ossBean.getOssCommonId());
-			ossMaster.setExistIncludeCpes(ossBean.getIncludeCpe() != null ? ossBean.getIncludeCpe().split(",") : null);
-			ossMaster.setExistExcludeCpes(ossBean.getExcludeCpe() != null ? ossBean.getExcludeCpe().split(",") : null);
+			ossMaster.setExistIncludeCpes(ossBean.getIncludeCpes());
+			ossMaster.setExistExcludeCpes(ossBean.getExcludeCpes());
+			ossMaster.setExistOssVersionAliases(ossBean.getOssVersionAliases());
 			ossMaster.setExistArrRestriction(ossBean.getRestriction() != null ? ossBean.getRestriction().split(",") : null);
 			ossMaster.setExistDownloadLocations(ossBean.getDownloadLocations());
 			ossMaster.setExistPurls(!isEmpty(ossBean.getPurl()) ? ossBean.getPurl().split(",") : null);
@@ -6104,132 +6057,152 @@ public class OssServiceImpl extends CoTopComponent implements OssService {
 	public void updateOssVulnerabilityAndSendMail(Map<String, Object> map) {
 	    String ossId = String.valueOf(map.getOrDefault("ossId", ""));
 	    if (!isEmpty(ossId)) {
-	        boolean isVulnerabilityChanged = false;
+	    	boolean updateNvdFlag = Boolean.TRUE.equals(map.get("updateNvdFlag"));
 	        OssMaster beforeOssMaster = null;
-	        String beforeCveId = "";
-	        String beforeCvssScore = "";
-	        String beforeVulnType = "";
 	        if (map.containsKey("beforeBean")) {
 	            beforeOssMaster = (OssMaster)map.get("beforeBean");
 	        }
 
-	        OssMaster ossMaster = getOssInfo(ossId, true);
-	        List<Vulnerability> vulnInfoList = getMergedVulnerabilityList(ossMaster);
-	        Vulnerability vulnerability = null;
-	        if (CollectionUtils.isNotEmpty(vulnInfoList)) {
-	        	vulnerability = vulnInfoList.stream().filter(v -> !isEmpty(v.getCvssScore()) && CommonFunction.isBigDecimal(v.getCvssScore())).max(Comparator.comparing(v -> new BigDecimal(v.getCvssScore()))).orElse(null);
-	        }
-
-	        if (beforeOssMaster == null) {
-	            isVulnerabilityChanged = vulnerability != null;
-	        } else {
-	            beforeCveId = beforeOssMaster.getCveId();
-	            beforeCvssScore = beforeOssMaster.getCvssScore();
-	            beforeVulnType = beforeOssMaster.getVulnType();
-	            String afterCvssScore = vulnerability != null ? vulnerability.getCvssScore() : null;
-	            if (!isEmpty(beforeCvssScore) && !isEmpty(afterCvssScore)) {
-	                if (CommonFunction.isBigDecimal(beforeCvssScore) && CommonFunction.isBigDecimal(afterCvssScore)) {
-	                    isVulnerabilityChanged = (new BigDecimal(beforeCvssScore)).compareTo(new BigDecimal(afterCvssScore)) != 0;
-	                } else {
-	                    isVulnerabilityChanged = true;
-	                }
-	            } else {
-	                isVulnerabilityChanged = !isEmpty(beforeCvssScore) || !isEmpty(afterCvssScore);
-	            }
-	        }
-
-	        boolean isVulnMainInfoNull = false;
-	        if (isVulnerabilityChanged) {
-	            try {
-	                Map<String, Object> vulnMailInfo = new HashMap<String, Object>();
-	                String customCveId = "";
-	                String customCvssScore = "";
-	                if (!isEmpty(beforeCveId)) {
-	                    customCveId = beforeCveId + " -> ";
-	                }
-
-	                if (!isEmpty(beforeCvssScore)) {
-	                    customCvssScore = beforeCvssScore + " -> ";
-	                }
-
-	                if (vulnerability != null) {
-	                    String cveId = vulnerability.getCveId();
-	                    String source = vulnerability.getSource();
-	                    if (source.equalsIgnoreCase("NVD")) {
-	                        vulnMailInfo = vulnerabilityService.getCveInfo(cveId);
-	                    } else {
-	                        vulnMailInfo = osvDataService.getVulnerabilityInfo(cveId);
-	                    }
-
-	                    if (MapUtils.isNotEmpty(vulnMailInfo)) {
-	                    	String vulnSummary = Objects.toString(vulnMailInfo.get("VULN_SUMMARY"), "");
-	                        String cvssScore = Objects.toString(vulnMailInfo.get("CVSS_SCORE"), "0.0");
-	                        String publDate = Objects.toString(vulnMailInfo.get("PUBL_DATE"), "");
-	                        String modiDate = Objects.toString(vulnMailInfo.get("MODI_DATE"), "");
-	                        if (!isEmpty(publDate)) {
-	                            publDate = publDate.substring(0, 10);
-	                        }
-
-	                        if (!isEmpty(modiDate)) {
-	                            modiDate = modiDate.substring(0, 10);
-	                        }
-
-	                        customCveId = customCveId + cveId;
-	                        customCvssScore = customCvssScore + cvssScore;
-	                        if (!cvssScore.equals("0.0")) {
-	                            ossMaster.setVulnType(source);
-	                            ossMaster.setCveId(cveId);
-	                            ossMaster.setCvssScore(cvssScore);
-	                        }
-
-	                        if (!isEmpty(beforeCveId)) {
-	                            vulnMailInfo.put("TYPE_TO", source);
-	                        } else {
-	                            vulnMailInfo.put("TYPE", source);
-	                        }
-
-	                        vulnMailInfo.put("SOURCE", source);
-	                        vulnMailInfo.put("CVE_ID", customCveId);
-	                        vulnMailInfo.put("CVSS_SCORE", customCvssScore);
-	                        vulnMailInfo.put("PUBL_DATE", publDate);
-	                        vulnMailInfo.put("MODI_DATE", modiDate);
-	                        vulnMailInfo.put("VULN_SUMMARY", vulnSummary);
-	                        vulnerabilityMapper.updateOssVulnInfoNew(ossMaster);
-	                    } else {
-	                        isVulnMainInfoNull = true;
-	                    }
-	                } else {
-	                    customCveId = customCveId + "NONE";
-	                    customCvssScore = customCvssScore + "0.0";
-	                    vulnMailInfo.put("CVE_ID", customCveId);
-	                    vulnMailInfo.put("CVSS_SCORE", customCvssScore);
-	                    vulnMailInfo.put("VULN_SUMMARY", "");
-	                    vulnMailInfo.put("PUBL_DATE", "");
-	                    vulnMailInfo.put("MODI_DATE", "");
-	                    vulnerabilityMapper.deleteOssVulnInfo(ossId);
-	                }
-
-	                if (!isVulnMainInfoNull) {
-	                    CoCodeManager.getInstance().refreshOssInfoByOssId(beforeOssMaster, ossId);
-	                    if (!isEmpty(beforeCveId)) {
-	                        vulnMailInfo.put("TYPE", beforeVulnType);
-	                    }
-
-	                    vulnMailInfo.put("OSS_NAME", ossMaster.getOssName());
-	                    vulnMailInfo.put("OSS_VERSION", ossMaster.getOssVersion());
-	                    
-	                    CoMail mailBean = new CoMail(CoConstDef.CD_MAIL_TYPE_OSS_VULNERABILITIES_UPDATED);
-	                    mailBean.setParamOssId(ossId);
-	                    mailBean.setParamOssInfo(ossMaster);
-	                    mailBean.setParamMap(vulnMailInfo);
-	                    CoMailManager.getInstance().sendMail(mailBean);
-	                } else {
-	                    log.info("Skipped vulnerability update email because vulnMainInfo is null. OSS ID: {}", ossId);
-	                }
-	            } catch (Exception e) {
-	                log.error("Failed to send mail:" + e.getMessage());
-	            }
-	        }
+	        processOssVulnerabilityChange(beforeOssMaster, ossId);
+	        
+	        if (updateNvdFlag) {
+		    	List<OssMaster> list = ossMapper.getOssInfoByOssId(ossId);
+		    	if (CollectionUtils.isNotEmpty(list)) {
+		    		for (OssMaster bean : list) {
+		    			String sameNameDifferentOssId = bean.getOssId();
+		    			if (sameNameDifferentOssId.equals(ossId)) {
+		    				continue;
+		    			}
+		    			
+		    			processOssVulnerabilityChange(bean, sameNameDifferentOssId);
+		    		}
+		    	}
+		    }
 	    }
+	}
+
+	private void processOssVulnerabilityChange(OssMaster beforeOssMaster, String ossId) {
+		boolean isVulnerabilityChanged = false;
+		String beforeCveId = "";
+        String beforeCvssScore = "";
+        String beforeVulnType = "";
+		
+		OssMaster ossMaster = getOssInfo(ossId, true);
+        List<Vulnerability> vulnInfoList = getMergedVulnerabilityList(ossMaster);
+        Vulnerability vulnerability = null;
+        if (CollectionUtils.isNotEmpty(vulnInfoList)) {
+        	vulnerability = vulnInfoList.stream().filter(v -> !isEmpty(v.getCvssScore()) && CommonFunction.isBigDecimal(v.getCvssScore())).max(Comparator.comparing(v -> new BigDecimal(v.getCvssScore()))).orElse(null);
+        }
+
+        if (beforeOssMaster == null) {
+            isVulnerabilityChanged = vulnerability != null;
+        } else {
+            beforeCveId = beforeOssMaster.getCveId();
+            beforeCvssScore = beforeOssMaster.getCvssScore();
+            beforeVulnType = beforeOssMaster.getVulnType();
+            String afterCvssScore = vulnerability != null ? vulnerability.getCvssScore() : null;
+            if (!isEmpty(beforeCvssScore) && !isEmpty(afterCvssScore)) {
+                if (CommonFunction.isBigDecimal(beforeCvssScore) && CommonFunction.isBigDecimal(afterCvssScore)) {
+                    isVulnerabilityChanged = (new BigDecimal(beforeCvssScore)).compareTo(new BigDecimal(afterCvssScore)) != 0;
+                } else {
+                    isVulnerabilityChanged = true;
+                }
+            } else {
+                isVulnerabilityChanged = !isEmpty(beforeCvssScore) || !isEmpty(afterCvssScore);
+            }
+        }
+
+        boolean isVulnMainInfoNull = false;
+        if (isVulnerabilityChanged) {
+            try {
+                Map<String, Object> vulnMailInfo = new HashMap<String, Object>();
+                String customCveId = "";
+                String customCvssScore = "";
+                if (!isEmpty(beforeCveId)) {
+                    customCveId = beforeCveId + " -> ";
+                }
+
+                if (!isEmpty(beforeCvssScore)) {
+                    customCvssScore = beforeCvssScore + " -> ";
+                }
+
+                if (vulnerability != null) {
+                    String cveId = vulnerability.getCveId();
+                    String source = vulnerability.getSource();
+                    if (source.equalsIgnoreCase("NVD")) {
+                        vulnMailInfo = vulnerabilityService.getCveInfo(cveId);
+                    } else {
+                        vulnMailInfo = osvDataService.getVulnerabilityInfo(cveId);
+                    }
+
+                    if (MapUtils.isNotEmpty(vulnMailInfo)) {
+                    	String vulnSummary = Objects.toString(vulnMailInfo.get("VULN_SUMMARY"), "");
+                        String cvssScore = Objects.toString(vulnMailInfo.get("CVSS_SCORE"), "0.0");
+                        String publDate = Objects.toString(vulnMailInfo.get("PUBL_DATE"), "");
+                        String modiDate = Objects.toString(vulnMailInfo.get("MODI_DATE"), "");
+                        if (!isEmpty(publDate)) {
+                            publDate = publDate.substring(0, 10);
+                        }
+
+                        if (!isEmpty(modiDate)) {
+                            modiDate = modiDate.substring(0, 10);
+                        }
+
+                        customCveId = customCveId + cveId;
+                        customCvssScore = customCvssScore + cvssScore;
+                        if (!cvssScore.equals("0.0")) {
+                            ossMaster.setVulnType(source);
+                            ossMaster.setCveId(cveId);
+                            ossMaster.setCvssScore(cvssScore);
+                        }
+
+                        if (!isEmpty(beforeCveId)) {
+                            vulnMailInfo.put("TYPE_TO", source);
+                        } else {
+                            vulnMailInfo.put("TYPE", source);
+                        }
+
+                        vulnMailInfo.put("SOURCE", source);
+                        vulnMailInfo.put("CVE_ID", customCveId);
+                        vulnMailInfo.put("CVSS_SCORE", customCvssScore);
+                        vulnMailInfo.put("PUBL_DATE", publDate);
+                        vulnMailInfo.put("MODI_DATE", modiDate);
+                        vulnMailInfo.put("VULN_SUMMARY", vulnSummary);
+                        vulnerabilityMapper.updateOssVulnInfoNew(ossMaster);
+                    } else {
+                        isVulnMainInfoNull = true;
+                    }
+                } else {
+                    customCveId = customCveId + "NONE";
+                    customCvssScore = customCvssScore + "0.0";
+                    vulnMailInfo.put("CVE_ID", customCveId);
+                    vulnMailInfo.put("CVSS_SCORE", customCvssScore);
+                    vulnMailInfo.put("VULN_SUMMARY", "");
+                    vulnMailInfo.put("PUBL_DATE", "");
+                    vulnMailInfo.put("MODI_DATE", "");
+                    vulnerabilityMapper.deleteOssVulnInfo(ossId);
+                }
+
+                if (!isVulnMainInfoNull) {
+                    CoCodeManager.getInstance().refreshOssInfoByOssId(beforeOssMaster, ossId);
+                    if (!isEmpty(beforeCveId)) {
+                        vulnMailInfo.put("TYPE", beforeVulnType);
+                    }
+
+                    vulnMailInfo.put("OSS_NAME", ossMaster.getOssName());
+                    vulnMailInfo.put("OSS_VERSION", ossMaster.getOssVersion());
+                    
+                    CoMail mailBean = new CoMail(CoConstDef.CD_MAIL_TYPE_OSS_VULNERABILITIES_UPDATED);
+                    mailBean.setParamOssId(ossId);
+                    mailBean.setParamOssInfo(ossMaster);
+                    mailBean.setParamMap(vulnMailInfo);
+                    CoMailManager.getInstance().sendMail(mailBean);
+                } else {
+                    log.info("Skipped vulnerability update email because vulnMainInfo is null. OSS ID: {}", ossId);
+                }
+            } catch (Exception e) {
+                log.error("Failed to send mail:" + e.getMessage());
+            }
+        }
 	}
 }

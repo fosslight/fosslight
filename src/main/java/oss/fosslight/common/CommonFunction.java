@@ -6456,7 +6456,7 @@ public class CommonFunction extends CoTopComponent {
 		}
 	}
 	
-	public static String getCommentForChangeNickname(String comment, List<String> beforeNicknames, List<String> afterNicknames) {
+	public static String getCommentForChangeNickname(String comment, Set<String> beforeNicknames, Set<String> afterNicknames) {
 		String customComment = comment;
 		
 		if (CollectionUtils.isEmpty(beforeNicknames) && !CollectionUtils.isEmpty(afterNicknames)) {
