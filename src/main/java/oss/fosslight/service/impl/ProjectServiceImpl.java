@@ -3970,7 +3970,7 @@ public class ProjectServiceImpl extends CoTopComponent implements ProjectService
 
 	@Override
 	public void registCommentWithNickNameValid(String prjId, List<ProjectIdentification> ossComponent, List<List<ProjectIdentification>> ossComponentLicense, String referenceDiv, String userId) {
-		String resultSb = makeNickNameValidResult(prjId, ossComponent, ossComponentLicense);
+		String resultSb = makeNickNameValidResult(prjId, ossComponent, ossComponentLicense, true);
 		if (!isEmpty(resultSb)) {
 			String referenceDivStr = "";
 			switch (referenceDiv) {
@@ -3995,7 +3995,26 @@ public class ProjectServiceImpl extends CoTopComponent implements ProjectService
 
 	@Override
 	public String makeNickNameValidResult(String prjId, List<ProjectIdentification> ossComponent, List<List<ProjectIdentification>> ossComponentLicense) {
+		return makeNickNameValidResult(prjId, ossComponent, ossComponentLicense, false);
+	}
+
+	@Override
+	public String makeNickNameValidResult(String prjId, List<ProjectIdentification> ossComponent, List<List<ProjectIdentification>> ossComponentLicense, boolean foldTable) {
 		Map<String, List<String>> result = nickNameValid(prjId, ossComponent, ossComponentLicense);
+		return makeNickNameValidResult(result, foldTable);
+	}
+
+	@Override
+	public Map<String, String> makeNickNameValidResultSet(String prjId, List<ProjectIdentification> ossComponent, List<List<ProjectIdentification>> ossComponentLicense) {
+		Map<String, List<String>> result = nickNameValid(prjId, ossComponent, ossComponentLicense);
+		Map<String, String> resultSet = new HashMap<>();
+		resultSet.put("unfolded", makeNickNameValidResult(result, false));
+		resultSet.put("folded", makeNickNameValidResult(result, true));
+
+		return resultSet;
+	}
+
+	private String makeNickNameValidResult(Map<String, List<String>> result, boolean foldTable) {
 		if (MapUtils.isEmpty(result)) {
 			return "";
 		}
@@ -4007,14 +4026,14 @@ public class ProjectServiceImpl extends CoTopComponent implements ProjectService
 		if (!CollectionUtils.isEmpty(ossNickList) || !CollectionUtils.isEmpty(licenseNickList)) {
 			resultSb.append("<p><b>" + getMessage("msg.oss.changed.by.system") + "</b></p>");
 			if (!CollectionUtils.isEmpty(ossNickList)) {
-				resultSb.append(CommonFunction.changeDataToTableFormat("oss", "", ossNickList));
+				resultSb.append(CommonFunction.changeDataToTableFormat("oss", "", ossNickList, foldTable));
 			}
 
 			if (!CollectionUtils.isEmpty(licenseNickList)) {
 				if (!CollectionUtils.isEmpty(ossNickList)) {
 					resultSb.append("<br>");
 				}
-				resultSb.append(CommonFunction.changeDataToTableFormat("license", "", licenseNickList));
+				resultSb.append(CommonFunction.changeDataToTableFormat("license", "", licenseNickList, foldTable));
 			}
 		}
 
@@ -4051,7 +4070,7 @@ public class ProjectServiceImpl extends CoTopComponent implements ProjectService
 		List<List<ProjectIdentification>> ossComponentLicense = CommonFunction.setOssComponentLicense(ossComponent, true);
 		ossComponentLicense = CommonFunction.mergeGridAndSession(CommonFunction.makeSessionKey(loginUserName(), code, prjId), ossComponent, ossComponentLicense, CommonFunction.makeSessionReportKey(loginUserName(), code, prjId));
 		
-		String resultSb = makeNickNameValidResult(prjId, ossComponent, ossComponentLicense);
+		String resultSb = makeNickNameValidResult(prjId, ossComponent, ossComponentLicense, true);
 		if (!isEmpty(resultSb)) {
 			putSessionObject(CommonFunction.makeSessionKey(loginUserName(), CoConstDef.SESSION_KEY_NICKNAME_CHANGED, prjId, code), resultSb);
 		}

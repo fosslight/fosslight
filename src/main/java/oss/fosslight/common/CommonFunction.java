@@ -6374,6 +6374,10 @@ public class CommonFunction extends CoTopComponent {
 	}
 	
 	public static String changeDataToTableFormat(String target, String msg, List<String> data) {
+		return changeDataToTableFormat(target, msg, data, true);
+	}
+
+	public static String changeDataToTableFormat(String target, String msg, List<String> data, boolean foldTable) {
 		String rtnString = "";
 		String comment = "";
 		if (!isEmpty(msg)) {
@@ -6388,11 +6392,13 @@ public class CommonFunction extends CoTopComponent {
 				contents += "<b>License</b>";
 			}
 		}
-				contents += "<details>" +
-							"<summary style=\"display:list-item;cursor:pointer;\">" +
-							COMMENT_DETAILS_TOGGLE_PLACEHOLDER + "</summary>" +
-							"	<table class=\"table table-bordered\">" +
-							"		<thead>";
+		if (foldTable) {
+			contents += "<details>" +
+					"<summary style=\"display:list-item;cursor:pointer;\">" +
+					COMMENT_DETAILS_TOGGLE_PLACEHOLDER + "</summary>";
+		}
+		contents += "	<table class=\"table table-bordered\">" +
+				"		<thead>";
 		if (target.equals("oss") || target.equals("nick")) {
 				contents += "			<tr>" +
 							"		    	<th class=\"text-center\">Before</th>" +
@@ -6435,10 +6441,12 @@ public class CommonFunction extends CoTopComponent {
 			}
 		}
 		
-			contents += 	"		</tbody>" +
-							"	</table>" +
-							"</details>" +
-							"</div>";
+		contents += "		</tbody>" +
+				"	</table>";
+		if (foldTable) {
+			contents += "</details>";
+		}
+		contents += "</div>";
 		rtnString += comment + contents;
 		return rtnString;
 	}

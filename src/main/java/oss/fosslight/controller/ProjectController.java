@@ -2600,6 +2600,7 @@ public class ProjectController extends CoTopComponent {
 		String mainDataString = (String) map.get("mainData");
 		String prjId = (String) map.get("prjId");
 		String resultSb = "";
+		String foldedResultSb = "";
 
 		try {
 			Type collectionType2 = new TypeToken<List<ProjectIdentification>>() {}.getType();
@@ -2614,14 +2615,18 @@ public class ProjectController extends CoTopComponent {
 			}
 			
 			ossComponentLicense = CommonFunction.mergeGridAndSession(CommonFunction.makeSessionKey(loginUserName(), code, prjId), ossComponent, ossComponentLicense, CommonFunction.makeSessionReportKey(loginUserName(), code, prjId));
-			resultSb = projectService.makeNickNameValidResult(prjId, ossComponent, ossComponentLicense);
+			Map<String, String> nickNameValidResultSet = projectService.makeNickNameValidResultSet(prjId, ossComponent, ossComponentLicense);
+			resultSb = nickNameValidResultSet.getOrDefault("unfolded", "");
+			foldedResultSb = nickNameValidResultSet.getOrDefault("folded", "");
 		} catch (Exception e) {
 			log.error(e.getMessage(), e);
 		}
 
 		if (!isEmpty(resultSb)) {
-			putSessionObject(CommonFunction.makeSessionKey(loginUserName(), CoConstDef.SESSION_KEY_NICKNAME_CHANGED, prjId, code), resultSb);
-			return makeJsonResponseHeader(true, resultSb);
+			String responseResult = CommonFunction.resolveCommentI18nPlaceholder(resultSb);
+			String sessionResult = CommonFunction.resolveCommentI18nPlaceholder(isEmpty(foldedResultSb) ? resultSb : foldedResultSb);
+			putSessionObject(CommonFunction.makeSessionKey(loginUserName(), CoConstDef.SESSION_KEY_NICKNAME_CHANGED, prjId, code), sessionResult);
+			return makeJsonResponseHeader(true, responseResult);
 		}
 
 		return makeJsonResponseHeader();
