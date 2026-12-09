@@ -2966,7 +2966,7 @@
 		    SEARCH_VERSION_P2_YN CHAR(1) DEFAULT 'N' COMMENT 'Target Priority 2 flag: Indicates whether SemVer range exists',
 		    SEARCH_VERSION_P2 LONGTEXT COMMENT 'Priority 2 matching data: Pipe-separated raw SemVer range criteria',
 		    SEARCH_VERSION_P3_YN CHAR(1) DEFAULT 'N' COMMENT 'Target Priority 3 flag: Indicates N/A version matching (Name-only matching)'
-		)
+		) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci
 	</update>
 	
 	<update id="insertOsvSearchMasterData">
