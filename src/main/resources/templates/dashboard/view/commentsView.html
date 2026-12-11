@@ -37,7 +37,7 @@
               				</div>
 						</div>
 						<div class="col-lg-12">
-							<p th:utext="${comment.contents}"></p>
+							<p th:utext="${@CommentHtmlSanitizer.sanitize(comment.contents)}"></p>
 						</div>
           			</div>
 				</div>
@@ -61,7 +61,12 @@
 			<td>
 				<div class="row">
 					<div class="col-md-12 text-center">
-						<button class="btn btn-lg-gray btn-sm width-6rem mr-xm px-3" th:onclick="comment_fn.getMoreCommentsList([[${comments.prjId}]], [[${comments.prjDivision}]], this)" th:text="'More +'"></button>
+						<button class="btn btn-lg-gray btn-sm width-6rem mr-xm px-3"
+        						type="button"
+						        th:data-prj-id="${comments.prjId}"
+						        th:data-prj-division="${comments.prjDivision}"
+						        onclick="comment_fn.getMoreCommentsList(this.dataset.prjId, this.dataset.prjDivision, this)"
+						        th:text="'More +'"></button>
 					</div>
 				</div>
 			</td>

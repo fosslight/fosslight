@@ -7,10 +7,13 @@ package oss.fosslight.controller;
 
 import java.io.IOException;
 import java.lang.reflect.Type;
+import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 import javax.servlet.http.HttpServletRequest;
@@ -19,6 +22,7 @@ import javax.servlet.http.HttpServletResponse;
 import org.apache.commons.collections.CollectionUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.io.FileSystemResource;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -78,6 +82,8 @@ public class VerificationController extends CoTopComponent {
 	
 	@Autowired VerificationMapper verificationMapper;
 	@Autowired CodeMapper codeMapper;
+	
+	private static final Pattern NUMERIC_PRJ_ID_PATTERN = Pattern.compile("^[0-9]+$");
 	
 	@GetMapping(value = VERIFICATION.PAGE_ID, produces = "text/html; charset=utf-8")
 	public String list(@PathVariable String prjId, HttpServletRequest req, HttpServletResponse res, Model model) {
@@ -339,27 +345,27 @@ public class VerificationController extends CoTopComponent {
 	public String registFile(T2File file, MultipartHttpServletRequest req, HttpServletRequest request, HttpServletResponse res, Model model) throws Exception {
 		log.info("URI: "+ "/project/verification/registFile");
 		
-		String permission = StringUtil.isEmpty(req.getParameter("permission")) ? null : req.getParameter("permission");
 		ArrayList<Object> resultList = new ArrayList<Object>();
+		String prjId = req.getParameter("prjId");
 		
-		if (permission.equals("1")) {
-			//파일 등록
+		boolean isPermission = projectService.checkProjectPermission(prjId, loginUserName());
+		if (isPermission) {
+			// Register uploaded file
 			List<UploadFile> list = new ArrayList<UploadFile>();
 			boolean appendFileFlag = false;
 			
 			String fileId = StringUtil.isEmpty(req.getParameter("fileId")) ? null : req.getParameter("fileId");
-			String prjId = req.getParameter("prjId");
 			String filePath = CommonFunction.emptyCheckProperty("packaging.path", "/upload/packaging") + "/" + prjId;
 
 			Map<String, MultipartFile> fileMap = req.getFileMap();
 			String fileNm = fileMap.get("myfile").getOriginalFilename();
 			String fileSeq = StringUtil.isEmpty(req.getParameter("fileSeq")) ? null : req.getParameter("fileSeq");
 			
-			//파일 등록
+			// Process multipart file upload
 			if (req.getContentType() != null && req.getContentType().toLowerCase().indexOf("multipart/form-data") > -1 ) {
 				file.setCreator(loginUserName());
 
-				//파일 확장자 체크
+				// Validate allowed file extensions by file sequence
 				String codeExp = "";
 				switch (fileSeq) {
 					case "6": 
@@ -393,16 +399,15 @@ public class VerificationController extends CoTopComponent {
 				}
 			}
 			
-			//결과값 resultList에 담기
+			// Store upload results in response list
 			resultList.add(list);
 			
-			// 20210625_fileUpload 시 projectMaster table save_START
+			// Save uploaded file reference to project master
 			String registFileId = list.get(0).getRegistSeq();
 			if (appendFileFlag) {
 				registFileId = list.get(0).getRegistFileId();
 			}
 			verificationService.setUploadFileSave(prjId, fileSeq, registFileId);
-			// 20210625_fileUpload 시 projectMaster table save_END
 			
 			return toJson(resultList);
 		} else {
@@ -413,9 +418,7 @@ public class VerificationController extends CoTopComponent {
 		}
 	}
 	
-	@PostMapping(value=VERIFICATION.UPLOAD_VERIFICATION,  produces = {
-				MimeTypeUtils.TEXT_HTML_VALUE+"; charset=utf-8", 
-				MimeTypeUtils.APPLICATION_JSON_VALUE+"; charset=utf-8"})
+	@PostMapping(value=VERIFICATION.UPLOAD_VERIFICATION,  produces = {MimeTypeUtils.TEXT_HTML_VALUE+"; charset=utf-8", MimeTypeUtils.APPLICATION_JSON_VALUE+"; charset=utf-8"})
 	public @ResponseBody ResponseEntity<Object> uploadVerification(File file, MultipartHttpServletRequest req, HttpServletRequest request, HttpServletResponse res, Model model) throws Exception{
 		log.info("URI: "+ "/project/verification/uploadVerification");
 		Project projectMaster = new Project();
@@ -444,7 +447,16 @@ public class VerificationController extends CoTopComponent {
 		List<Map<String, Object>> result = new ArrayList<Map<String,Object>>();
 		
 		List<String> fileSeqs =	(List<String>) map.get("fileSeqs");
-		String prjId = (String) map.get("prjId");
+		Object rawPrjId = map.get("prjId");
+		if (rawPrjId == null) {
+			throw new IllegalArgumentException("prjId is required.");
+		}
+		
+		String prjId = String.valueOf(rawPrjId).trim();
+		if (!NUMERIC_PRJ_ID_PATTERN.matcher(prjId).matches()) {
+			throw new IllegalArgumentException("Invalid prjId format.");
+		}
+		
 		String flBinaryInstalled = "";
 		
 		try {
@@ -773,8 +785,23 @@ public class VerificationController extends CoTopComponent {
 		
 		String prjId = req.getParameter("prjId");
 		String fileName = req.getParameter("fileNm");
-		String filePath = CommonFunction.emptyCheckProperty("verify.output.path", "/verify")+"/"+prjId+"/"+fileName;
+		
+		if (isEmpty(prjId) || isEmpty(fileName)) {
+			return new ResponseEntity<FileSystemResource>((FileSystemResource) null, HttpStatus.BAD_REQUEST);
+		}
+		
+		// Normalize base verification output directory and verify target path stays inside it
+		String basePathProp = CommonFunction.emptyCheckProperty("verify.output.path", "/verify");
+		Path baseDir = Paths.get(basePathProp).toAbsolutePath().normalize();
+		String cleanPrjId = prjId.replace('\\', '/').replaceAll("^/+", "");
+		String cleanFileName = Paths.get(fileName).getFileName().toString();
 
+		Path targetPath = baseDir.resolve(cleanPrjId).resolve(cleanFileName).normalize();
+		if (!targetPath.startsWith(baseDir) || targetPath.equals(baseDir)) {
+			return new ResponseEntity<FileSystemResource>((FileSystemResource) null, HttpStatus.BAD_REQUEST);
+		}
+
+		String filePath = basePathProp + "/" + prjId + "/" + fileName;
 		return noticeToResponseEntity(filePath, fileName);
 	}
 	
@@ -782,6 +809,25 @@ public class VerificationController extends CoTopComponent {
 	@PostMapping(value=VERIFICATION.WGET_URL,  produces = {MimeTypeUtils.TEXT_HTML_VALUE+"; charset=utf-8", MimeTypeUtils.APPLICATION_JSON_VALUE+"; charset=utf-8"})
 	public String wgetUrl(@RequestBody Map<Object, Object> map, T2File file, HttpServletRequest request, HttpServletResponse res, Model model) throws Exception {
 		log.info("URI: "+ "/project/verification/wgetUrl");
+		
+		Object rawPrjId = map.get("prjId");
+		if (rawPrjId != null) {
+			String prjId = String.valueOf(rawPrjId).trim();
+			if (!prjId.isEmpty() && !NUMERIC_PRJ_ID_PATTERN.matcher(prjId).matches()) {
+				throw new IllegalArgumentException("Invalid prjId format.");
+			}
+			map.put("prjId", prjId);
+		}
+		
+		Object rawWgetUrl = map.get("wgetUrl");
+		if (rawWgetUrl == null) {
+			throw new IllegalArgumentException("wgetUrl is required.");
+		}
+		String wgetUrlStr = String.valueOf(rawWgetUrl).trim();
+		if (!wgetUrlStr.regionMatches(true, 0, "http://", 0, 7) && !wgetUrlStr.regionMatches(true, 0, "https://", 0, 8)) {
+			throw new IllegalArgumentException("Only http and https URLs are allowed.");
+		}
+		map.put("wgetUrl", wgetUrlStr);
 		
 		//파일 등록
 		List<UploadFile> list = new ArrayList<UploadFile>();
@@ -791,7 +837,7 @@ public class VerificationController extends CoTopComponent {
 		file.setCreator(loginUserName());
 		map.put("filePath", "");
 		
-		if (StringUtil.isEmpty(fileId)){
+		if (isEmpty(fileId)){
 			list = fileService.uploadWgetFile(request, file, map, false);
 		}
 		
@@ -1096,12 +1142,8 @@ public class VerificationController extends CoTopComponent {
 	}
 	
 	@ResponseBody
-	@GetMapping(value = VERIFICATION.DOWNLOAD_NOTICE,  produces = {
-			MimeTypeUtils.TEXT_HTML_VALUE+"; charset=utf-8", 
-			MimeTypeUtils.APPLICATION_JSON_VALUE+"; charset=utf-8"})
-	public ResponseEntity<FileSystemResource> downloadNotice(
-			HttpServletRequest req,
-			HttpServletResponse res, Model model) throws Exception{
+	@GetMapping(value = VERIFICATION.DOWNLOAD_NOTICE,  produces = {MimeTypeUtils.TEXT_HTML_VALUE+"; charset=utf-8", MimeTypeUtils.APPLICATION_JSON_VALUE+"; charset=utf-8"})
+	public ResponseEntity<FileSystemResource> downloadNotice(HttpServletRequest req, HttpServletResponse res, Model model) throws Exception{
 		log.info("URI: "+ "/project/verification/downloadNotice");
 		
 		ResponseEntity<FileSystemResource> result = null;
@@ -1113,9 +1155,7 @@ public class VerificationController extends CoTopComponent {
 
 	@ResponseBody
 	@GetMapping(value = VERIFICATION.DOWNLOAD_REVIEW_REPORT)
-	public ResponseEntity<FileSystemResource> downloadReviewReport(
-			HttpServletRequest req,
-			HttpServletResponse res, Model model) throws Exception {
+	public ResponseEntity<FileSystemResource> downloadReviewReport(HttpServletRequest req, HttpServletResponse res, Model model) throws Exception {
 		log.info("URI: " + "/project/verification/downloadReviewReport");
 
 		ResponseEntity<FileSystemResource> result = null;
@@ -1126,11 +1166,7 @@ public class VerificationController extends CoTopComponent {
 	}
 	
 	@PostMapping(value=VERIFICATION.SEND_COMMENT)
-	public @ResponseBody ResponseEntity<Object> sendComment(
-			@ModelAttribute CommentsHistory commentsHistory
-			, HttpServletRequest req
-			, HttpServletResponse res
-			, Model model){
+	public @ResponseBody ResponseEntity<Object> sendComment(@ModelAttribute CommentsHistory commentsHistory, HttpServletRequest req, HttpServletResponse res, Model model){
 		log.info("URI: "+ "/project/verification/sendComment");
 		
 		T2CoValidationResult vResult = null;
@@ -1165,7 +1201,13 @@ public class VerificationController extends CoTopComponent {
 		log.info("URI: "+ "/project/verification/deleteFile");
 		
 		try {
-			verificationService.deleteFile(map);
+			String prjId = (String) map.get("prjId");
+			boolean isPermission = projectService.checkProjectPermission(prjId, loginUserName());
+			if (isPermission) {
+				verificationService.deleteFile(map);
+			} else {
+				return makeJsonResponseHeader(false, getMessage("msg.project.check.division.permissions" , new String[]{"file delete"}));
+			}
 		} catch (Exception e) {
 			log.error(e.getMessage(), e);
 			return makeJsonResponseHeader(false, e.getMessage());

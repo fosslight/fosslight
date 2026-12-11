@@ -9,6 +9,7 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.InetAddress;
 import java.net.URL;
 import java.nio.channels.Channels;
 import java.nio.channels.FileChannel;
@@ -86,6 +87,7 @@ import javax.xml.transform.dom.DOMSource;
 import javax.xml.transform.stream.StreamResult;
 
 import java.util.*;
+import java.util.regex.Pattern;
 
 @Service("fileService")
 @Slf4j
@@ -114,6 +116,8 @@ public class FileServiceImpl extends CoTopComponent implements FileService {
 		HOMEPAGE_REFERENCE_PRIORITY.put("distribution-intake", 5);
 	}
 
+	private static final Pattern NUMERIC_PRJ_ID_PATTERN = Pattern.compile("^[0-9]+$");
+	
 	/**
 	 * Context object for single file upload processing.
 	 * Encapsulates upload metadata to simplify method parameters.
@@ -405,7 +409,7 @@ public class FileServiceImpl extends CoTopComponent implements FileService {
 								SPDXUtil2.convert(tempId, tempFile.getAbsolutePath(), convertFullStrPath);
 							}
 						} catch (Exception e) {
-							log.error("SPDXUtil2.convert error : {}", e.getMessage());
+							log.error("SPDXUtil2.convert error", e);
 							setUploadError(upFile, FileUploadErrorCode.SPDX_CONVERSION_FAILED, e.getMessage());
 							return new UploadProcessResult(upFile, true);
 						}
@@ -2151,51 +2155,68 @@ public class FileServiceImpl extends CoTopComponent implements FileService {
 		String uploadThumbFilePath = "";
 		boolean uploadSucc = true;
 		UploadFile upFile = new UploadFile();
-		
-		if (StringUtil.isEmpty(filePath)){
-			try {
-				uploadFilePath = appEnv.getProperty("packaging.path", "/upload/packaging") + "/" + prjId;
-				uploadThumbFilePath = appEnv.getProperty("packaging.path", "/upload/packaging") + "/" + prjId + "/thumb";
-				
-				File dir = new File(uploadFilePath);
-				
-				if (!dir.exists()){
-					dir.mkdirs();
+
+		String basePackagingPath = appEnv.getProperty("packaging.path", "/upload/packaging");
+		Path baseDir = Paths.get(basePackagingPath).toAbsolutePath().normalize();
+
+		try {
+			if (StringUtil.isEmpty(filePath)) {
+				if (prjId == null || !NUMERIC_PRJ_ID_PATTERN.matcher(prjId.trim()).matches()) {
+					throw new IllegalArgumentException("Invalid prjId format.");
 				}
-			} catch(Exception e) {
-				log.error("file upload path(get properties) : " + e.getMessage());
+				prjId = prjId.trim();
+
+				Path resolvedUploadDir = resolveSafeDir(baseDir, prjId);
+				Path resolvedThumbDir = resolveSafeDir(baseDir, prjId + "/thumb");
+
+				uploadFilePath = resolvedUploadDir.toString();
+				uploadThumbFilePath = resolvedThumbDir.toString();
+
+				Files.createDirectories(resolvedUploadDir);
+				Files.createDirectories(resolvedThumbDir);
+			} else {
+				Path resolvedUploadDir = resolveSafeDir(baseDir, filePath);
+				Path resolvedThumbDir = resolvedUploadDir.resolve("thumb").normalize();
+				if (!resolvedThumbDir.startsWith(baseDir)) {
+					throw new SecurityException("Invalid thumbnail path.");
+				}
+
+				uploadFilePath = resolvedUploadDir.toString();
+				uploadThumbFilePath = resolvedThumbDir.toString();
+
+				Files.createDirectories(resolvedUploadDir);
+				Files.createDirectories(resolvedThumbDir);
 			}
-		} else {
-			uploadFilePath = filePath;
-			uploadThumbFilePath = filePath + File.separator + "thumb";
-			File dir = new File(filePath);
-			 
-	        if (!dir.exists()) { //폴더 없으면 폴더 생성
-	            dir.mkdirs();
-	        }
+		} catch (Exception e) {
+			log.error("file upload path error : " + e.getMessage(), e);
+			upFile.setUploadSucc(false);
+			upFile.setWgetResult(-1);
+			result.add(upFile);
+			return result;
 		}
-		
+
 		int ShellCommanderResult = 9;
 		int indexNum = 0;
-		// Url의 index 다음 문자열 부터 분리후 저장
-		String originalFileName = avoidNull(url).trim();
-		
-		if (originalFileName.indexOf("/") > -1) {
-			originalFileName = originalFileName.substring(originalFileName.lastIndexOf('/') + 1);
+
+		// URL 쿼리/프래그먼트 제거 후 파일명 추출
+		String cleanUrlForName = avoidNull(url).trim().split("[?#]")[0];
+		String originalFileName = FilenameUtils.getName(cleanUrlForName);
+		if (originalFileName == null || originalFileName.isEmpty()) {
+			originalFileName = "download";
 		}
-		
-		int i = originalFileName.lastIndexOf('.'); 
-	    // 마지막 .부터 나머지 문자열을 f에 저장
-		String fileName = "";		//input name
+
+		int i = originalFileName.lastIndexOf('.');
+		// 마지막 .부터 나머지 문자열을 확장자로 저장
+		String fileName = ""; // input name
 		String fileExt = "";
-		
+
 		if (i > -1) {
-			fileName = originalFileName.substring(0,i);
+			fileName = originalFileName.substring(0, i);
 			fileExt = FilenameUtils.getExtension(originalFileName);
 		} else {
 			fileName = originalFileName;
 		}
-		
+
 		if (originalFileName.toLowerCase().endsWith(".tgz.gz")) {
 			fileExt = "tgz.gz";
 		} else if (originalFileName.toLowerCase().endsWith(".tar.bz2")) {
@@ -2203,39 +2224,50 @@ public class FileServiceImpl extends CoTopComponent implements FileService {
 		} else if (originalFileName.toLowerCase().endsWith(".tar.gz")) {
 			fileExt = "tar.gz";
 		}
-		
-		UUID randomUUID = UUID.randomUUID();
-		
+
+		String safeExt = sanitizeFileExt(fileExt);
+		String storedFileName = safeExt.isEmpty() ? UUID.randomUUID().toString() : (UUID.randomUUID() + "." + safeExt);
+
 		log.info("WGET STart");
 		log.info("WGET URL : " + url);
 		log.info("WGET FileName : " + originalFileName);
-		log.info("WGET Save as File Name :" + randomUUID+"."+fileExt);
-		
-		//주소에서 파일 가져오기
-		// 네트워크 상황에 따라서 대용량 파일을 정상적으로 다운로드 받지 못하는 현상이 발생하여 (유추) NIO 방식으로 변경함
+		log.info("WGET Save as File Name :" + storedFileName);
+
+		// 주소에서 파일 가져오기 (NIO 방식)
 		ReadableByteChannel readChannel = null;
 		FileChannel writeChannel = null;
 		FileOutputStream fileOS = null;
-		
+		Path targetFilePath = null;
+
 		try {
+			validateSafeUrl(url);
 			ignoreSsl();
-			readChannel = Channels.newChannel(new URL(url.replaceAll("\\s", "%20")).openStream());
-			
+
+			String encodedUrl = url.trim().replaceAll("\\s", "%20");
+			readChannel = Channels.newChannel(new URL(encodedUrl).openStream());
+
+			Path uploadRoot = Paths.get(uploadFilePath).toAbsolutePath().normalize();
 			if (isOrigFile) {
-				if (i > -1) {
-					fileOS = new FileOutputStream(uploadFilePath+"/"+fileName+"."+fileExt);
-				} else {
-					fileOS = new FileOutputStream(uploadFilePath+"/"+originalFileName+".so");
+				String baseName = FilenameUtils.getName(fileName);
+				if (baseName == null || baseName.isEmpty()) {
+					baseName = "download";
 				}
+				String origTargetName = (i > -1 && !safeExt.isEmpty()) ? (baseName + "." + safeExt) : (FilenameUtils.getName(originalFileName) + ".so");
+				targetFilePath = uploadRoot.resolve(origTargetName).normalize();
 			} else {
-				fileOS = new FileOutputStream(uploadFilePath+"/"+randomUUID+"."+fileExt);
+				targetFilePath = uploadRoot.resolve(storedFileName).normalize();
 			}
-			  
-			writeChannel = fileOS.getChannel(); 
+
+			if (!targetFilePath.startsWith(uploadRoot)) {
+				throw new SecurityException("Target file path escapes upload directory.");
+			}
+
+			fileOS = new FileOutputStream(targetFilePath.toFile());
+			writeChannel = fileOS.getChannel();
 			writeChannel.transferFrom(readChannel, 0, Long.MAX_VALUE);
 			ShellCommanderResult = 0;
 		} catch (Exception e) {
-			log.error(e.getMessage());
+			log.error(e.getMessage(), e);
 			ShellCommanderResult = -1;
 		} finally {
 			if (writeChannel != null) {
@@ -2245,7 +2277,7 @@ public class FileServiceImpl extends CoTopComponent implements FileService {
 					log.debug(e.getMessage(), e);
 				}
 			}
-			
+
 			if (fileOS != null) {
 				try {
 					fileOS.close();
@@ -2253,7 +2285,7 @@ public class FileServiceImpl extends CoTopComponent implements FileService {
 					log.debug(e.getMessage(), e);
 				}
 			}
-			
+
 			if (readChannel != null) {
 				try {
 					readChannel.close();
@@ -2262,55 +2294,270 @@ public class FileServiceImpl extends CoTopComponent implements FileService {
 				}
 			}
 		}
-		
-		if (ShellCommanderResult == 0){
-			File getfile = new File(uploadFilePath+"/"+randomUUID+"."+fileExt);
+
+		if (ShellCommanderResult == 0 && targetFilePath != null) {
+			File getfile = targetFilePath.toFile();
 			long fileSize = getfile.length();
-			
+			String savedName = targetFilePath.getFileName().toString();
+
 			String fileId = "";
-			//fileId
+			// fileId
 			fileId = avoidNull(fileMapper.getFileId(), "1");
-				
+
 			/** Return Setting **/
 			upFile.setOriginalFilename(originalFileName);
 			upFile.setInputName(fileName);
 			upFile.setSize(fileSize);
 			upFile.setFilePath(uploadFilePath);
-			upFile.setFileName(randomUUID+"."+fileExt);
+			upFile.setFileName(savedName);
 			upFile.setIndexNum(indexNum);
 			upFile.setRegistFileId(fileId);
-			
+
 			try {
-				upFile.setContentType(fileExt);
+				upFile.setContentType(safeExt);
 			} catch (Exception e) {}
-				
+
 			/** DB Regist Setting **/
 			registFile.setFileId(fileId);
 			registFile.setOrigNm(originalFileName);
-			registFile.setLogiNm(randomUUID+"."+fileExt);
+			registFile.setLogiNm(savedName);
 			registFile.setLogiPath(uploadFilePath);
-			registFile.setLogiThumbNm(randomUUID+"_thumb."+fileExt);
+			registFile.setLogiThumbNm(savedName + "_thumb");
 			registFile.setLogiThumbPath(uploadThumbFilePath);
-			registFile.setExt(fileExt);
-			registFile.setSize(fileSize+"");
-			
+			registFile.setExt(safeExt);
+			registFile.setSize(fileSize + "");
+
 			try {
-				registFile.setContentType(fileExt);
+				registFile.setContentType(safeExt);
 			} catch (Exception e) {}
-			
+
 			upFile.setRegistSeq(registFile(registFile));
 			upFile.setCreatedDate(CommonFunction.getCurrentDateTime(CoConstDef.DATABASE_FORMAT_DATE_ALL));
-			
+
 		} else {
 			uploadSucc = false;
 		}
-		
+
 		upFile.setUploadSucc(uploadSucc);
 		upFile.setWgetResult(ShellCommanderResult);
 		result.add(upFile);
 
 		return result;
 	}
+
+	private Path resolveSafeDir(Path baseDir, String subPath) {
+		if (subPath == null || subPath.trim().isEmpty()) {
+			return baseDir;
+		}
+		Path resolved = baseDir.resolve(subPath.trim()).normalize();
+		if (!resolved.startsWith(baseDir)) {
+			throw new SecurityException("Path traversal attempt detected: " + subPath);
+		}
+		return resolved;
+	}
+
+	private String sanitizeFileExt(String ext) {
+		if (ext == null) {
+			return "";
+		}
+		return ext.replaceAll("[^a-zA-Z0-9.]", "").replaceAll("\\.{2,}", ".");
+	}
+
+	private void validateSafeUrl(String rawUrl) throws Exception {
+		if (rawUrl == null || rawUrl.trim().isEmpty()) {
+			throw new IllegalArgumentException("wgetUrl is required.");
+		}
+		URL url = new URL(rawUrl.trim().replaceAll("\\s", "%20"));
+		String protocol = url.getProtocol();
+		if (!"http".equalsIgnoreCase(protocol) && !"https".equalsIgnoreCase(protocol)) {
+			throw new IllegalArgumentException("Only http and https URLs are allowed.");
+		}
+
+		String host = url.getHost();
+		if (host == null || host.trim().isEmpty()) {
+			throw new IllegalArgumentException("Invalid host in wgetUrl.");
+		}
+
+		InetAddress[] addresses = InetAddress.getAllByName(host);
+		for (InetAddress addr : addresses) {
+			if (addr.isAnyLocalAddress() || addr.isLoopbackAddress() || addr.isLinkLocalAddress() || addr.isSiteLocalAddress()) {
+				throw new SecurityException("Access to internal or local addresses is blocked.");
+			}
+		}
+	}
+	
+//	@Override
+//	public List<UploadFile> uploadWgetFile(HttpServletRequest req, T2File registFile, Map<Object, Object> map, boolean isOrigFile) {
+//		List<UploadFile> result = new ArrayList<UploadFile>();
+//		log.debug("<-------- uploadWgetFile Start------->");
+//		/** S: 파일 업로드 **/
+//		String url = (String) map.get("wgetUrl");
+//		String filePath = (String) map.get("filePath");
+//		String prjId = (String) map.get("prjId");
+//		String uploadFilePath = "";
+//		String uploadThumbFilePath = "";
+//		boolean uploadSucc = true;
+//		UploadFile upFile = new UploadFile();
+//		
+//		if (StringUtil.isEmpty(filePath)){
+//			try {
+//				uploadFilePath = appEnv.getProperty("packaging.path", "/upload/packaging") + "/" + prjId;
+//				uploadThumbFilePath = appEnv.getProperty("packaging.path", "/upload/packaging") + "/" + prjId + "/thumb";
+//				
+//				File dir = new File(uploadFilePath);
+//				
+//				if (!dir.exists()){
+//					dir.mkdirs();
+//				}
+//			} catch(Exception e) {
+//				log.error("file upload path(get properties) : " + e.getMessage());
+//			}
+//		} else {
+//			uploadFilePath = filePath;
+//			uploadThumbFilePath = filePath + File.separator + "thumb";
+//			File dir = new File(filePath);
+//			 
+//	        if (!dir.exists()) { //폴더 없으면 폴더 생성
+//	            dir.mkdirs();
+//	        }
+//		}
+//		
+//		int ShellCommanderResult = 9;
+//		int indexNum = 0;
+//		// Url의 index 다음 문자열 부터 분리후 저장
+//		String originalFileName = avoidNull(url).trim();
+//		
+//		if (originalFileName.indexOf("/") > -1) {
+//			originalFileName = originalFileName.substring(originalFileName.lastIndexOf('/') + 1);
+//		}
+//		
+//		int i = originalFileName.lastIndexOf('.'); 
+//	    // 마지막 .부터 나머지 문자열을 f에 저장
+//		String fileName = "";		//input name
+//		String fileExt = "";
+//		
+//		if (i > -1) {
+//			fileName = originalFileName.substring(0,i);
+//			fileExt = FilenameUtils.getExtension(originalFileName);
+//		} else {
+//			fileName = originalFileName;
+//		}
+//		
+//		if (originalFileName.toLowerCase().endsWith(".tgz.gz")) {
+//			fileExt = "tgz.gz";
+//		} else if (originalFileName.toLowerCase().endsWith(".tar.bz2")) {
+//			fileExt = "tar.bz2";
+//		} else if (originalFileName.toLowerCase().endsWith(".tar.gz")) {
+//			fileExt = "tar.gz";
+//		}
+//		
+//		UUID randomUUID = UUID.randomUUID();
+//		
+//		log.info("WGET STart");
+//		log.info("WGET URL : " + url);
+//		log.info("WGET FileName : " + originalFileName);
+//		log.info("WGET Save as File Name :" + randomUUID+"."+fileExt);
+//		
+//		//주소에서 파일 가져오기
+//		// 네트워크 상황에 따라서 대용량 파일을 정상적으로 다운로드 받지 못하는 현상이 발생하여 (유추) NIO 방식으로 변경함
+//		ReadableByteChannel readChannel = null;
+//		FileChannel writeChannel = null;
+//		FileOutputStream fileOS = null;
+//		
+//		try {
+//			ignoreSsl();
+//			readChannel = Channels.newChannel(new URL(url.replaceAll("\\s", "%20")).openStream());
+//			
+//			if (isOrigFile) {
+//				if (i > -1) {
+//					fileOS = new FileOutputStream(uploadFilePath+"/"+fileName+"."+fileExt);
+//				} else {
+//					fileOS = new FileOutputStream(uploadFilePath+"/"+originalFileName+".so");
+//				}
+//			} else {
+//				fileOS = new FileOutputStream(uploadFilePath+"/"+randomUUID+"."+fileExt);
+//			}
+//			  
+//			writeChannel = fileOS.getChannel(); 
+//			writeChannel.transferFrom(readChannel, 0, Long.MAX_VALUE);
+//			ShellCommanderResult = 0;
+//		} catch (Exception e) {
+//			log.error(e.getMessage());
+//			ShellCommanderResult = -1;
+//		} finally {
+//			if (writeChannel != null) {
+//				try {
+//					writeChannel.close();
+//				} catch (Exception e) {
+//					log.debug(e.getMessage(), e);
+//				}
+//			}
+//			
+//			if (fileOS != null) {
+//				try {
+//					fileOS.close();
+//				} catch (Exception e) {
+//					log.debug(e.getMessage(), e);
+//				}
+//			}
+//			
+//			if (readChannel != null) {
+//				try {
+//					readChannel.close();
+//				} catch (Exception e) {
+//					log.debug(e.getMessage(), e);
+//				}
+//			}
+//		}
+//		
+//		if (ShellCommanderResult == 0){
+//			File getfile = new File(uploadFilePath+"/"+randomUUID+"."+fileExt);
+//			long fileSize = getfile.length();
+//			
+//			String fileId = "";
+//			//fileId
+//			fileId = avoidNull(fileMapper.getFileId(), "1");
+//				
+//			/** Return Setting **/
+//			upFile.setOriginalFilename(originalFileName);
+//			upFile.setInputName(fileName);
+//			upFile.setSize(fileSize);
+//			upFile.setFilePath(uploadFilePath);
+//			upFile.setFileName(randomUUID+"."+fileExt);
+//			upFile.setIndexNum(indexNum);
+//			upFile.setRegistFileId(fileId);
+//			
+//			try {
+//				upFile.setContentType(fileExt);
+//			} catch (Exception e) {}
+//				
+//			/** DB Regist Setting **/
+//			registFile.setFileId(fileId);
+//			registFile.setOrigNm(originalFileName);
+//			registFile.setLogiNm(randomUUID+"."+fileExt);
+//			registFile.setLogiPath(uploadFilePath);
+//			registFile.setLogiThumbNm(randomUUID+"_thumb."+fileExt);
+//			registFile.setLogiThumbPath(uploadThumbFilePath);
+//			registFile.setExt(fileExt);
+//			registFile.setSize(fileSize+"");
+//			
+//			try {
+//				registFile.setContentType(fileExt);
+//			} catch (Exception e) {}
+//			
+//			upFile.setRegistSeq(registFile(registFile));
+//			upFile.setCreatedDate(CommonFunction.getCurrentDateTime(CoConstDef.DATABASE_FORMAT_DATE_ALL));
+//			
+//		} else {
+//			uploadSucc = false;
+//		}
+//		
+//		upFile.setUploadSucc(uploadSucc);
+//		upFile.setWgetResult(ShellCommanderResult);
+//		result.add(upFile);
+//
+//		return result;
+//	}
 
 	@SuppressWarnings("unchecked")
 	@Override
@@ -2968,5 +3215,10 @@ public class FileServiceImpl extends CoTopComponent implements FileService {
 	@Override
 	public List<T2File> getFileInfoList(String fileId) {
 		return fileMapper.getFileInfoList(fileId);
+	}
+
+	@Override
+	public List<T2File> getFileInfoListBySeq(String fileSeq) {
+		return fileMapper.getFileInfoListBySeq(fileSeq);
 	}
 }

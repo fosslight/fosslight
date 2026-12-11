@@ -55,9 +55,9 @@
 	<select id="selectMailAddrFromIds" parameterType="Map" resultType="String">
 		SELECT EMAIL FROM T2_USERS
 		WHERE USE_YN = 'Y' AND USER_ID IN 
-		<foreach collection="idArr" index="index" separator="," open="(" close=")">
-			'${idArr[index]}'
-		</foreach>
+		<foreach collection="idArr" item="item" index="index" separator="," open="(" close=")">
+	        #{item}
+	    </foreach>
 	</select>
 	<select id="selectAdminMailAddr" resultType="String">
 	/* MailManagerMapper.selectAdminMailAddr */

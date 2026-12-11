@@ -89,4 +89,8 @@ public interface PartnerService extends HistoryConfig{
 	public void sendMailInactivePartner();
 
 	public void saveRejectSnapshot(ProjectIdentification identification, List<ProjectIdentification> bomList);
+
+	public boolean checkPartnerPermission(String partnerId, String currentUser);
+
+	public List<String> checkPartnerPermissionByFile(String fileSeq, String fileId);
 }

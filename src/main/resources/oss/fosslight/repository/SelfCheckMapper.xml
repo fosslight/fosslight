@@ -3178,4 +3178,12 @@
 		  AND MODIFIED_DATE <![CDATA[<=]]> DATE_SUB(NOW(), INTERVAL #{months} MONTH)
 		ORDER BY MODIFIED_DATE ASC
 	</select>
+	
+	<select id="checkSelfCheckPermissionByFile" parameterType="string" resultType="string">
+		SELECT DISTINCT PRJ_ID
+		FROM PRE_PROJECT_MASTER
+		WHERE USE_YN = 'Y'
+		AND SRC_SCAN_FILE_ID = #{fileSeq}
+		OR SRC_CSV_FILE_ID = #{fileId}
+	</select>
 </mapper>

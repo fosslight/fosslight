@@ -30,6 +30,9 @@ public class CoConstDef {
 	
 	public final static String[] PERMIT_UTL_PATTERNS = {"/session/**", Url.USER.SAVE_AJAX, Url.USER.RESET_PASSWORD, "/*" + Url.USER.SAVE_AJAX, Url.NOTICE.PUBLISHED_NOTICE, Url.RENDER.COMPONENT
 			, Url.API.PATH + "/**", Url.APIV2.PATH + "/**", Url.API_LITE.PATH + "/**", CoConstDef.HEALTH_CHECK_URL, "/v2/api-docs", "/swagger-resources/**", "/swagger-ui/**", "/webjars/**", "/swagger/**" };
+	
+	public final static String[] ADMIN_URL_PATTERNS = {Url.LICENSE.VALIDATION, Url.LICENSE.SAVE_AJAX, Url.LICENSE.DEL_AJAX, Url.LICENSE.MULTI_DEL_AJAX, Url.LICENSE.LICENSE_TEXT, Url.LICENSE.LICENSE_BULK_REG, Url.LICENSE.BULK_REG_AJAX, Url.LICENSE.CSV_FILE, Url.LICENSE.BULK_VALIDATION
+			, "/system/code/**", "/system/notice/**", "/system/history/**", "/statistics/**"};
 	/**
 	 *  정적 리소스 매핑 URL 패턴 ({@code CLASSPATH_RESOURCE_LOCATIONS}와 순서 맞출 것)
 	 *  @see #CLASSPATH_RESOURCE_LOCATIONS

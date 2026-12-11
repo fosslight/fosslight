@@ -27,6 +27,7 @@ import org.springframework.core.env.Environment;
 import org.springframework.ldap.core.AttributesMapper;
 import org.springframework.ldap.core.LdapTemplate;
 import org.springframework.ldap.core.support.LdapContextSource;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.AbstractAuthenticationToken;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
@@ -124,13 +125,16 @@ public class T2UserServiceImpl extends CoTopComponent implements T2UserService {
 	@Transactional
 	@Override
 	public int addNewUsers(T2Users t2Users) {
+		if (t2Users == null || isEmpty(t2Users.getUserId())) {
+	        throw new IllegalArgumentException("Invalid user registration data.");
+	    }
+		
 		int result = 0;
 		t2Users.setCreatedDateCurrentTime();
-		// 1. 사용자 등록
+		// Register user record
 		result = userMapper.insertUsers(t2Users);
 
-		// 2. 사용자 기본 권한 부여
-		// 2-1. 기본 권한이 Table에 등록되어있는지 확인하여 없을 경우 Insert한다.
+		// Ensure default role exists and assign it to the new user
 //		AppConstBean.SECURITY_ROLE_DEFAULT
 		T2Roles defaultRole = new T2Roles();
 		defaultRole.setAuthority(AppConstBean.SECURITY_ROLE_DEFAULT);
@@ -142,14 +146,14 @@ public class T2UserServiceImpl extends CoTopComponent implements T2UserService {
 			
 			roleMapper.insertRoles(defaultRole);
 		}
-		// 2-2. 사용자에 기본 권한을 등록해준다.
+		// Always enforce the default non-privileged role on new sign-ups
 		T2Authorities t2Authorities = new T2Authorities();
 		t2Authorities.setUserId(t2Users.getUserId());
 		t2Authorities.setAuthority(AppConstBean.SECURITY_ROLE_DEFAULT);
 
 		authMapper.insertAuthorities(t2Authorities);
 		
-		// watcher invated 여부 체크
+		// Link invited watcher records and send notification mails
 		try {
 			
 			List<Project> prjList = null;
@@ -308,15 +312,25 @@ public class T2UserServiceImpl extends CoTopComponent implements T2UserService {
 	 * 유저 목록 조회
 	 */
 	@Override
-	public Map<String,Object> getUserList(T2Users t2Users){
-		HashMap<String, Object> map = new HashMap<String, Object>();
-		int records = userMapper.selectUserTotalCount(t2Users);
+	public Map<String,Object> getUserList(T2Users t2Users) {
+		Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+	    boolean isAdmin = auth != null && auth.getAuthorities().stream().anyMatch(a -> "ROLE_ADMIN".equals(a.getAuthority()));
+	    if (!isAdmin) {
+	        throw new AccessDeniedException("Administrator privileges are required.");
+	    }
+	    
+		final HashMap<String, Object> map = new HashMap<String, Object>();
+		final int records = userMapper.selectUserTotalCount(t2Users);
 		t2Users.setCurPage(t2Users.getPage());
 		t2Users.setPageListSize(t2Users.getRows());
 		t2Users.setTotListSize(records);
-		List<T2Users> userList = new ArrayList<T2Users>();
 		
-		userList = userMapper.selectParamUserList(t2Users);
+		final List<T2Users> userList = userMapper.selectParamUserList(t2Users);
+		if (CollectionUtils.isNotEmpty(userList)) {
+			for (T2Users user : userList) {
+				user.setPassword("");
+			}
+		}
 		
 		map.put("page", t2Users.getPage());
 		map.put("total", t2Users.getTotBlockSize());
@@ -341,6 +355,13 @@ public class T2UserServiceImpl extends CoTopComponent implements T2UserService {
 
 	@Override
 	public void modUser(List<T2Users> vo) {
+		Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+		boolean isAdmin = auth != null && auth.getAuthorities().stream().anyMatch(a -> "ROLE_ADMIN".equals(a.getAuthority()));
+		
+		if (!isAdmin) {
+			throw new AccessDeniedException("Administrator privileges are required.");
+		}
+		
 		History h;
 		for (int i = 0; i < vo.size(); i++) {
 			T2Users user = vo.get(i);
@@ -366,12 +387,17 @@ public class T2UserServiceImpl extends CoTopComponent implements T2UserService {
 			
 			userMapper.updateUsers(user);
 			
-			if ("V".equals(user.getAuthority())) {
-				user.setAuthority("ROLE_ADMIN");
-				userMapper.updateAuthorities(user);
-			} else {
-				user.setAuthority("ROLE_USER");
-				userMapper.updateAuthorities(user);
+			String reqAuthority = user.getAuthority();
+			if (!isEmpty(reqAuthority) && !reqAuthority.trim().isEmpty()) {
+				if ("V".equals(reqAuthority)) {
+					user.setAuthority("ROLE_ADMIN");
+					userMapper.updateAuthorities(user);
+			    } else if ("U".equals(reqAuthority)) {
+			    	user.setAuthority("ROLE_USER");
+					userMapper.updateAuthorities(user);
+			    } else {
+			        throw new IllegalArgumentException("Invalid authority value: " + reqAuthority);
+			    }
 			}
 			
 			userInfo = userMapper.getUser(user);

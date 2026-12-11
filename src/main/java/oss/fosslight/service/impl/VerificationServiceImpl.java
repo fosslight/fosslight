@@ -7,6 +7,7 @@ package oss.fosslight.service.impl;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
@@ -24,6 +25,7 @@ import java.util.TreeMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import org.apache.commons.collections.CollectionUtils;
 import org.apache.commons.collections.MapUtils;
@@ -95,6 +97,8 @@ public class VerificationServiceImpl extends CoTopComponent implements Verificat
 	private static String EXPORT_TEMPLATE_PATH = CommonFunction.emptyCheckProperty("export.template.path", "/template");
 	private static String REVIEW_REPORT_PATH = CommonFunction.emptyCheckProperty("reviewReport.path", "/reviewReport");
 	private static String FOSSLIGHT_BINARY_SCANNER_PATH = CommonFunction.emptyCheckProperty("verify.fosslight.binary.scanner.path", "/fosslight_binary");
+	
+	private static final Pattern NUMERIC_PRJ_ID_PATTERN = Pattern.compile("^[0-9]+$");
 	
 	@Override
 	public Map<String, Object> getVerificationOne(Project project) {
@@ -789,44 +793,129 @@ public class VerificationServiceImpl extends CoTopComponent implements Verificat
 			
 			file.setFileSeq(fileSeq);
 			file = fileMapper.getFileInfo(file);
+			
+			// Ensure file metadata and logical storage path exist before path validation
+			if (file == null || isEmpty(file.getLogiPath()) || isEmpty(file.getLogiNm())) {
+			    throw new IllegalArgumentException("Invalid file information.");
+			}
+			
 			filePath = file.getLogiPath()+"/"+file.getLogiNm();
 			
 			log.debug("VERIFY TARGET FILE : " + filePath);
 			
 			if (packagingFileIdx == 1 && isChangedPackageFile) {
-				ShellCommander.shellCommandWaitFor(new String[]{"/bin/bash", "-c", "find " + VERIFY_PATH_OUTPUT + " -maxdepth 1 -name "+prjId+" -type d -exec rm -rf {} \\;"});
+				// Replace shell command execution with safe Java NIO directory deletion
+				deleteProjectVerifyOutputDir(VERIFY_PATH_OUTPUT, prjId);
+//				ShellCommander.shellCommandWaitFor(new String[]{"/bin/bash", "-c", "find " + VERIFY_PATH_OUTPUT + " -maxdepth 1 -name "+prjId+" -type d -exec rm -rf {} \\;"});
 			}
 			
+//			String exceptionWordsPatten = "proprietary\\|commercial";
+//			if (checkExceptionWordsList != null && !checkExceptionWordsList.isEmpty()) {
+//				exceptionWordsPatten = "";
+//				
+//				for (String s : checkExceptionWordsList) {
+//					if (!isEmpty(exceptionWordsPatten)) {
+//						exceptionWordsPatten += "\\|";
+//					}
+//					
+//					exceptionWordsPatten += s;
+//				}
+//			}
+//			
+//			log.info("VERIFY prjName : " + prjInfo.getPrjName());
+//			log.info("VERIFY OrigNm : " + file.getOrigNm());
+//			String projectNm = (prjInfo.getPrjName()).replace(" ", "@@");
+//			
+//			if (!isEmpty(prjInfo.getPrjVersion())){
+//				projectNm +="_"+(prjInfo.getPrjVersion()).replace(" ", "@@");
+//			}
+//			
+//			projectNm +="_"+Integer.toString(packagingFileIdx)+"("+(file.getOrigNm()).replace(" ", "@@")+")";
+//			
+//			String commandStr = VERIFY_BIN_PATH+"/verify "+filePath+" "+prjId+" "+exceptionWordsPatten+" "+projectNm+" "+packagingFileIdx+" "+VERIFY_HOME_PATH+" "+FOSSLIGHT_BINARY_SCANNER_PATH ;
+//			log.info("VERIFY COMMAND : " + commandStr);
+//
+//			log.info("VERIFY START : " + prjId);
+//			
+//			if (isChangedPackageFile){ // packageFile을 변경하지 않고 다시 verify할 경우 아래 shellCommander는 중복 동작 하지 않음.
+//				ShellCommander.shellCommandWaitFor(commandStr);
+//			}
+			
+			// Validate numeric project ID before building verification arguments
+			if (prjId == null || !NUMERIC_PRJ_ID_PATTERN.matcher(prjId.trim()).matches()) {
+			    throw new IllegalArgumentException("Invalid prjId format.");
+			}
+			String safePrjId = prjId.trim();
+			String allowedBaseDirStr = file.getLogiPath();
+			
+			// Normalize allowed base directory and target file path before boundary check
+			Path normalizedBaseDir = Paths.get(allowedBaseDirStr).toAbsolutePath().normalize();
+			Path safeFilePath = Paths.get(filePath).toAbsolutePath().normalize();
+
+			if (!safeFilePath.startsWith(normalizedBaseDir) || safeFilePath.equals(normalizedBaseDir)) {
+			    throw new SecurityException("Invalid file path.");
+			}
+
+			if (Files.exists(safeFilePath)) {
+			    Path realBaseDir = normalizedBaseDir.toRealPath();
+			    Path realTargetPath = safeFilePath.toRealPath();
+			    if (!realTargetPath.startsWith(realBaseDir) || realTargetPath.equals(realBaseDir)) {
+			        throw new SecurityException("Target file escapes allowed base directory via symlink.");
+			    }
+			    safeFilePath = realTargetPath;
+			}
+
+			// Build exception word pattern safely without control characters or shell metacharacters
 			String exceptionWordsPatten = "proprietary\\|commercial";
 			if (checkExceptionWordsList != null && !checkExceptionWordsList.isEmpty()) {
-				exceptionWordsPatten = "";
-				
-				for (String s : checkExceptionWordsList) {
-					if (!isEmpty(exceptionWordsPatten)) {
-						exceptionWordsPatten += "\\|";
-					}
-					
-					exceptionWordsPatten += s;
-				}
+			    StringBuilder patternBuilder = new StringBuilder();
+			    for (String word : checkExceptionWordsList) {
+			        String safeWord = sanitizeToken(word);
+			        if (!isEmpty(safeWord)) {
+			            if (patternBuilder.length() > 0) {
+			                patternBuilder.append("\\|");
+			            }
+			            patternBuilder.append(safeWord);
+			        }
+			    }
+			    if (patternBuilder.length() > 0) {
+			        exceptionWordsPatten = patternBuilder.toString();
+			    }
 			}
-			
-			log.info("VERIFY prjName : " + prjInfo.getPrjName());
-			log.info("VERIFY OrigNm : " + file.getOrigNm());
-			String projectNm = (prjInfo.getPrjName()).replace(" ", "@@");
-			
-			if (!isEmpty(prjInfo.getPrjVersion())){
-				projectNm +="_"+(prjInfo.getPrjVersion()).replace(" ", "@@");
-			}
-			
-			projectNm +="_"+Integer.toString(packagingFileIdx)+"("+(file.getOrigNm()).replace(" ", "@@")+")";
-			
-			String commandStr = VERIFY_BIN_PATH+"/verify "+filePath+" "+prjId+" "+exceptionWordsPatten+" "+projectNm+" "+packagingFileIdx+" "+VERIFY_HOME_PATH+" "+FOSSLIGHT_BINARY_SCANNER_PATH ;
-			log.info("VERIFY COMMAND : " + commandStr);
 
-			log.info("VERIFY START : " + prjId);
-			
-			if (isChangedPackageFile){ // packageFile을 변경하지 않고 다시 verify할 경우 아래 shellCommander는 중복 동작 하지 않음.
-				ShellCommander.shellCommandWaitFor(commandStr);
+			log.info("VERIFY prjName : {}", prjInfo.getPrjName());
+			log.info("VERIFY OrigNm : {}", file.getOrigNm());
+
+			// Format projectNm while stripping control characters and risky shell metacharacters
+			String safePrjName = sanitizeProjectToken(prjInfo.getPrjName()).replace(" ", "@@");
+			String projectNm = safePrjName;
+
+			if (!isEmpty(prjInfo.getPrjVersion())) {
+			    String safePrjVersion = sanitizeProjectToken(prjInfo.getPrjVersion()).replace(" ", "@@");
+			    projectNm += "_" + safePrjVersion;
+			}
+
+			String safeOrigNm = sanitizeProjectToken(file.getOrigNm()).replace(" ", "@@");
+			projectNm += "_" + packagingFileIdx + "(" + safeOrigNm + ")";
+
+			// Pass command and arguments as separate elements instead of a single concatenated string
+			String[] commandArgs = new String[] {
+			    VERIFY_BIN_PATH + "/verify",
+			    safeFilePath.toString(),
+			    safePrjId,
+			    exceptionWordsPatten,
+			    projectNm,
+			    String.valueOf(packagingFileIdx),
+			    VERIFY_HOME_PATH,
+			    FOSSLIGHT_BINARY_SCANNER_PATH
+			};
+
+			log.info("VERIFY COMMAND : {}", String.join(" ", commandArgs));
+			log.info("VERIFY START : {}", safePrjId);
+
+			// Skip re-running the scanner when the package file has not changed
+			if (isChangedPackageFile) {
+			    ShellCommander.shellCommandWaitFor(commandArgs);
 			}
 			
 			log.info("VERIFY END : " + prjId);
@@ -1721,7 +1810,9 @@ public class VerificationServiceImpl extends CoTopComponent implements Verificat
 		} finally {
 			try {
 				if (isChangedPackageFile){
-					ShellCommander.shellCommandWaitFor(new String[]{"/bin/bash", "-c", "find " + VERIFY_PATH_DECOMP + " -maxdepth 1 -name "+prjId+" -type d -exec rm -rf {} \\;"});
+					// Delete the decompressed project directory safely via Java NIO instead of a shell command
+					deleteProjectVerifyOutputDir(VERIFY_PATH_DECOMP, prjId);
+//					ShellCommander.shellCommandWaitFor(new String[]{"/bin/bash", "-c", "find " + VERIFY_PATH_DECOMP + " -maxdepth 1 -name "+prjId+" -type d -exec rm -rf {} \\;"});
 				}
 				
 				log.info("VERIFY delete decomp file END -----------------");
@@ -1737,6 +1828,64 @@ public class VerificationServiceImpl extends CoTopComponent implements Verificat
 		log.debug("verify 처리 완료 resMsg : " + resMsg);
 		
 		return resMap;
+	}
+	
+	// Reject control characters and shell metacharacters in exception words
+	private String sanitizeToken(String input) {
+	    if (isEmpty(input)) {
+	        return "";
+	    }
+	    String trimmed = input.trim();
+	    if (trimmed.matches(".*[\\r\\n;&|`$><\\\\].*")) {
+	        throw new IllegalArgumentException("Disallowed characters in exception word.");
+	    }
+	    return trimmed;
+	}
+
+	// Keep existing naming format (including parentheses and @@) while removing control/shell characters
+	private String sanitizeProjectToken(String input) {
+	    if (isEmpty(input)) {
+	        return "";
+	    }
+	    String cleaned = input.replaceAll("[\\r\\n\\t\\x00-\\x1F\\x7F]", "").trim();
+	    if (cleaned.matches(".*[;&|`$><\\\\].*")) {
+	        throw new IllegalArgumentException("Disallowed characters in project metadata.");
+	    }
+	    return cleaned;
+	}
+	
+	private void deleteProjectVerifyOutputDir(String verifyPathOutput, String prjId) {
+	    // Allow only numeric project IDs to prevent command injection and path traversal
+	    if (prjId == null || !NUMERIC_PRJ_ID_PATTERN.matcher(prjId.trim()).matches()) {
+	        throw new IllegalArgumentException("Invalid prjId format.");
+	    }
+	    String safePrjId = prjId.trim();
+
+	    Path baseDir = Paths.get(verifyPathOutput).toAbsolutePath().normalize();
+	    Path targetDir = baseDir.resolve(safePrjId).normalize();
+
+	    // Ensure the target directory is a direct child of baseDir and does not escape it
+	    if (!targetDir.startsWith(baseDir) || targetDir.equals(baseDir) || !targetDir.getParent().equals(baseDir)) {
+	        throw new SecurityException("Invalid target directory path.");
+	    }
+
+	    if (!Files.exists(targetDir)) {
+	        return;
+	    }
+
+	    // Delete files and subdirectories bottom-up using Java NIO instead of spawning a shell
+	    try (Stream<Path> walk = Files.walk(targetDir)) {
+	        walk.sorted(Comparator.reverseOrder())
+	            .forEach(path -> {
+	                try {
+	                    Files.deleteIfExists(path);
+	                } catch (IOException e) {
+	                    throw new UncheckedIOException(e);
+	                }
+	            });
+	    } catch (IOException | UncheckedIOException e) {
+	        log.error("Failed to delete verification directory: {}", targetDir, e);
+	    }
 	}
 	
 	private int checkGridPath(String gridPath, Iterator<String> deCompResultMapKeys, Map<String, Integer> deCompResultMap, String decompressionDirName, String packageFileName, String decompressionRootPath, String firstPathName) {

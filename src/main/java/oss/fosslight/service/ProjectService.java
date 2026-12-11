@@ -302,4 +302,8 @@ public interface ProjectService extends HistoryConfig{
 	public Double selectMaxProjectVersion(String prjName);
 
 	public List<OssComponents> filterMaxScoreWithoutVersion(List<OssComponents> list);
+
+	public boolean checkProjectPermission(String prjId, String loginUserName);
+
+	public List<String> checkProjectPermissionByFile(String fileSeq, String fileId);
 }

@@ -10911,4 +10911,32 @@ public class ProjectServiceImpl extends CoTopComponent implements ProjectService
 	            })
 	            .collect(Collectors.toList());
 	}
+
+	@Override
+	public boolean checkProjectPermission(String prjId, String loginUserName) {
+		String currentUser = loginUserName;
+		Project targetProject = !isEmpty(prjId) ? projectService.getProjectBasicInfo(prjId) : null;
+		
+		boolean isPermission = false;
+		if (!isEmpty(prjId) && !isEmpty(currentUser)) {
+			List<String> permissionCheckList = CommonFunction.checkUserPermissions("", new String[] {prjId}, "project");
+			if (CollectionUtils.isNotEmpty(permissionCheckList)) {
+				for (String userId : permissionCheckList) {
+					if (userId != null && userId.equalsIgnoreCase(currentUser)) {
+						isPermission = true;
+						break;
+					}
+				}
+			}
+		}
+		
+		// Evaluate upload permission on the server using public flag, admin role, and project permission list
+		boolean hasAccess = targetProject != null && (CommonFunction.isAdmin() || isPermission);
+		return hasAccess;
+	}
+
+	@Override
+	public List<String> checkProjectPermissionByFile(String fileSeq, String fileId) {
+		return projectMapper.checkProjectPermissionByFile(fileSeq, fileId);
+	}
 }

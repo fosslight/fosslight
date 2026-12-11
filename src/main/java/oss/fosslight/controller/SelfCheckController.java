@@ -17,6 +17,7 @@ import javax.servlet.http.HttpServletResponse;
 
 import org.apache.commons.collections.CollectionUtils;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -499,8 +500,19 @@ public class SelfCheckController extends CoTopComponent {
 	 * [API] 프로젝트 저장
 	 */
 	@PostMapping(value = SELF_CHECK.SAVE_AJAX)
-	public @ResponseBody ResponseEntity<Object> saveAjax(@ModelAttribute Project project, HttpServletRequest req,
-			HttpServletResponse res, Model model) {
+	public @ResponseBody ResponseEntity<Object> saveAjax(@ModelAttribute Project project, HttpServletRequest req, HttpServletResponse res, Model model) {
+		String currentUser = loginUserName();
+	    String prjId = project.getPrjId();
+	    
+	    // Existing project update requires ownership/selfCheck permission check
+	    if (!isEmpty(prjId)) {
+	        boolean isPermission = selfCheckService.checkSelfCheckPermission(prjId, currentUser);
+	        if (!isPermission) {
+	            log.warn("Unauthorized selfCheck saveAjax attempt - userId={}, prjId={}", currentUser, prjId);
+	            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+	        }
+	    }
+		
 		project.setWatchers(req.getParameterValues("watchers"));
 		List<Project> list = new ArrayList<Project>();
 
@@ -557,6 +569,18 @@ public class SelfCheckController extends CoTopComponent {
 	 */
 	@PostMapping(value = SELF_CHECK.DEL_AJAX)
 	public @ResponseBody ResponseEntity<Object> delAjax(@ModelAttribute Project project, HttpServletRequest req, HttpServletResponse res, Model model) {
+		String currentUser = loginUserName();
+	    String prjId = project.getPrjId();
+	    
+	    // Existing project update requires ownership/project permission check
+	    if (!isEmpty(prjId)) {
+	        boolean isPermission = selfCheckService.checkSelfCheckPermission(prjId, currentUser);
+	        if (!isPermission) {
+	            log.warn("Unauthorized selfCheck delAjax attempt - userId={}, prjId={}", currentUser, prjId);
+	            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+	        }
+	    }
+		
 		HashMap<String, Object> resMap = new HashMap<>();
 		Project projectInfo = selfCheckService.getProjectDetail(project);
 		
@@ -643,9 +667,8 @@ public class SelfCheckController extends CoTopComponent {
 	 * @return the response entity
 	 */
 	@PostMapping(value = SELF_CHECK.COPY_WATCHER)
-	public @ResponseBody ResponseEntity<Object> copyWatcher(@RequestBody Project project,
-			HttpServletRequest req, HttpServletResponse res, Model model) {
-			HashMap<String, Object> resMap = new HashMap<>();
+	public @ResponseBody ResponseEntity<Object> copyWatcher(@RequestBody Project project, HttpServletRequest req, HttpServletResponse res, Model model) {
+		HashMap<String, Object> resMap = new HashMap<>();
 		try {			
 			if (!isEmpty(project.getListKind()) && !isEmpty(project.getListId()) ) {
 				

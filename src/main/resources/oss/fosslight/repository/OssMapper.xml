@@ -4399,7 +4399,7 @@
 	</update>
 	
 	<select id="getAnalysisListPage" resultType="int">
-		SELECT FLOOR((A.ROWNUM/${rows}))+1 AS pageCnt
+		SELECT FLOOR((A.ROWNUM/#{rows}))+1 AS pageCnt
 		  FROM (SELECT @rownum:=@rownum+1 ROWNUM
 					 , MAP.REFERENCE_ID
 					 , MAP.COMPLETE_YN

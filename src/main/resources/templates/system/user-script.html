@@ -275,7 +275,30 @@ var userList = {
 		colModelArr.push(colModelObj);
 		colModelObj = {name: 'modifiedDate', index: 'modifiedDate', width: 100, align: 'center'};
 		colModelArr.push(colModelObj);
-		colModelObj = {name: 'token', index: 'token', width:100};
+		colModelObj = {name: 'token', index: 'token', , width:100,
+			    formatter: function(cellvalue, options, rowObject) {
+			        var btnHTML = '';
+			        var rowId = options.rowId || "";
+			        
+			     	// Check if a token exists (null, undefined, or empty string)
+			        if (cellvalue && cellvalue.trim() !== '') {
+			            // 1. Mask characters after the first 3 characters
+			            var maskedText = cellvalue.substring(0, 3) + '**';
+			            btnHTML += '<span class="masked-token-text mr-2">' + maskedText + '</span>';
+			            
+			            // 2. Add Copy button (pass raw token value)
+			            btnHTML += '<button class="btn bg-light-gray btn-sm width-4rem mr-xm px-2" style="text-align:center; color:#fff;" type="button" onclick="fn.copyToClipboard(\'' + cellvalue + '\')">Copy</button>';
+			            
+			            // 3. Add Delete button
+			            btnHTML += '<button class="btn bg-light-gray btn-sm width-4rem mr-xm px-2" style="text-align:center; color:#fff;" type="button" onclick="fn.procToken(\'' + rowId + '\', \'DELETE\')">Delete</button>';
+			        } else {
+			            // No token exists -> show Create button only
+			            btnHTML += '<span class="mr-2" style="margin-left: 36px;"></span><button class="btn bg-light-gray btn-sm width-4rem mr-xm px-3" style="text-align:center; color:#fff;" type="button" onclick="fn.procToken(\'' + rowId + '\', \'CREATE\')">Create</button>';
+			        }
+			        
+			        return btnHTML;
+			    }
+		};
 		colModelArr.push(colModelObj);
 		colModelObj = {name: 'expireDate', index: 'expireDate', width:100, align: 'center', editable: true};
 		colModelArr.push(colModelObj);

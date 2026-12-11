@@ -20,6 +20,10 @@ import javax.servlet.http.HttpServletResponse;
 import org.apache.commons.lang3.RandomStringUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.util.MimeTypeUtils;
@@ -59,27 +63,17 @@ public class UserController extends CoTopComponent {
 		return "system/user";
 	}
 	
+	@PreAuthorize("hasRole('ADMIN')")
 	@GetMapping(value=USER.LIST_AJAX)
-	public @ResponseBody ResponseEntity<Object> userList(
-			HttpServletRequest req
-			, HttpServletResponse res
-			, @ModelAttribute T2Users t2User
-			, Model model){
-		
+	public @ResponseBody ResponseEntity<Object> userList(HttpServletRequest req, HttpServletResponse res, @ModelAttribute T2Users t2User, Model model){
 		return makeJsonResponseHeader(userService.getUserList(t2User));
 	}
 	
 	/**
 	 * [API] 유저 저장 
 	 */
-	@PostMapping(value=USER.SAVE_AJAX,  produces = {
-			MimeTypeUtils.TEXT_HTML_VALUE+"; charset=utf-8", 
-			MimeTypeUtils.APPLICATION_JSON_VALUE+"; charset=utf-8"})
-	public @ResponseBody ResponseEntity<Object> userSave(
-			@ModelAttribute T2Users vo
-			, HttpServletRequest req
-			, HttpServletResponse res
-			, Model model) throws Exception{
+	@PostMapping(value=USER.SAVE_AJAX,  produces = {MimeTypeUtils.TEXT_HTML_VALUE+"; charset=utf-8", MimeTypeUtils.APPLICATION_JSON_VALUE+"; charset=utf-8"})
+	public @ResponseBody ResponseEntity<Object> userSave(@ModelAttribute T2Users vo, HttpServletRequest req, HttpServletResponse res, Model model) throws Exception{
 		
 		// validation check
 		T2CoValidationResult vResult = validate(req);
@@ -115,14 +109,9 @@ public class UserController extends CoTopComponent {
 	/**
 	 * [API] 유저 수정 
 	 */
-	@PostMapping(value=USER.MOD_AJAX,  produces = {
-			MimeTypeUtils.TEXT_HTML_VALUE+"; charset=utf-8", 
-			MimeTypeUtils.APPLICATION_JSON_VALUE+"; charset=utf-8"})
-	public @ResponseBody ResponseEntity<Object> userMod(
-			@RequestBody List<T2Users> vo
-			, HttpServletRequest req
-			, HttpServletResponse res
-			, Model model) throws Exception{
+	@PreAuthorize("hasRole('ADMIN')")
+	@PostMapping(value=USER.MOD_AJAX,  produces = {MimeTypeUtils.TEXT_HTML_VALUE+"; charset=utf-8", MimeTypeUtils.APPLICATION_JSON_VALUE+"; charset=utf-8"})
+	public @ResponseBody ResponseEntity<Object> userMod(@RequestBody List<T2Users> vo, HttpServletRequest req, HttpServletResponse res, Model model) throws Exception {
 		HashMap<String, Object> map = new HashMap<String, Object>();
 		
 		userService.modUser(vo);
@@ -131,8 +120,7 @@ public class UserController extends CoTopComponent {
 	}
 	
 	@PostMapping(value = USER.DIVISION_LIST)
-	public @ResponseBody ResponseEntity<Object> getDivisionList(@RequestBody T2CodeDtl t2CodeDtl, HttpServletRequest req,
-			HttpServletResponse res, Model model) {
+	public @ResponseBody ResponseEntity<Object> getDivisionList(@RequestBody T2CodeDtl t2CodeDtl, HttpServletRequest req, HttpServletResponse res, Model model) {
 		List<T2CodeDtl> list = null;
 		
 		try {
@@ -145,8 +133,7 @@ public class UserController extends CoTopComponent {
 	}
 
 	@GetMapping(value = USER.CHECK_EMAIL)
-	public @ResponseBody ResponseEntity<Object> checkEmail(HttpServletRequest req,
-			HttpServletResponse res, Model model) {
+	public @ResponseBody ResponseEntity<Object> checkEmail(HttpServletRequest req, HttpServletResponse res, Model model) {
 		Map<String, String> resMap = new HashMap<>();
 		String email = req.getParameter("email");
 		List<T2Users> list = userService.checkEmail(email);
@@ -164,8 +151,7 @@ public class UserController extends CoTopComponent {
 	}
 	
 	@GetMapping(value = USER.AUTOCOMPLETE_CREATOR_AJAX)
-	public @ResponseBody ResponseEntity<Object> autoCompleteCreatorAjax(T2Users t2Users, HttpServletRequest req,
-			HttpServletResponse res, Model model) {
+	public @ResponseBody ResponseEntity<Object> autoCompleteCreatorAjax(T2Users t2Users, HttpServletRequest req, HttpServletResponse res, Model model) {
 		t2Users.setSortField("userName");
 		t2Users.setSortOrder("asc");
 		
@@ -175,37 +161,47 @@ public class UserController extends CoTopComponent {
 	}
 	
 	@GetMapping(value=USER.AUTOCOMPLETE_REVIEWER_AJAX)
-	public @ResponseBody ResponseEntity<Object> autoCompleteReviewerAjax(T2Users t2Users, HttpServletRequest req,
-			HttpServletResponse res, Model model) {
+	public @ResponseBody ResponseEntity<Object> autoCompleteReviewerAjax(T2Users t2Users, HttpServletRequest req, HttpServletResponse res, Model model) {
 		List<T2Users> list = userService.getReviwer();
 		
 		return makeJsonResponseHeader(list);
 	}
 	
 	@GetMapping(value=USER.AUTOCOMPLETE_CREATOR_DIVISION_AJAX)
-	public @ResponseBody ResponseEntity<Object> autoCompleteCreatorDivisionAjax(T2Users t2Users, HttpServletRequest req,
-			HttpServletResponse res, Model model) {
+	public @ResponseBody ResponseEntity<Object> autoCompleteCreatorDivisionAjax(T2Users t2Users, HttpServletRequest req, HttpServletResponse res, Model model) {
 		List<T2Users> list = userService.getAllUsersDivision();
 		
 		return makeJsonResponseHeader(list);
 	}
 	
+	@PreAuthorize("hasRole('ADMIN')")
 	@PostMapping(value=USER.CHANGE_PASSWORD)
-	public  @ResponseBody ResponseEntity<Object> changePassword(
-			@RequestBody T2Users bean
-			, HttpServletRequest req
-			, HttpServletResponse res
-			, Model model) throws Exception{
+	public @ResponseBody ResponseEntity<Object> changePassword(@RequestBody T2Users bean, HttpServletRequest req, HttpServletResponse res, Model model) throws Exception{
 		Map<String, Object> resMap = new HashMap<String, Object>();
-		String userId = avoidNull(bean.getUserId(), loginUserName());
-		String userPw = avoidNull(bean.getPassword(), bean.getUserId());
-		T2Users userInfo = new T2Users();
+		String currentUserId = loginUserName();
+	    String targetUserId = bean.getUserId();
+	    String newPassword = bean.getPassword();
 		
 		try {
-			userInfo.setUserId(userId);
+			Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+	        boolean isAdmin = auth != null && auth.getAuthorities().stream().anyMatch(a -> "ROLE_ADMIN".equals(a.getAuthority()));
+	        if (!isAdmin) {
+	            throw new AccessDeniedException("Administrator privileges are required.");
+	        }
+			
+	        if (isEmpty(targetUserId)) {
+	            throw new IllegalArgumentException("Target user ID is required.");
+	        }
+
+	        if (isEmpty(newPassword)) {
+	            throw new IllegalArgumentException("Password must not be empty.");
+	        }
+	        
+	        T2Users userInfo = new T2Users();
+			userInfo.setUserId(targetUserId);
 			userInfo = userService.getUser(userInfo);
-			userInfo.setPassword(encodePassword(userPw)); // password encoding
-			userInfo.setModifier(loginUserName());
+			userInfo.setPassword(encodePassword(newPassword)); // password encoding
+			userInfo.setModifier(currentUserId);
 			
 			int updateCnt = userService.updateUsers(userInfo);
 			
@@ -215,7 +211,11 @@ public class UserController extends CoTopComponent {
 				resMap.put("resCd", "20");
 				resMap.put("resCd", "password change Failure.");
 			}
-		} catch (Exception e) {
+		} catch (AccessDeniedException e) {
+	        log.warn(e.getMessage(), e);
+	        resMap.put("resCd", "20");
+	        resMap.put("resMsg", "Administrator privileges are required.");
+	    } catch (Exception e) {
 			log.error(e.getMessage(), e);
 			resMap.put("resCd", "20");
 			resMap.put("resCd", "password change Failure.");
@@ -225,9 +225,7 @@ public class UserController extends CoTopComponent {
 	}
 
 	@PostMapping(value = USER.RESET_PASSWORD)
-	public @ResponseBody ResponseEntity<Object> resetPassword(
-			@RequestBody Map<String, String> params,
-			HttpServletRequest httpServletRequest) {
+	public @ResponseBody ResponseEntity<Object> resetPassword(@RequestBody Map<String, String> params, HttpServletRequest httpServletRequest) {
 		Map<String, Object> resMap = new HashMap<>();
 		T2Users targetUser = new T2Users();
 		String userId = params.getOrDefault("userId", "");
@@ -298,11 +296,7 @@ public class UserController extends CoTopComponent {
 	}
 
 	@PostMapping(value=USER.UPDATE_USERNAME_DIVISION)
-	public  @ResponseBody ResponseEntity<Object> updateUserNameDivision(
-			@RequestBody Map<String, String> params
-			, HttpServletRequest req
-			, HttpServletResponse res
-			, Model model) throws Exception{
+	public  @ResponseBody ResponseEntity<Object> updateUserNameDivision(@RequestBody Map<String, String> params, HttpServletRequest req, HttpServletResponse res, Model model) throws Exception{
 		T2Users userInfo = new T2Users();
 		try {
 			params.put("USER_NAME", params.get("userName").trim());
@@ -336,14 +330,35 @@ public class UserController extends CoTopComponent {
 	
 	@PostMapping(value=USER.TOKEN_PROC)
 	public @ResponseBody ResponseEntity<Object> tokenProc(@RequestBody HashMap<String, Object> map, HttpServletRequest req, HttpServletResponse res, Model model, @PathVariable String procType) throws Exception{
-		String mainData = (String) map.get("mainData");
+		String mainData = map != null ? (String) map.get("mainData") : null;
 		boolean isSuccess = false;
 		
+		String currentUserId = loginUserName();
+	    if (currentUserId == null || currentUserId.trim().isEmpty()) {
+	        throw new AccessDeniedException("Authentication is required.");
+	    }
+		
+	    if (procType == null || (!CoConstDef.CD_TOKEN_CREATE_TYPE.equalsIgnoreCase(procType) && !CoConstDef.CD_TOKEN_DELETE_TYPE.equalsIgnoreCase(procType))) {
+	        throw new IllegalArgumentException("Invalid token process type: " + procType);
+	    }
+	    
 		// Proc token Data
 		Type collectionType = new TypeToken<T2Users>() {}.getType();
-		T2Users userData = new T2Users();
-		userData = (T2Users) fromJson(mainData, collectionType);
-		userData.setTokenType(procType);
+		T2Users userData = mainData != null ? (T2Users) fromJson(mainData, collectionType) : new T2Users();
+		if (userData == null) {
+	        userData = new T2Users();
+	    }
+		
+		String targetUserId = avoidNull(userData.getUserId(), currentUserId);
+	    boolean isSelf = currentUserId.equals(targetUserId);
+	    boolean isAdmin = CommonFunction.isAdmin();
+		
+	    if (!isSelf && !isAdmin) {
+	        throw new AccessDeniedException("You are not allowed to manage tokens for another user.");
+	    }
+	    
+	    userData.setUserId(targetUserId);
+		userData.setTokenType(procType.toUpperCase());
 		
 		isSuccess = userService.procToken(userData);
 		
@@ -379,7 +394,6 @@ public class UserController extends CoTopComponent {
 		}
 		
 		Map<String, Object> resMap = new HashMap<>();
-		
 		resMap.put("isValid", isSuccess);
 		
 		return makeJsonResponseHeader(resMap);

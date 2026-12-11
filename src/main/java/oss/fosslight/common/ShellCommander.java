@@ -8,6 +8,7 @@ package oss.fosslight.common;
 import java.io.BufferedReader;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -128,24 +129,61 @@ public class ShellCommander extends CoTopComponent {
 		}
 	}
 	
+	// Execute command arguments directly without invoking a shell and drain process streams
 	public static void shellCommandWaitFor(String[] command) throws Exception {
-		Process process = null;
-		
-		try {
-			process = Runtime.getRuntime().exec(command);
-			process.waitFor(); 
-		} catch (Exception e) {
-			log.error(e.getMessage(), e);
-			
-			throw new Exception(e);
-		} finally {
-			if (process != null) {
-				try {
-					process.destroy();
-				} catch (Exception e2) {}
-			}
-		}
+	    if (command == null || command.length == 0) {
+	        throw new IllegalArgumentException("Command array must not be empty.");
+	    }
+
+	    Process process = null;
+	    try {
+	        ProcessBuilder processBuilder = new ProcessBuilder(command);
+	        processBuilder.redirectErrorStream(true);
+
+	        process = processBuilder.start();
+
+	        // Drain process output to prevent buffer deadlock during waitFor
+	        try (InputStream is = process.getInputStream();
+	        	BufferedReader reader = new BufferedReader(new InputStreamReader(is, StandardCharsets.UTF_8))) {
+	            while (reader.readLine() != null) {
+	                // Consume output stream
+	            }
+	        }
+
+	        int exitCode = process.waitFor();
+	        log.debug("Process exited with code: {}", exitCode);
+	    } catch (Exception e) {
+	        log.error(e.getMessage(), e);
+	        throw new Exception(e);
+	    } finally {
+	        if (process != null) {
+	            try {
+	                process.destroy();
+	            } catch (Exception e2) {
+	                log.debug(e2.getMessage(), e2);
+	            }
+	        }
+	    }
 	}
+	
+//	public static void shellCommandWaitFor(String[] command) throws Exception {
+//		Process process = null;
+//		
+//		try {
+//			process = Runtime.getRuntime().exec(command);
+//			process.waitFor(); 
+//		} catch (Exception e) {
+//			log.error(e.getMessage(), e);
+//			
+//			throw new Exception(e);
+//		} finally {
+//			if (process != null) {
+//				try {
+//					process.destroy();
+//				} catch (Exception e2) {}
+//			}
+//		}
+//	}
 	
 	public static boolean shellCommandWaitForIgnoreException(String[] command) throws Exception {
 		Process process = null;
