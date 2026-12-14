@@ -5096,7 +5096,7 @@ public class ProjectController extends CoTopComponent {
 		boolean booleanFlag = false;
 		
 		if(project.getReferenceDiv().equals(CoConstDef.CD_DTL_COMPONENT_ID_BOM)) {
-			if(prjInfo != null && !isEmpty(prjInfo.getBinBinaryFileId()) && prjInfo.getIdentificationSubStatusBin() != null && !(CoConstDef.FLAG_NO.equals(prjInfo.getIdentificationSubStatusBin())) 
+			if(prjInfo != null && prjInfo.getIdentificationSubStatusBin() != null && !(CoConstDef.FLAG_NO.equals(prjInfo.getIdentificationSubStatusBin())) 
 					&& !(CoConstDef.FLAG_YES.equals(project.getIgnoreBinaryDbFlag()))) {
 				try {
 
@@ -5137,7 +5137,7 @@ public class ProjectController extends CoTopComponent {
 		}
 		
 		if(project.getReferenceDiv().equals(CoConstDef.CD_DTL_COMPONENT_ID_ANDROID)) {
-			if(prjInfo != null && !isEmpty(prjInfo.getSrcAndroidResultFileId()) && prjInfo.getIdentificationSubStatusAndroid() != null && !(CoConstDef.FLAG_NO.equals(prjInfo.getIdentificationSubStatusAndroid()))
+			if(prjInfo != null && prjInfo.getIdentificationSubStatusAndroid() != null && !(CoConstDef.FLAG_NO.equals(prjInfo.getIdentificationSubStatusAndroid()))
 					&& !(CoConstDef.FLAG_YES.equals(project.getIgnoreBinaryDbFlag()))) {
 				try {
 

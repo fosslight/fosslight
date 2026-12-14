@@ -11,6 +11,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.stream.Collectors;
 
 import javax.annotation.PostConstruct;
 import javax.annotation.Resource;
@@ -1368,21 +1369,28 @@ public class PartnerController extends CoTopComponent{
 			}
 			
 			partnerService.updatePartnerConfirm(partnerMaster);
+
+			// Partner rows keep binary name and SHA1. BOM rows do not.
+			ProjectIdentification paramPartner = new ProjectIdentification();
+			paramPartner.setReferenceId(partnerMaster.getPartnerId());
+			paramPartner.setReferenceDiv(CoConstDef.CD_DTL_COMPONENT_PARTNER);
+			Map<String, Object> mapPartner = projectService.getIdentificationGridList(paramPartner);
+			List<ProjectIdentification> list = mapPartner == null ? null : (List<ProjectIdentification>) mapPartner.get("mainData");
+			int binaryCnt = 0;
+			if (list != null && !list.isEmpty()) {
+				binaryCnt = list.stream().filter(e -> !isEmpty(e.getBinaryName()) && !isEmpty(e.getCheckSum())).collect(Collectors.toList()).size();
+			}
 			
-			if (partnerMaster != null && !isEmpty(partnerMaster.getBinaryFileId()) &&  !(CoConstDef.FLAG_YES.equals(partnerMaster.getIgnoreBinaryDbFlag()))) {
+			if (partnerMaster != null && (binaryCnt > 0 || (!isEmpty(partnerMaster.getBinaryFileId()) && !(CoConstDef.FLAG_YES.equals(partnerMaster.getIgnoreBinaryDbFlag()))))) {
 				try {
-					ProjectIdentification paramPartner = new ProjectIdentification();
-					paramPartner.setReferenceId(partnerMaster.getPartnerId());
-					paramPartner.setReferenceDiv(CoConstDef.CD_DTL_COMPONENT_PARTNER);
-					
 					// platform 정보
 					String platformName = "";
 					String platformVer = "";
 					String _partnerName = "[3rd-" + partnerMaster.getPartnerId() + "]" + partnerMaster.getPartnerName();
 					
-					T2File binaryTextFile = fileService.selectFileInfo(partnerMaster.getBinaryFileId());
+					T2File binaryTextFile = isEmpty(partnerMaster.getBinaryFileId()) ? null : fileService.selectFileInfo(partnerMaster.getBinaryFileId());
 					
-					binaryDataService.insertBatConfirmBinOssWithChecksum(CoConstDef.CD_CHECK_OSS_PARTNER, _partnerName, platformName, platformVer, binaryTextFile, (List<ProjectIdentification>) map.get("mainData"));
+					binaryDataService.insertBatConfirmBinOssWithChecksum(CoConstDef.CD_CHECK_OSS_PARTNER, _partnerName, platformName, platformVer, binaryTextFile, list);
 				} catch (Exception e) {
 					log.error(e.getMessage(), e);
 				}
@@ -1991,23 +1999,21 @@ public class PartnerController extends CoTopComponent{
 			partnerMaster = partnerService.getPartnerMasterOne(partnerMaster);
 			String binaryFileId = partnerMaster.getBinaryFileId();
 			
-			if(!isEmpty(binaryFileId)) {
-				ProjectIdentification paramPartner = new ProjectIdentification();
-				paramPartner.setReferenceId(partnerMaster.getPartnerId());
-				paramPartner.setReferenceDiv(CoConstDef.CD_DTL_COMPONENT_PARTNER);
-				Map<String, Object> mapPartner = projectService.getIdentificationGridList(paramPartner);
-				
-				// platform 정보
-				String platformName = "";
-				String platformVer = "";
-				String _partnerName = "[3rd-" + partnerMaster.getPartnerId() + "]" + partnerMaster.getPartnerName();
-				
-				T2File binaryTextFile = fileService.selectFileInfo(partnerMaster.getBinaryFileId());
-				
-				binaryDataService.insertBatConfirmBinOssWithChecksum(CoConstDef.CD_CHECK_OSS_PARTNER, _partnerName, platformName, platformVer, binaryTextFile, (List<ProjectIdentification>) mapPartner.get("mainData"));
-				
-				resultFlag = true;
-			}
+			ProjectIdentification paramPartner = new ProjectIdentification();
+			paramPartner.setReferenceId(partnerMaster.getPartnerId());
+			paramPartner.setReferenceDiv(CoConstDef.CD_DTL_COMPONENT_PARTNER);
+			Map<String, Object> mapPartner = projectService.getIdentificationGridList(paramPartner);
+			
+			// platform 정보
+			String platformName = "";
+			String platformVer = "";
+			String _partnerName = "[3rd-" + partnerMaster.getPartnerId() + "]" + partnerMaster.getPartnerName();
+			
+			T2File binaryTextFile = isEmpty(binaryFileId) ? null : fileService.selectFileInfo(binaryFileId);
+			
+			binaryDataService.insertBatConfirmBinOssWithChecksum(CoConstDef.CD_CHECK_OSS_PARTNER, _partnerName, platformName, platformVer, binaryTextFile, (List<ProjectIdentification>) mapPartner.get("mainData"));
+			
+			resultFlag = true;
 		} catch (Exception e) {
 			log.error(e.getMessage(), e);
 		}
