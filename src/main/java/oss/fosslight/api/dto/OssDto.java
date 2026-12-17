@@ -20,12 +20,16 @@ public class OssDto implements ExcelData {
     Map<String, String> ossTypeMap = new LinkedHashMap<>();
     String ossName;
     String ossVersion;
+    String ossVersionId = "";
     String licenseName;
     String licenseType;
+    List<String> declaredLicense = new ArrayList<>();
+    List<String> detectedLicense = new ArrayList<>();
     String downloadUrl = "";
     List<String> downloadUrls = new ArrayList<>();
     String homepageUrl = "";
     String description = "";
+    String importantNotes = "";
     String cveId = "";
     String cvssScore = "";
     String creator;
@@ -168,6 +172,13 @@ public class OssDto implements ExcelData {
                 .map(String::trim)
                 .filter(url -> !url.isEmpty())
                 .collect(Collectors.toList());
+    }
+
+    public static String licenseDisplayName(String licenseName, String shortIdentifier) {
+        if (shortIdentifier != null && !shortIdentifier.trim().isEmpty()) {
+            return shortIdentifier.trim();
+        }
+        return licenseName == null ? "" : licenseName;
     }
 
     private List<String> splitNicknames(String source) {
