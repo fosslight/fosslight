@@ -197,7 +197,7 @@ public class OssDto implements ExcelData {
 
     public static String licenseDisplayName(String licenseName, String shortIdentifier) {
         if (shortIdentifier != null && !shortIdentifier.trim().isEmpty()) {
-            return shortIdentifier.trim();
+            return shortIdentifier;
         }
         return licenseName == null ? "" : licenseName;
     }
