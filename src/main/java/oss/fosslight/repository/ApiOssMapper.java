@@ -38,8 +38,6 @@ public interface ApiOssMapper {
 	List<LicenseDto> selectOssLicenseList(List<String> ossIdList);
 
 	List<LicenseDto> selectOssDetectedLicenseList(List<String> ossIdList);
-
-	List<OssDto> selectOssImportantNotes(List<String> ossIdList);
 	OssDetailsDto selectOssById(String id);
 	List<VulnerabilityDto> getOssVulnerabilityList(String ossId);
 	List<OssDto> getOssAutocompleteCandidates();

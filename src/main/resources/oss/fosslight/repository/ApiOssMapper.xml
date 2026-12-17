@@ -435,6 +435,7 @@
         , T1.COPYRIGHT
         , T1.ATTRIBUTION
         , T1.DEACTIVATE_FLAG
+        , T1.IMPORTANT_NOTES
         FROM (
         		SELECT
     				OV.OSS_ID,
@@ -444,6 +445,7 @@
     				OC.HOMEPAGE,
 					OC.DOWNLOAD_LOCATION,
     				OC.SUMMARY_DESCRIPTION,
+    				OC.IMPORTANT_NOTES,
     				OV.LICENSE_DIV,
     				OV.USE_YN,
     				OV.VULN_CPE_NM,
@@ -703,6 +705,7 @@
         , (SELECT GROUP_CONCAT(OSS_NICKNAME SEPARATOR '|') FROM OSS_NICKNAME WHERE OSS_COMMON_ID = T1.OSS_COMMON_ID) AS OSS_NICKNAME
         , T1.COPYRIGHT
         , T1.DEACTIVATE_FLAG
+        , T1.IMPORTANT_NOTES
         FROM (
         		SELECT
     				OV.OSS_ID,
@@ -712,6 +715,7 @@
     				OC.HOMEPAGE,
 					OC.DOWNLOAD_LOCATION,
     				OC.SUMMARY_DESCRIPTION,
+    				OC.IMPORTANT_NOTES,
     				OV.LICENSE_DIV,
     				OV.USE_YN,
     				OV.VULN_CPE_NM,
@@ -911,18 +915,6 @@
         ORDER BY T1.OSS_ID, T1.OSS_LICENSE_IDX ASC
     </select>
 
-    <select id="selectOssImportantNotes" resultType="oss.fosslight.api.dto.OssDto">
-        SELECT
-            OV.OSS_ID
-            , IFNULL(OC.IMPORTANT_NOTES, '') AS IMPORTANT_NOTES
-        FROM OSS_VERSION OV
-        INNER JOIN OSS_COMMON OC ON OC.OSS_COMMON_ID = OV.OSS_COMMON_ID
-        WHERE OV.OSS_ID IN
-        <foreach collection="list" item="_ossId" open="(" close=")" separator=",">
-            #{_ossId}
-        </foreach>
-    </select>
-
     <resultMap id="OssDetailsDtoMap" type="oss.fosslight.api.dto.OssDetailsDto">
         <result property="downloadUrl" column="download_location"/>
         <result property="homepageUrl" column="homepage"/>
@@ -1072,6 +1064,7 @@
         , T1.COPYRIGHT
         , T1.ATTRIBUTION
         , T1.DEACTIVATE_FLAG
+        , T1.IMPORTANT_NOTES
         FROM (
         		SELECT
     				OV.OSS_ID,
@@ -1081,6 +1074,7 @@
     				OC.HOMEPAGE,
 					OC.DOWNLOAD_LOCATION,
     				OC.SUMMARY_DESCRIPTION,
+    				OC.IMPORTANT_NOTES,
     				OV.LICENSE_DIV,
     				OV.USE_YN,
     				OV.VULN_CPE_NM,

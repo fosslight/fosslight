@@ -28,7 +28,6 @@ import javax.annotation.PostConstruct;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -198,16 +197,11 @@ public class ApiOssServiceImpl extends CoTopComponent implements ApiOssService {
         List<LicenseDto> detectedRows = apiOssMapper.selectOssDetectedLicenseList(ossIdList);
         List<LicenseDto> declared = declaredRows == null ? Collections.emptyList() : declaredRows;
         List<LicenseDto> detected = detectedRows == null ? Collections.emptyList() : detectedRows;
-        List<OssDto> noteRows = apiOssMapper.selectOssImportantNotes(ossIdList);
-        Map<String, String> notes = new HashMap<>();
-        if (noteRows != null) {
-            for (OssDto note : noteRows) {
-                notes.put(note.getOssId(), note.getImportantNotes() == null ? "" : note.getImportantNotes());
-            }
-        }
         rows.forEach(oss -> {
             oss.setOssVersionId(oss.getOssId() == null ? "" : oss.getOssId());
-            oss.setImportantNotes(notes.getOrDefault(oss.getOssId(), ""));
+            if (oss.getImportantNotes() == null) {
+                oss.setImportantNotes("");
+            }
             List<String> declaredNames = new ArrayList<>();
             List<OssLicense> expression = new ArrayList<>();
             for (LicenseDto license : declared) {
@@ -242,6 +236,7 @@ public class ApiOssServiceImpl extends CoTopComponent implements ApiOssService {
         List<LicenseDto> licenseRows = apiOssMapper.selectOssLicenseList(ossIdList);
         List<LicenseDto> licenseList = licenseRows == null ? Collections.emptyList() : licenseRows;
         rows.forEach(oss -> {
+            oss.setImportantNotes(null);
             var licensesForOss = licenseList.stream()
                     .filter(license -> license.getOssId().equals(oss.getOssId()))
                     .map(license -> {
