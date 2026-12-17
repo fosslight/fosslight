@@ -195,13 +195,6 @@ public class OssDto implements ExcelData {
         return importantNotes;
     }
 
-    public static String licenseDisplayName(String licenseName, String shortIdentifier) {
-        if (shortIdentifier != null && !shortIdentifier.trim().isEmpty()) {
-            return shortIdentifier;
-        }
-        return licenseName == null ? "" : licenseName;
-    }
-
     private List<String> splitNicknames(String source) {
         if (CommonFunction.isEmpty(source)) {
             return new ArrayList<>();
