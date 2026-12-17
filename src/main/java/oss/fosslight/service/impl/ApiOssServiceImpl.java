@@ -95,6 +95,15 @@ public class ApiOssServiceImpl extends CoTopComponent implements ApiOssService {
 
     @Override
     public ListOssDto.Result listOss(ListOssDto.Request request) {
+        return listOss(request, false);
+    }
+
+    @Override
+    public ListOssDto.Result listV2Oss(ListOssDto.Request request) {
+        return listOss(request, true);
+    }
+
+    private ListOssDto.Result listOss(ListOssDto.Request request, boolean v2Fields) {
         var ossMaster = request.toOssMaster();
         boolean hasCveId = request.getCveId() != null && !request.getCveId().isEmpty();
         request.setVersionCheck(!hasCveId);
@@ -118,7 +127,11 @@ public class ApiOssServiceImpl extends CoTopComponent implements ApiOssService {
             return sublist.stream().sorted(Comparator.comparing(OssDto::getOssId).reversed());
         }).collect(Collectors.toList());
 
-        applyLicenseExpression(rows);
+        if (v2Fields) {
+            addV2OssFields(rows);
+        } else {
+            applyLicenseExpression(rows);
+        }
 
         return ListOssDto.Result.builder()
                 .list(rows)
@@ -176,8 +189,7 @@ public class ApiOssServiceImpl extends CoTopComponent implements ApiOssService {
         return list;
     }
 
-    @Override
-    public void addV2OssFields(List<OssDto> rows) {
+    private void addV2OssFields(List<OssDto> rows) {
         if (rows == null || rows.isEmpty()) {
             return;
         }
