@@ -24,6 +24,8 @@ public interface ApiOssService {
 
 	ListOssDto.Result listOss(ListOssDto.Request request);
 
+	void addV2OssFields(List<OssDto> rows);
+
 	String getOssExcel(ListOssDto.Request request) throws Exception;
 
 	List<OssDto> listNameSearchResult(String name, int limit);

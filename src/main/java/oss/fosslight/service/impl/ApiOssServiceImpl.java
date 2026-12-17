@@ -28,6 +28,7 @@ import javax.annotation.PostConstruct;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -117,7 +118,7 @@ public class ApiOssServiceImpl extends CoTopComponent implements ApiOssService {
             return sublist.stream().sorted(Comparator.comparing(OssDto::getOssId).reversed());
         }).collect(Collectors.toList());
 
-        fillOssListFields(rows);
+        applyLicenseExpression(rows);
 
         return ListOssDto.Result.builder()
                 .list(rows)
@@ -171,11 +172,12 @@ public class ApiOssServiceImpl extends CoTopComponent implements ApiOssService {
     }
 
     private List<OssDto> addLicenseInfo(List<OssDto> list) {
-        fillOssListFields(list);
+        applyLicenseExpression(list);
         return list;
     }
 
-    private void fillOssListFields(List<OssDto> rows) {
+    @Override
+    public void addV2OssFields(List<OssDto> rows) {
         if (rows == null || rows.isEmpty()) {
             return;
         }
@@ -184,11 +186,16 @@ public class ApiOssServiceImpl extends CoTopComponent implements ApiOssService {
         List<LicenseDto> detectedRows = apiOssMapper.selectOssDetectedLicenseList(ossIdList);
         List<LicenseDto> declared = declaredRows == null ? Collections.emptyList() : declaredRows;
         List<LicenseDto> detected = detectedRows == null ? Collections.emptyList() : detectedRows;
+        List<OssDto> noteRows = apiOssMapper.selectOssImportantNotes(ossIdList);
+        Map<String, String> notes = new HashMap<>();
+        if (noteRows != null) {
+            for (OssDto note : noteRows) {
+                notes.put(note.getOssId(), note.getImportantNotes() == null ? "" : note.getImportantNotes());
+            }
+        }
         rows.forEach(oss -> {
             oss.setOssVersionId(oss.getOssId() == null ? "" : oss.getOssId());
-            if (oss.getImportantNotes() == null) {
-                oss.setImportantNotes("");
-            }
+            oss.setImportantNotes(notes.getOrDefault(oss.getOssId(), ""));
             List<String> declaredNames = new ArrayList<>();
             List<OssLicense> expression = new ArrayList<>();
             for (LicenseDto license : declared) {
@@ -211,6 +218,26 @@ public class ApiOssServiceImpl extends CoTopComponent implements ApiOssService {
                 }
             }
             oss.setDetectedLicense(detectedNames);
+        });
+    }
+
+    private void applyLicenseExpression(List<OssDto> rows) {
+        if (rows == null || rows.isEmpty()) {
+            return;
+        }
+        var ossIdList = rows.stream().map(OssDto::getOssId).collect(Collectors.toList());
+        List<LicenseDto> licenseRows = apiOssMapper.selectOssLicenseList(ossIdList);
+        List<LicenseDto> licenseList = licenseRows == null ? Collections.emptyList() : licenseRows;
+        rows.forEach(oss -> {
+            var licensesForOss = licenseList.stream()
+                    .filter(license -> license.getOssId().equals(oss.getOssId()))
+                    .map(license -> {
+                        var ossLicense = new OssLicense();
+                        ossLicense.setLicenseName(license.getLicenseName());
+                        ossLicense.setOssLicenseComb(license.getComb());
+                        return ossLicense;
+                    }).collect(Collectors.toList());
+            oss.setLicenseName(CommonFunction.makeLicenseExpression(licensesForOss));
         });
     }
 }
