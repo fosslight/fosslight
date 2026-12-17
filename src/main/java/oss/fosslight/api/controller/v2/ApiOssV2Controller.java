@@ -107,7 +107,7 @@ public class ApiOssV2Controller extends CoTopComponent {
         ossQuery.setPage(page);
         ossQuery.setCountPerPage(countPerPage);
 
-        var map = apiOssService.listOss(ossQuery);
+        var map = apiOssService.listV2Oss(ossQuery);
         if (!userService.isApiAdmin(authorization) && map.list != null) {
             map.list.forEach(oss -> oss.setExclude(null));
         }

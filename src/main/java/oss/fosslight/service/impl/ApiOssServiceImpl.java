@@ -25,6 +25,7 @@ import oss.fosslight.util.ExcelDownLoadUtil;
 import oss.fosslight.util.StringUtil;
 
 import javax.annotation.PostConstruct;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
@@ -93,6 +94,15 @@ public class ApiOssServiceImpl extends CoTopComponent implements ApiOssService {
 
     @Override
     public ListOssDto.Result listOss(ListOssDto.Request request) {
+        return listOss(request, false);
+    }
+
+    @Override
+    public ListOssDto.Result listV2Oss(ListOssDto.Request request) {
+        return listOss(request, true);
+    }
+
+    private ListOssDto.Result listOss(ListOssDto.Request request, boolean v2Fields) {
         var ossMaster = request.toOssMaster();
         boolean hasCveId = request.getCveId() != null && !request.getCveId().isEmpty();
         request.setVersionCheck(!hasCveId);
@@ -116,22 +126,10 @@ public class ApiOssServiceImpl extends CoTopComponent implements ApiOssService {
             return sublist.stream().sorted(Comparator.comparing(OssDto::getOssId).reversed());
         }).collect(Collectors.toList());
 
-        // license name 처리
-        if (!rows.isEmpty()) {
-            var ossIdList = rows.stream().map(OssDto::getOssId).collect(Collectors.toList());
-            List<LicenseDto> licenseList = apiOssMapper.selectOssLicenseList(ossIdList);
-            rows.forEach(oss -> {
-                var licensesForOss = licenseList.stream()
-                        .filter(license -> license.getOssId().equals(oss.getOssId()))
-                        .map(license -> {
-                            var ossLicense = new OssLicense();
-                            ossLicense.setLicenseName(license.getLicenseName());
-                            ossLicense.setOssLicenseComb(license.getComb());
-                            return ossLicense;
-                        }).collect(Collectors.toList());
-                var licensesString = CommonFunction.makeLicenseExpression(licensesForOss);
-                oss.setLicenseName(licensesString);
-            });
+        if (v2Fields) {
+            addV2OssFields(rows);
+        } else {
+            applyLicenseExpression(rows);
         }
 
         return ListOssDto.Result.builder()
@@ -186,9 +184,59 @@ public class ApiOssServiceImpl extends CoTopComponent implements ApiOssService {
     }
 
     private List<OssDto> addLicenseInfo(List<OssDto> list) {
-        var ossIdList = list.stream().map(OssDto::getOssId).collect(Collectors.toList());
-        List<LicenseDto> licenseList = apiOssMapper.selectOssLicenseList(ossIdList);
-        list.forEach(oss -> {
+        applyLicenseExpression(list);
+        return list;
+    }
+
+    private void addV2OssFields(List<OssDto> rows) {
+        if (rows == null || rows.isEmpty()) {
+            return;
+        }
+        var ossIdList = rows.stream().map(OssDto::getOssId).collect(Collectors.toList());
+        List<LicenseDto> declaredRows = apiOssMapper.selectOssLicenseList(ossIdList);
+        List<LicenseDto> detectedRows = apiOssMapper.selectOssDetectedLicenseList(ossIdList);
+        List<LicenseDto> declared = declaredRows == null ? Collections.emptyList() : declaredRows;
+        List<LicenseDto> detected = detectedRows == null ? Collections.emptyList() : detectedRows;
+        rows.forEach(oss -> {
+            oss.setOssVersionId(oss.getOssId() == null ? "" : oss.getOssId());
+            if (oss.getImportantNotes() == null) {
+                oss.setImportantNotes("");
+            }
+            List<String> declaredNames = new ArrayList<>();
+            List<OssLicense> expression = new ArrayList<>();
+            for (LicenseDto license : declared) {
+                if (!oss.getOssId().equals(license.getOssId())) {
+                    continue;
+                }
+                OssLicense ossLicense = new OssLicense();
+                ossLicense.setLicenseName(license.getLicenseName());
+                ossLicense.setOssLicenseComb(license.getComb());
+                expression.add(ossLicense);
+                declaredNames.add(CommonFunction.makeLicenseExpression(Collections.singletonList(ossLicense)));
+            }
+            oss.setDeclaredLicense(declaredNames);
+            oss.setLicenseName(CommonFunction.makeLicenseExpression(expression));
+            List<String> detectedNames = new ArrayList<>();
+            for (LicenseDto license : detected) {
+                if (oss.getOssId().equals(license.getOssId())) {
+                    OssLicense one = new OssLicense();
+                    one.setLicenseName(license.getLicenseName());
+                    detectedNames.add(CommonFunction.makeLicenseExpression(Collections.singletonList(one)));
+                }
+            }
+            oss.setDetectedLicense(detectedNames);
+        });
+    }
+
+    private void applyLicenseExpression(List<OssDto> rows) {
+        if (rows == null || rows.isEmpty()) {
+            return;
+        }
+        var ossIdList = rows.stream().map(OssDto::getOssId).collect(Collectors.toList());
+        List<LicenseDto> licenseRows = apiOssMapper.selectOssLicenseList(ossIdList);
+        List<LicenseDto> licenseList = licenseRows == null ? Collections.emptyList() : licenseRows;
+        rows.forEach(oss -> {
+            oss.setImportantNotes(null);
             var licensesForOss = licenseList.stream()
                     .filter(license -> license.getOssId().equals(oss.getOssId()))
                     .map(license -> {
@@ -197,9 +245,7 @@ public class ApiOssServiceImpl extends CoTopComponent implements ApiOssService {
                         ossLicense.setOssLicenseComb(license.getComb());
                         return ossLicense;
                     }).collect(Collectors.toList());
-            var licensesString = CommonFunction.makeLicenseExpression(licensesForOss);
-            oss.setLicenseName(licensesString);
+            oss.setLicenseName(CommonFunction.makeLicenseExpression(licensesForOss));
         });
-        return list;
     }
 }
