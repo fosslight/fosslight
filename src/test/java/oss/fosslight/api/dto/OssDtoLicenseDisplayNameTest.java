@@ -13,6 +13,7 @@ class OssDtoLicenseDisplayNameTest {
 	@Test
 	void usesSpdxShortIdentifierWhenPresent() {
 		assertThat(OssDto.licenseDisplayName("Apache License 2.0", "Apache-2.0")).isEqualTo("Apache-2.0");
+		assertThat(OssDto.licenseDisplayName("Example License", " LicenseRef-Example ")).isEqualTo("LicenseRef-Example");
 	}
 
 	@Test

@@ -207,7 +207,7 @@ public class ApiOssServiceImpl extends CoTopComponent implements ApiOssService {
             List<String> detectedNames = new ArrayList<>();
             for (LicenseDto license : detected) {
                 if (oss.getOssId().equals(license.getOssId())) {
-                    detectedNames.add(license.getLicenseName() == null ? "" : license.getLicenseName());
+                    detectedNames.add(OssDto.licenseDisplayName(license.getLicenseName(), license.getLicenseIdentifier()));
                 }
             }
             oss.setDetectedLicense(detectedNames);

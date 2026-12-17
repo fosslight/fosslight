@@ -900,7 +900,8 @@
     <select id="selectOssDetectedLicenseList" resultType="oss.fosslight.api.dto.LicenseDto">
         SELECT
             T1.OSS_ID
-            , IF(IFNULL(T2.SHORT_IDENTIFIER, '') = '', T2.LICENSE_NAME, T2.SHORT_IDENTIFIER) AS LICENSE_NAME
+            , T2.LICENSE_NAME
+            , T2.SHORT_IDENTIFIER AS LICENSE_IDENTIFIER
         FROM OSS_LICENSE_DETECTED T1
         INNER JOIN LICENSE_MASTER T2 ON T1.LICENSE_ID = T2.LICENSE_ID AND T2.USE_YN = 'Y'
         WHERE 1=1
