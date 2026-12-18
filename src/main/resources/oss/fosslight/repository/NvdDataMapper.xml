@@ -550,26 +550,20 @@
 		<foreach collection="list" item="item" index="index" separator=",">
 			(#{item.matchCriteriaId}, #{item.idx}, #{item.cpe23Uri})
 		</foreach>
+		ON DUPLICATE KEY UPDATE CPE23URI = VALUES(CPE23URI)
 	</insert>
 	
 	<insert id="insertCpeMatchData">
-		INSERT
-		INTO NVD_CPE_MATCH_TEMP (MATCH_CRITERIA_ID, CPE23URI, VER_START_INC, VER_END_INC, VER_START_EXC, VER_END_EXC) 
-		VALUES (#{matchCriteriaId},#{cpe23Uri},#{versionStartIncluding},#{versionEndIncluding},#{versionStartExcluding},#{versionEndExcluding})
-		<!-- 
+		INSERT INTO NVD_CPE_MATCH_TEMP (MATCH_CRITERIA_ID, CPE23URI, VER_START_INC, VER_END_INC, VER_START_EXC, VER_END_EXC) 
+		VALUES (#{matchCriteriaId}, #{cpe23Uri}, #{versionStartIncluding}, #{versionEndIncluding}, #{versionStartExcluding}, #{versionEndExcluding})
 		ON DUPLICATE KEY UPDATE
-    	MATCH_CRITERIA_ID = #{matchCriteriaId}, CPE23URI = #{cpe23Uri}, VER_START_INC = #{versionStartIncluding}, VER_END_INC = #{versionEndIncluding}, VER_START_EXC = #{versionStartExcluding}, VER_END_EXC = #{versionEndExcluding}
-    	 -->
-    	
+    	CPE23URI = VALUES(CPE23URI), VER_START_INC = VALUES(VER_START_INC), VER_END_INC = VALUES(VER_END_INC), VER_START_EXC = VALUES(VER_START_EXC), VER_END_EXC = VALUES(VER_END_EXC)
 	</insert>
+	
 	<insert id="insertCpeMatchNameData">
-		INSERT
-		INTO NVD_CPE_MATCH_NAMES_TEMP (MATCH_CRITERIA_ID, IDX, CPE23URI)
+		INSERT INTO NVD_CPE_MATCH_NAMES_TEMP (MATCH_CRITERIA_ID, IDX, CPE23URI)
 		VALUES (#{matchCriteriaId}, #{idx}, #{cpe23Uri})
-		<!-- 
-		ON DUPLICATE KEY UPDATE
-    	MATCH_CRITERIA_ID = #{matchCriteriaId}, IDX = #{idx}, CPE23URI = #{cpe23Uri}
-    	 -->
+		ON DUPLICATE KEY UPDATE CPE23URI = VALUES(CPE23URI)
 	</insert>
 	
 	<update id="nvdBulkDataCleanCVE">TRUNCATE TABLE NVD_CVE_V3</update>
