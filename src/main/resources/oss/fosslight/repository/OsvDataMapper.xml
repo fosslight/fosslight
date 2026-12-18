@@ -1567,34 +1567,35 @@
 				</foreach>
 			</if>
 			)
-			AND EXISTS (
-				SELECT 1
-				FROM OSS_VERSION OV
-				INNER JOIN OSS_COMMON OC
-				ON OV.OSS_COMMON_ID = OC.OSS_COMMON_ID
-				WHERE OC.OSS_NAME = #{ossName}
+			AND
+			(
 			<if test="ossVersion != null">
-				AND OV.OSS_VERSION = #{ossVersion}
+				(
+					(
+						M.SEARCH_VERSION_P1 IS NOT NULL AND M.SEARCH_VERSION_P1 <![CDATA[<>]]> '' AND FIND_IN_SET(#{ossVersion}, M.SEARCH_VERSION_P1) > 0
+					)
+					OR
+					(
+						M.SEARCH_VERSION_P2 IS NOT NULL AND M.SEARCH_VERSION_P2 <![CDATA[<>]]> '' AND CHECK_VERSION_RANGE(#{ossVersion}, M.SEARCH_VERSION_P2) > 0
+					)
+				)
 			</if>
 			<if test="ossVersion == null">
-				AND (OV.OSS_VERSION IS NULL OR OV.OSS_VERSION = '')
+				M.SEARCH_VERSION_P3_YN = 'Y'
 			</if>
-				AND
-				(
+				OR EXISTS (
+					SELECT 1
+					FROM OSS_VERSION OV
+					INNER JOIN OSS_COMMON OC
+					ON OV.OSS_COMMON_ID = OC.OSS_COMMON_ID
+					WHERE OC.OSS_NAME = #{ossName}
 				<if test="ossVersion != null">
-					(
-						M.SEARCH_VERSION_P1 IS NOT NULL AND M.SEARCH_VERSION_P1 <![CDATA[<>]]> '' AND FIND_IN_SET(OV.OSS_VERSION, M.SEARCH_VERSION_P1) > 0
-					)
-					OR
-					(
-						M.SEARCH_VERSION_P2 IS NOT NULL AND M.SEARCH_VERSION_P2 <![CDATA[<>]]> '' AND CHECK_VERSION_RANGE(OV.OSS_VERSION, M.SEARCH_VERSION_P2) > 0
-					)
+					AND OV.OSS_VERSION = #{ossVersion}
 				</if>
 				<if test="ossVersion == null">
-					M.SEARCH_VERSION_P3_YN = 'Y'
+					AND (OV.OSS_VERSION IS NULL OR OV.OSS_VERSION = '')
 				</if>
-					OR
-					EXISTS (
+					AND EXISTS (
 						SELECT 1
 						FROM OSS_VERSION_ALIAS OVA
 						WHERE OVA.OSS_ID = OV.OSS_ID
@@ -1665,34 +1666,35 @@
 					</foreach>
 				</if>
 				)
-				AND EXISTS (
-					SELECT 1
-					FROM OSS_VERSION OV
-					INNER JOIN OSS_COMMON OC
-					ON OV.OSS_COMMON_ID = OC.OSS_COMMON_ID
-					WHERE OC.OSS_NAME = #{ossName}
+				AND
+				(
 				<if test="ossVersion != null">
-					AND OV.OSS_VERSION = #{ossVersion}
+					(
+						(
+							MA.SEARCH_VERSION_P1 IS NOT NULL AND MA.SEARCH_VERSION_P1 <![CDATA[<>]]> '' AND FIND_IN_SET(#{ossVersion}, MA.SEARCH_VERSION_P1) > 0
+						)
+						OR
+						(
+							MA.SEARCH_VERSION_P2 IS NOT NULL AND MA.SEARCH_VERSION_P2 <![CDATA[<>]]> '' AND CHECK_VERSION_RANGE(#{ossVersion}, MA.SEARCH_VERSION_P2) > 0
+						)
+					)
 				</if>
 				<if test="ossVersion == null">
-					AND (OV.OSS_VERSION IS NULL OR OV.OSS_VERSION = '')
+					MA.SEARCH_VERSION_P3_YN = 'Y'
 				</if>
-					AND
-					(
+					OR EXISTS (
+						SELECT 1
+						FROM OSS_VERSION OV
+						INNER JOIN OSS_COMMON OC
+						ON OV.OSS_COMMON_ID = OC.OSS_COMMON_ID
+						WHERE OC.OSS_NAME = #{ossName}
 					<if test="ossVersion != null">
-						(
-							MA.SEARCH_VERSION_P1 IS NOT NULL AND MA.SEARCH_VERSION_P1 <![CDATA[<>]]> '' AND FIND_IN_SET(OV.OSS_VERSION, MA.SEARCH_VERSION_P1) > 0
-						)
-						OR
-						(
-							MA.SEARCH_VERSION_P2 IS NOT NULL AND MA.SEARCH_VERSION_P2 <![CDATA[<>]]> '' AND CHECK_VERSION_RANGE(OV.OSS_VERSION, MA.SEARCH_VERSION_P2) > 0
-						)
+						AND OV.OSS_VERSION = #{ossVersion}
 					</if>
 					<if test="ossVersion == null">
-						MA.SEARCH_VERSION_P3_YN = 'Y'
+						AND (OV.OSS_VERSION IS NULL OR OV.OSS_VERSION = '')
 					</if>
-						OR
-						EXISTS (
+						AND EXISTS (
 							SELECT 1
 							FROM OSS_VERSION_ALIAS OVA
 							WHERE OVA.OSS_ID = OV.OSS_ID
@@ -1758,34 +1760,35 @@
 				</foreach>
 			</if>
 			)
-			AND EXISTS (
-				SELECT 1
-				FROM OSS_VERSION OV
-				INNER JOIN OSS_COMMON OC
-				ON OV.OSS_COMMON_ID = OC.OSS_COMMON_ID
-				WHERE OC.OSS_NAME = #{ossName}
+			AND
+			(
 			<if test="ossVersion != null">
-				AND OV.OSS_VERSION = #{ossVersion}
+				(
+					(
+						M_ALIAS.SEARCH_VERSION_P1 IS NOT NULL AND M_ALIAS.SEARCH_VERSION_P1 <![CDATA[<>]]> '' AND FIND_IN_SET(#{ossVersion}, M_ALIAS.SEARCH_VERSION_P1) > 0
+					)
+					OR
+					(
+						M_ALIAS.SEARCH_VERSION_P2 IS NOT NULL AND M_ALIAS.SEARCH_VERSION_P2 <![CDATA[<>]]> '' AND CHECK_VERSION_RANGE(#{ossVersion}, M_ALIAS.SEARCH_VERSION_P2) > 0
+					)
+				)
 			</if>
 			<if test="ossVersion == null">
-				AND (OV.OSS_VERSION IS NULL OR OV.OSS_VERSION = '')
+				M_ALIAS.SEARCH_VERSION_P3_YN = 'Y'
 			</if>
-				AND
-				(
+				OR EXISTS (
+					SELECT 1
+					FROM OSS_VERSION OV
+					INNER JOIN OSS_COMMON OC
+					ON OV.OSS_COMMON_ID = OC.OSS_COMMON_ID
+					WHERE OC.OSS_NAME = #{ossName}
 				<if test="ossVersion != null">
-					(
-						M_ALIAS.SEARCH_VERSION_P1 IS NOT NULL AND M_ALIAS.SEARCH_VERSION_P1 <![CDATA[<>]]> '' AND FIND_IN_SET(OV.OSS_VERSION, M_ALIAS.SEARCH_VERSION_P1) > 0
-					)
-					OR
-					(
-						M_ALIAS.SEARCH_VERSION_P2 IS NOT NULL AND M_ALIAS.SEARCH_VERSION_P2 <![CDATA[<>]]> '' AND CHECK_VERSION_RANGE(OV.OSS_VERSION, M_ALIAS.SEARCH_VERSION_P2) > 0
-					)
+					AND OV.OSS_VERSION = #{ossVersion}
 				</if>
 				<if test="ossVersion == null">
-					M_ALIAS.SEARCH_VERSION_P3_YN = 'Y'
+					AND (OV.OSS_VERSION IS NULL OR OV.OSS_VERSION = '')
 				</if>
-					OR
-					EXISTS (
+					AND EXISTS (
 						SELECT 1
 						FROM OSS_VERSION_ALIAS OVA
 						WHERE OVA.OSS_ID = OV.OSS_ID
@@ -1845,32 +1848,33 @@
 		   			SELECT 1 FROM OSS_COMMON OC_P1 WHERE OC_P1.OSS_NAME = M.SEARCH_NAME_P1
 		   		)
 		   	)
-		   	AND EXISTS (
-				SELECT 1
-				FROM OSS_VERSION OV
-				WHERE OV.OSS_COMMON_ID = OC.OSS_COMMON_ID
-			<if test="ossVersion != null">
-				AND OV.OSS_VERSION = #{ossVersion}
-			</if>
-			<if test="ossVersion == null">
-				AND (OV.OSS_VERSION IS NULL OR OV.OSS_VERSION = '')
-			</if>
-				AND
-				(
-				<if test="ossVersion != null">
-					(
-						M.SEARCH_VERSION_P1 IS NOT NULL AND M.SEARCH_VERSION_P1 <![CDATA[<>]]> '' AND FIND_IN_SET(OV.OSS_VERSION, M.SEARCH_VERSION_P1) > 0
+		   	AND
+		   	(
+		   	<if test="ossVersion != null">
+		   		(
+		   			(
+						M.SEARCH_VERSION_P1 IS NOT NULL AND M.SEARCH_VERSION_P1 <![CDATA[<>]]> '' AND FIND_IN_SET(#{ossVersion}, M.SEARCH_VERSION_P1) > 0
 					)
 					OR
 					(
-						M.SEARCH_VERSION_P2 IS NOT NULL AND M.SEARCH_VERSION_P2 <![CDATA[<>]]> '' AND CHECK_VERSION_RANGE(OV.OSS_VERSION, M.SEARCH_VERSION_P2) > 0
+						M.SEARCH_VERSION_P2 IS NOT NULL AND M.SEARCH_VERSION_P2 <![CDATA[<>]]> '' AND CHECK_VERSION_RANGE(#{ossVersion}, M.SEARCH_VERSION_P2) > 0
 					)
+		   		)
+		   	</if>
+		   	<if test="ossVersion == null">
+		   		M.SEARCH_VERSION_P3_YN = 'Y'
+		   	</if>
+		   		OR EXISTS (
+					SELECT 1
+					FROM OSS_VERSION OV
+					WHERE OV.OSS_COMMON_ID = OC.OSS_COMMON_ID
+				<if test="ossVersion != null">
+					AND OV.OSS_VERSION = #{ossVersion}
 				</if>
 				<if test="ossVersion == null">
-					M.SEARCH_VERSION_P3_YN = 'Y'
+					AND (OV.OSS_VERSION IS NULL OR OV.OSS_VERSION = '')
 				</if>
-					OR
-					EXISTS (
+					AND EXISTS (
 						SELECT 1
 						FROM OSS_VERSION_ALIAS OVA
 						WHERE OVA.OSS_ID = OV.OSS_ID
@@ -1888,7 +1892,7 @@
 						)
 					)
 				)
-			)
+		   	)
 			GROUP BY M.ID
 			
 			UNION ALL
@@ -1938,32 +1942,33 @@
 						SELECT 1 FROM OSS_COMMON OC_P1 WHERE OC_P1.OSS_NAME = MA.SEARCH_NAME_P1
 					)
 				)
-				AND EXISTS (
-					SELECT 1
-					FROM OSS_VERSION OV
-					WHERE OV.OSS_COMMON_ID = OC.OSS_COMMON_ID
+				AND
+				(
 				<if test="ossVersion != null">
-					AND OV.OSS_VERSION = #{ossVersion}
+					(
+						(
+							MA.SEARCH_VERSION_P1 IS NOT NULL AND MA.SEARCH_VERSION_P1 <![CDATA[<>]]> '' AND FIND_IN_SET(#{ossVersion}, MA.SEARCH_VERSION_P1) > 0
+						)
+						OR
+						(
+							MA.SEARCH_VERSION_P2 IS NOT NULL AND MA.SEARCH_VERSION_P2 <![CDATA[<>]]> '' AND CHECK_VERSION_RANGE(#{ossVersion}, MA.SEARCH_VERSION_P2) > 0
+						)
+					)
 				</if>
 				<if test="ossVersion == null">
-					AND (OV.OSS_VERSION IS NULL OR OV.OSS_VERSION = '')
+					MA.SEARCH_VERSION_P3_YN = 'Y'
 				</if>
-					AND
-					(
+					OR EXISTS (
+						SELECT 1
+						FROM OSS_VERSION OV
+						WHERE OV.OSS_COMMON_ID = OC.OSS_COMMON_ID
 					<if test="ossVersion != null">
-						(
-							MA.SEARCH_VERSION_P1 IS NOT NULL AND MA.SEARCH_VERSION_P1 <![CDATA[<>]]> '' AND FIND_IN_SET(OV.OSS_VERSION, MA.SEARCH_VERSION_P1) > 0
-						)
-						OR
-						(
-							MA.SEARCH_VERSION_P2 IS NOT NULL AND MA.SEARCH_VERSION_P2 <![CDATA[<>]]> '' AND CHECK_VERSION_RANGE(OV.OSS_VERSION, MA.SEARCH_VERSION_P2) > 0
-						)
+						AND OV.OSS_VERSION = #{ossVersion}
 					</if>
 					<if test="ossVersion == null">
-						MA.SEARCH_VERSION_P3_YN = 'Y'
+						AND (OV.OSS_VERSION IS NULL OR OV.OSS_VERSION = '')
 					</if>
-						OR
-						EXISTS (
+						AND EXISTS (
 							SELECT 1
 							FROM OSS_VERSION_ALIAS OVA
 							WHERE OVA.OSS_ID = OV.OSS_ID
@@ -2026,32 +2031,33 @@
 					SELECT 1 FROM OSS_COMMON OC_P1 WHERE OC_P1.OSS_NAME = M_ALIAS.SEARCH_NAME_P1
 				)
 			)
-		   	AND EXISTS (
-				SELECT 1
-				FROM OSS_VERSION OV
-				WHERE OV.OSS_COMMON_ID = OC.OSS_COMMON_ID
+			AND
+			(
 			<if test="ossVersion != null">
-				AND OV.OSS_VERSION = #{ossVersion}
+				(
+					(
+						M_ALIAS.SEARCH_VERSION_P1 IS NOT NULL AND M_ALIAS.SEARCH_VERSION_P1 <![CDATA[<>]]> '' AND FIND_IN_SET(#{ossVersion}, M_ALIAS.SEARCH_VERSION_P1) > 0
+					)
+					OR
+					(
+						M_ALIAS.SEARCH_VERSION_P2 IS NOT NULL AND M_ALIAS.SEARCH_VERSION_P2 <![CDATA[<>]]> '' AND CHECK_VERSION_RANGE(#{ossVersion}, M_ALIAS.SEARCH_VERSION_P2) > 0
+					)
+				)
 			</if>
 			<if test="ossVersion == null">
-				AND (OV.OSS_VERSION IS NULL OR OV.OSS_VERSION = '')
+				M_ALIAS.SEARCH_VERSION_P3_YN = 'Y'
 			</if>
-				AND
-				(
+				OR EXISTS (
+					SELECT 1
+					FROM OSS_VERSION OV
+					WHERE OV.OSS_COMMON_ID = OC.OSS_COMMON_ID
 				<if test="ossVersion != null">
-					(
-						M_ALIAS.SEARCH_VERSION_P1 IS NOT NULL AND M_ALIAS.SEARCH_VERSION_P1 <![CDATA[<>]]> '' AND FIND_IN_SET(OV.OSS_VERSION, M_ALIAS.SEARCH_VERSION_P1) > 0
-					)
-					OR
-					(
-						M_ALIAS.SEARCH_VERSION_P2 IS NOT NULL AND M_ALIAS.SEARCH_VERSION_P2 <![CDATA[<>]]> '' AND CHECK_VERSION_RANGE(OV.OSS_VERSION, M_ALIAS.SEARCH_VERSION_P2) > 0
-					)
+					AND OV.OSS_VERSION = #{ossVersion}
 				</if>
 				<if test="ossVersion == null">
-					M_ALIAS.SEARCH_VERSION_P3_YN = 'Y'
+					AND (OV.OSS_VERSION IS NULL OR OV.OSS_VERSION = '')
 				</if>
-					OR
-					EXISTS (
+					AND EXISTS (
 						SELECT 1
 						FROM OSS_VERSION_ALIAS OVA
 						WHERE OVA.OSS_ID = OV.OSS_ID
@@ -2125,34 +2131,35 @@
 				</foreach>
 			</if>
 		   	)
-		   	AND EXISTS (
-				SELECT 1
-				FROM OSS_VERSION OV
-				INNER JOIN OSS_COMMON OC
-				ON OV.OSS_COMMON_ID = OC.OSS_COMMON_ID
-				WHERE OC.OSS_NAME = #{ossName}
-			<if test="ossVersion != null">
-				AND OV.OSS_VERSION = #{ossVersion}
-			</if>
-			<if test="ossVersion == null">
-				AND (OV.OSS_VERSION IS NULL OR OV.OSS_VERSION = '')
-			</if>
-				AND
-				(
-				<if test="ossVersion != null">
-					(
-						M.SEARCH_VERSION_P1 IS NOT NULL AND M.SEARCH_VERSION_P1 <![CDATA[<>]]> '' AND FIND_IN_SET(OV.OSS_VERSION, M.SEARCH_VERSION_P1) > 0
+		   	AND
+		   	(
+		   	<if test="ossVersion != null">
+		   		(
+		   			(
+						M.SEARCH_VERSION_P1 IS NOT NULL AND M.SEARCH_VERSION_P1 <![CDATA[<>]]> '' AND FIND_IN_SET(#{ossVersion}, M.SEARCH_VERSION_P1) > 0
 					)
 					OR
 					(
-						M.SEARCH_VERSION_P2 IS NOT NULL AND M.SEARCH_VERSION_P2 <![CDATA[<>]]> '' AND CHECK_VERSION_RANGE(OV.OSS_VERSION, M.SEARCH_VERSION_P2) > 0
+						M.SEARCH_VERSION_P2 IS NOT NULL AND M.SEARCH_VERSION_P2 <![CDATA[<>]]> '' AND CHECK_VERSION_RANGE(#{ossVersion}, M.SEARCH_VERSION_P2) > 0
 					)
+		   		)
+		   	</if>
+		   	<if test="ossVersion == null">
+		   		M.SEARCH_VERSION_P3_YN = 'Y'
+		   	</if>
+		   		OR EXISTS (
+					SELECT 1
+					FROM OSS_VERSION OV
+					INNER JOIN OSS_COMMON OC
+					ON OV.OSS_COMMON_ID = OC.OSS_COMMON_ID
+					WHERE OC.OSS_NAME = #{ossName}
+				<if test="ossVersion != null">
+					AND OV.OSS_VERSION = #{ossVersion}
 				</if>
 				<if test="ossVersion == null">
-					M.SEARCH_VERSION_P3_YN = 'Y'
+					AND (OV.OSS_VERSION IS NULL OR OV.OSS_VERSION = '')
 				</if>
-					OR
-					EXISTS (
+					AND EXISTS (
 						SELECT 1
 						FROM OSS_VERSION_ALIAS OVA
 						WHERE OVA.OSS_ID = OV.OSS_ID
@@ -2170,7 +2177,7 @@
 						)
 					)
 				)
-			)
+		   	)	
 			GROUP BY M.ID
 			
 			UNION ALL
@@ -2234,34 +2241,35 @@
 					</foreach>
 				</if>
 				)
-				AND EXISTS (
-					SELECT 1
-					FROM OSS_VERSION OV
-					INNER JOIN OSS_COMMON OC
-					ON OV.OSS_COMMON_ID = OC.OSS_COMMON_ID
-					WHERE OC.OSS_NAME = #{ossName}
+				AND
+				(
 				<if test="ossVersion != null">
-					AND OV.OSS_VERSION = #{ossVersion}
+					(
+						(
+							MA.SEARCH_VERSION_P1 IS NOT NULL AND MA.SEARCH_VERSION_P1 <![CDATA[<>]]> '' AND FIND_IN_SET(#{ossVersion}, MA.SEARCH_VERSION_P1) > 0
+						)
+						OR
+						(
+							MA.SEARCH_VERSION_P2 IS NOT NULL AND MA.SEARCH_VERSION_P2 <![CDATA[<>]]> '' AND CHECK_VERSION_RANGE(#{ossVersion}, MA.SEARCH_VERSION_P2) > 0
+						)
+					)
 				</if>
 				<if test="ossVersion == null">
-					AND (OV.OSS_VERSION IS NULL OR OV.OSS_VERSION = '')
+					MA.SEARCH_VERSION_P3_YN = 'Y'
 				</if>
-					AND
-					(
+					OR EXISTS (
+						SELECT 1
+						FROM OSS_VERSION OV
+						INNER JOIN OSS_COMMON OC
+						ON OV.OSS_COMMON_ID = OC.OSS_COMMON_ID
+						WHERE OC.OSS_NAME = #{ossName}
 					<if test="ossVersion != null">
-						(
-							MA.SEARCH_VERSION_P1 IS NOT NULL AND MA.SEARCH_VERSION_P1 <![CDATA[<>]]> '' AND FIND_IN_SET(OV.OSS_VERSION, MA.SEARCH_VERSION_P1) > 0
-						)
-						OR
-						(
-							MA.SEARCH_VERSION_P2 IS NOT NULL AND MA.SEARCH_VERSION_P2 <![CDATA[<>]]> '' AND CHECK_VERSION_RANGE(OV.OSS_VERSION, MA.SEARCH_VERSION_P2) > 0
-						)
+						AND OV.OSS_VERSION = #{ossVersion}
 					</if>
 					<if test="ossVersion == null">
-						MA.SEARCH_VERSION_P3_YN = 'Y'
+						AND (OV.OSS_VERSION IS NULL OR OV.OSS_VERSION = '')
 					</if>
-						OR
-						EXISTS (
+						AND EXISTS (
 							SELECT 1
 							FROM OSS_VERSION_ALIAS OVA
 							WHERE OVA.OSS_ID = OV.OSS_ID
@@ -2338,34 +2346,35 @@
 				</foreach>
 			</if>
 		   	)
-		   	AND EXISTS (
-				SELECT 1
-				FROM OSS_VERSION OV
-				INNER JOIN OSS_COMMON OC
-				ON OV.OSS_COMMON_ID = OC.OSS_COMMON_ID
-				WHERE OC.OSS_NAME = #{ossName}
-			<if test="ossVersion != null">
-				AND OV.OSS_VERSION = #{ossVersion}
-			</if>
-			<if test="ossVersion == null">
-				AND (OV.OSS_VERSION IS NULL OR OV.OSS_VERSION = '')
-			</if>
-				AND
-				(
-				<if test="ossVersion != null">
-					(
-						M_ALIAS.SEARCH_VERSION_P1 IS NOT NULL AND M_ALIAS.SEARCH_VERSION_P1 <![CDATA[<>]]> '' AND FIND_IN_SET(OV.OSS_VERSION, M_ALIAS.SEARCH_VERSION_P1) > 0
+		   	AND
+		   	(
+		   	<if test="ossVersion != null">
+		   		(
+		   			(
+						M_ALIAS.SEARCH_VERSION_P1 IS NOT NULL AND M_ALIAS.SEARCH_VERSION_P1 <![CDATA[<>]]> '' AND FIND_IN_SET(#{ossVersion}, M_ALIAS.SEARCH_VERSION_P1) > 0
 					)
 					OR
 					(
-						M_ALIAS.SEARCH_VERSION_P2 IS NOT NULL AND M_ALIAS.SEARCH_VERSION_P2 <![CDATA[<>]]> '' AND CHECK_VERSION_RANGE(OV.OSS_VERSION, M_ALIAS.SEARCH_VERSION_P2) > 0
+						M_ALIAS.SEARCH_VERSION_P2 IS NOT NULL AND M_ALIAS.SEARCH_VERSION_P2 <![CDATA[<>]]> '' AND CHECK_VERSION_RANGE(#{ossVersion}, M_ALIAS.SEARCH_VERSION_P2) > 0
 					)
+		   		)
+		   	</if>
+		   	<if test="ossVersion == null">
+		   		M_ALIAS.SEARCH_VERSION_P3_YN = 'Y'
+		   	</if>
+		   		OR EXISTS (
+					SELECT 1
+					FROM OSS_VERSION OV
+					INNER JOIN OSS_COMMON OC
+					ON OV.OSS_COMMON_ID = OC.OSS_COMMON_ID
+					WHERE OC.OSS_NAME = #{ossName}
+				<if test="ossVersion != null">
+					AND OV.OSS_VERSION = #{ossVersion}
 				</if>
 				<if test="ossVersion == null">
-					M_ALIAS.SEARCH_VERSION_P3_YN = 'Y'
+					AND (OV.OSS_VERSION IS NULL OR OV.OSS_VERSION = '')
 				</if>
-					OR
-					EXISTS (
+					AND EXISTS (
 						SELECT 1
 						FROM OSS_VERSION_ALIAS OVA
 						WHERE OVA.OSS_ID = OV.OSS_ID
@@ -2383,7 +2392,7 @@
 						)
 					)
 				)
-			)
+		   	)
 		   	AND M.ID <![CDATA[<>]]> M_ALIAS.ID
 		   	GROUP BY M.ID, M_ALIAS.ID
 	   	) TBL

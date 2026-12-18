@@ -2566,18 +2566,26 @@ public class OssController extends CoTopComponent{
 			bean = new OssMaster(ossMaster.getOssId());
 			bean = ossService.getOssMasterOne(bean);
 		} else if (!isEmpty(ossMaster.getOssName())) {
-			String ossName = ossMaster.getOssName();
+			final String ossName = ossMaster.getOssName();
 			String ossVersion = avoidNull(ossMaster.getOssVersion());
 			
 			bean = CoCodeManager.OSS_INFO_UPPER.get((ossName + "_" + ossVersion).toUpperCase());
 			if (bean == null) {
-				ossName  = ossName.replaceAll("_", " ");
-				bean = CoCodeManager.OSS_INFO_UPPER.get((ossName + "_" + ossVersion).toUpperCase());
+				String replaceOssName  = ossName.replaceAll("_", " ");
+				bean = CoCodeManager.OSS_INFO_UPPER.get((replaceOssName + "_" + ossVersion).toUpperCase());
 			}
 			if (bean == null) {
 				bean = new OssMaster();
 				bean.setOssName(ossMaster.getOssName());
 				bean.setOssVersion(ossMaster.getOssVersion());
+				if (CoCodeManager.OSS_INFO_UPPER_NAMES.values().contains(ossName)) {
+					Set<String> ossNickSet = CoCodeManager.OSS_INFO_UPPER_NAMES.entrySet().stream()
+											.filter(entry -> entry.getValue() != null && entry.getValue().equalsIgnoreCase(ossName) && !entry.getKey().equalsIgnoreCase(ossName))
+											.map(Map.Entry::getKey).collect(Collectors.toSet());
+					if (!ossNickSet.isEmpty()) {
+						bean.setOssNicknames(ossNickSet.toArray(new String[0]));
+					}
+				}
 			}
 		}
 		
