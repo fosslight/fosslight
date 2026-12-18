@@ -1714,22 +1714,38 @@ public class ProjectServiceImpl extends CoTopComponent implements ProjectService
 				}
 			} else {
 				if (!isEmpty(notice.getCompanyNameFull())){
-					notice.setEditCompanyYn(CoConstDef.FLAG_YES);
+					if (!isEmpty(notice.getEditCompanyYn()) && CoConstDef.FLAG_NO.equals(notice.getEditCompanyYn())) {
+						notice.setEditCompanyYn(CoConstDef.FLAG_NO);
+					} else {
+						notice.setEditCompanyYn(CoConstDef.FLAG_YES);
+					}
 					notice.setEditNoticeYn(CoConstDef.FLAG_YES);
 				}
 				
 				if (!isEmpty(notice.getDistributionSiteUrl())){
-					notice.setEditDistributionSiteUrlYn(CoConstDef.FLAG_YES);
+					if (!isEmpty(notice.getEditDistributionSiteUrlYn()) && CoConstDef.FLAG_NO.equals(notice.getEditDistributionSiteUrlYn())) {
+						notice.setEditDistributionSiteUrlYn(CoConstDef.FLAG_NO);
+					} else {
+						notice.setEditDistributionSiteUrlYn(CoConstDef.FLAG_YES);
+					}
 					notice.setEditNoticeYn(CoConstDef.FLAG_YES);
 				}
 				
 				if (!isEmpty(notice.getEmail())){
-					notice.setEditEmailYn(CoConstDef.FLAG_YES);
+					if (!isEmpty(notice.getEditEmailYn()) && CoConstDef.FLAG_NO.equals(notice.getEditEmailYn())) {
+						notice.setEditEmailYn(CoConstDef.FLAG_NO);
+					} else {
+						notice.setEditEmailYn(CoConstDef.FLAG_YES);
+					}
 					notice.setEditNoticeYn(CoConstDef.FLAG_YES);
 				}
 				
 				if (!isEmpty(notice.getAppended())){
-					notice.setEditAppendedYn(CoConstDef.FLAG_YES);
+					if (!isEmpty(notice.getEditAppendedYn()) && CoConstDef.FLAG_NO.equals(notice.getEditAppendedYn())) {
+						notice.setEditAppendedYn(CoConstDef.FLAG_NO);
+					} else {
+						notice.setEditAppendedYn(CoConstDef.FLAG_YES);
+					}
 					notice.setEditNoticeYn(CoConstDef.FLAG_YES);
 				}
 				
