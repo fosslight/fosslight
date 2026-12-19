@@ -656,6 +656,7 @@ public class Project extends ComBean implements Serializable {
 	
 	/** The creator nm. */
 	private String creatorNm;
+	private String creatorId;
 	
 	/** The vulnerability. */
 	private String vulnerability;
@@ -3091,6 +3092,14 @@ public class Project extends ComBean implements Serializable {
 	 */
 	public void setWithoutVerifyYn(String withoutVerifyYn) {
 		this.withoutVerifyYn = withoutVerifyYn;
+	}
+
+	public String getCreatorId() {
+		return creatorId;
+	}
+
+	public void setCreatorId(String creatorId) {
+		this.creatorId = creatorId;
 	}
 
 	/**

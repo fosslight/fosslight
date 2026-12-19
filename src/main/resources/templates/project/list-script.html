@@ -729,7 +729,7 @@ var fn = {
 			contentType : 'application/json',
 			success: function(data){
 				$("#list").jqGrid('saveRow',prjId);
-				$("#list").jqGrid('setCell', prjId, "reviewer", reviewer);
+				$("#list").jqGrid('setCell', prjId, "reviewer", reviewer, null, {title: reviewer || ""});
 				
 				alertify.success([[#{msg.common.success}]]);
 			},
@@ -2340,6 +2340,11 @@ var list = {
             loadonce:false,
 			loadComplete:function(data) {
 				totalRow = data.records;
+				var grid = $(this);
+				(data.rows || []).forEach(function (project) {
+					grid.jqGrid('setCell', project.prjId, 'creator', '', null, {title: project.creatorId || ''});
+					grid.jqGrid('setCell', project.prjId, 'reviewer', '', null, {title: project.reviewer || ''});
+				});
 				lastsel=-1;
 				
 				// color 설정
