@@ -13,7 +13,7 @@ public final class OssApiExampleConstants {
             "{\n"
                     + "  \"list\": [\n"
                     + "    {\n"
-                    + "      \"ossId\": \"1\",\n"
+                    + "      \"ossId\": \"10\",\n"
                     + "      \"ossType\": \"100\",\n"
                     + "      \"ossTypeMap\": {\n"
                     + "        \"Multi\": \"Y\",\n"

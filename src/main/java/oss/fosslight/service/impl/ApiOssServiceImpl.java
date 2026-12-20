@@ -106,7 +106,7 @@ public class ApiOssServiceImpl extends CoTopComponent implements ApiOssService {
         var ossMaster = request.toOssMaster();
         boolean hasCveId = request.getCveId() != null && !request.getCveId().isEmpty();
         boolean hasOssId = (request.getOssVersionId() != null && !request.getOssVersionId().isEmpty())
-                || (request.getOssCommonId() != null && !request.getOssCommonId().isEmpty());
+                || (request.getOssId() != null && !request.getOssId().isEmpty());
         request.setVersionCheck(!hasCveId && !hasOssId);
         var list = apiOssMapper.selectOssList(request);
 
@@ -227,6 +227,7 @@ public class ApiOssServiceImpl extends CoTopComponent implements ApiOssService {
                 }
             }
             oss.setDetectedLicense(detectedNames);
+            oss.setOssId(oss.ossCommonIdValue());
         });
     }
 

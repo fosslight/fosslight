@@ -3,6 +3,7 @@ package oss.fosslight.api.dto;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import lombok.AccessLevel;
 import lombok.Data;
+import lombok.Getter;
 import lombok.Setter;
 import oss.fosslight.common.CommonFunction;
 
@@ -16,6 +17,9 @@ import java.util.stream.Stream;
 @Data
 public class OssDto implements ExcelData {
     String ossId;
+    @Getter(AccessLevel.NONE)
+    @Setter(AccessLevel.NONE)
+    private transient String ossCommonId; // API responses use Gson, which writes non-transient fields.
     String ossType = "";
     @Setter(AccessLevel.NONE)
     Map<String, String> ossTypeMap = new LinkedHashMap<>();
@@ -193,6 +197,14 @@ public class OssDto implements ExcelData {
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public String getImportantNotes() {
         return importantNotes;
+    }
+
+    public void setOssCommonId(String ossCommonId) {
+        this.ossCommonId = ossCommonId;
+    }
+
+    public String ossCommonIdValue() {
+        return ossCommonId;
     }
 
     private List<String> splitNicknames(String source) {

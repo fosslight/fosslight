@@ -404,6 +404,7 @@
     <select id="selectOssList" parameterType="oss.fosslight.api.dto.ListOssDto$Request" resultMap="OssDtoMap">
         SELECT
         T1.OSS_ID
+        , T1.OSS_COMMON_ID
         , T1.OSS_NAME
         , T1.OSS_VERSION
         , T1.LICENSE_DIV
@@ -483,8 +484,8 @@
         <if test="!@oss.fosslight.util.StringUtil@isEmpty(ossVersionId)">
             AND T1.OSS_ID = #{ossVersionId}
         </if>
-        <if test="!@oss.fosslight.util.StringUtil@isEmpty(ossCommonId)">
-            AND T1.OSS_COMMON_ID = #{ossCommonId}
+        <if test="!@oss.fosslight.util.StringUtil@isEmpty(ossId)">
+            AND T1.OSS_COMMON_ID = #{ossId}
         </if>
         <if test="!@oss.fosslight.util.StringUtil@isEmpty(ossVersion)">
             AND (T1.OSS_VERSION = #{ossVersion})
@@ -682,6 +683,7 @@
         SELECT
         #{ossId} AS REF_OSS_ID
         , T1.OSS_ID
+        , T1.OSS_COMMON_ID
         , T1.OSS_NAME
         , T1.OSS_VERSION
         , T1.LICENSE_DIV
