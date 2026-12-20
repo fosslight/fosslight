@@ -1,6 +1,7 @@
 package oss.fosslight.api.dto;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
+import io.swagger.annotations.ApiModelProperty;
 import lombok.AccessLevel;
 import lombok.Data;
 import lombok.Setter;
@@ -15,6 +16,7 @@ import java.util.stream.Stream;
 
 @Data
 public class OssDto implements ExcelData {
+    @ApiModelProperty(value = "OSS Version ID")
     String ossId;
     String ossType = "";
     @Setter(AccessLevel.NONE)
