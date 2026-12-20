@@ -48,6 +48,8 @@ public class ListOssDto {
 
 
         private String cveId;
+        private String ossVersionId;
+        private String ossCommonId;
 
         @Builder.Default
         @Setter(AccessLevel.NONE)

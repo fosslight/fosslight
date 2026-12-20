@@ -61,7 +61,7 @@ public class ApiOssV2Controller extends CoTopComponent {
     protected static final Logger auditLog = LoggerFactory.getLogger("apiaudit");
 
 
-    @ApiOperation(value = "OSS 목록 조회", notes = "OSS 이름, 버전, Download URL 또는 CVE ID로 OSS를 검색합니다.")
+    @ApiOperation(value = "OSS 목록 조회", notes = "OSS 이름, 버전, Download URL, CVE ID, OSS Version ID 또는 OSS Common ID로 OSS를 검색합니다.")
     @ApiResponses({
             @ApiResponse(
                     code = 200,
@@ -85,6 +85,8 @@ public class ApiOssV2Controller extends CoTopComponent {
             @ApiParam(value = "Download Location", required = false) @RequestParam(required = false) String downloadLocation,
             @ApiParam(value = "Download Location Exact Flag (values: Y or N)", required = false) @RequestParam(required = false, defaultValue="Y") String downloadLocationExact,
             @ApiParam(value = "CVE ID", required = false) @RequestParam(required = false) String cveId,
+            @ApiParam(value = "OSS Version ID", required = false) @RequestParam(required = false) String ossVersionId,
+            @ApiParam(value = "OSS Common ID", required = false) @RequestParam(required = false) String ossCommonId,
             @ApiParam(value = "Count Per Page (max: 10000)", required = false)
             @Min(value = 1, message="Input value=${validatedValue}. countPerPage must be larger than {value}") @RequestParam(required = false, defaultValue="10000") int countPerPage,
             @ApiParam(value = "Page", required = false)
@@ -103,6 +105,8 @@ public class ApiOssV2Controller extends CoTopComponent {
                         .ossNameExact(Objects.equals(ossNameExact, "Y"))
                         .urlExact(Objects.equals(downloadLocationExact, "Y"))
                         .cveId(cveId != null ? cveId.trim() : null)
+                        .ossVersionId(ossVersionId != null ? ossVersionId.trim() : null)
+                        .ossCommonId(ossCommonId != null ? ossCommonId.trim() : null)
                         .build();
         ossQuery.setPage(page);
         ossQuery.setCountPerPage(countPerPage);

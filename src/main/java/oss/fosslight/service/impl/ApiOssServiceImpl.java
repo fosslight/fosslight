@@ -105,10 +105,12 @@ public class ApiOssServiceImpl extends CoTopComponent implements ApiOssService {
     private ListOssDto.Result listOss(ListOssDto.Request request, boolean v2Fields) {
         var ossMaster = request.toOssMaster();
         boolean hasCveId = request.getCveId() != null && !request.getCveId().isEmpty();
-        request.setVersionCheck(!hasCveId);
+        boolean hasOssId = (request.getOssVersionId() != null && !request.getOssVersionId().isEmpty())
+                || (request.getOssCommonId() != null && !request.getOssCommonId().isEmpty());
+        request.setVersionCheck(!hasCveId && !hasOssId);
         var list = apiOssMapper.selectOssList(request);
 
-        List<String> multiOssList = hasCveId
+        List<String> multiOssList = hasCveId || hasOssId
                 ? new java.util.ArrayList<>()
                 : ossMapper.selectMultiOssList(ossMaster);
         multiOssList.replaceAll(String::toUpperCase);
