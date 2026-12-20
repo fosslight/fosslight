@@ -48,7 +48,6 @@ public class ListOssDto {
 
 
         private String cveId;
-        private String ossVersionId;
 
         @Builder.Default
         @Setter(AccessLevel.NONE)

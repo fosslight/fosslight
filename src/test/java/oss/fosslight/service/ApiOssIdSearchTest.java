@@ -36,7 +36,7 @@ class ApiOssIdSearchTest {
         OssDto otherVersion = oss("102", "multi-oss", "2.0");
         when(apiOssMapper.selectOssList(any())).thenAnswer(invocation -> {
             ListOssDto.Request query = invocation.getArgument(0);
-            assertThat(query.getOssVersionId()).isEqualTo("101");
+            assertThat(query.getOssId()).isEqualTo("101");
             assertThat(query.getVersionCheck()).isFalse();
             return List.of(version);
         });
@@ -44,7 +44,7 @@ class ApiOssIdSearchTest {
         when(apiOssMapper.selectOssSubList(any())).thenReturn(List.of(version, otherVersion));
 
         ListOssDto.Request request = ListOssDto.Request.builder()
-                .ossVersionId("101")
+                .ossId("101")
                 .build();
         request.setPage(1);
         request.setCountPerPage(100);
@@ -52,7 +52,7 @@ class ApiOssIdSearchTest {
         ListOssDto.Result result = service.listV2Oss(request);
 
         assertThat(result.list).hasSize(1);
-        assertThat(result.list.get(0).getOssId()).isEqualTo("51");
+        assertThat(result.list.get(0).getOssId()).isEqualTo("101");
         assertThat(result.list.get(0).getOssVersionId()).isEqualTo("101");
         verify(apiOssMapper, never()).selectOssSubList(any());
     }
@@ -60,7 +60,6 @@ class ApiOssIdSearchTest {
     private static OssDto oss(String ossId, String ossName, String ossVersion) {
         OssDto oss = new OssDto();
         oss.setOssId(ossId);
-        oss.setOssCommonId("51");
         oss.setOssName(ossName);
         oss.setOssVersion(ossVersion);
         return oss;
