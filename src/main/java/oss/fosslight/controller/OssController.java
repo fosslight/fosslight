@@ -1511,23 +1511,9 @@ public class OssController extends CoTopComponent{
 		return "oss/checkOssLicensePopup";
 	}
 
-	@GetMapping(value = OSS.CHECK_OSS_INFO)
-	public @ResponseBody boolean checkOssInfo(@ModelAttribute OssMaster bean) {
-		if (MapUtils.isEmpty(CoCodeManager.OSS_INFO_UPPER)) {
-	        return false;
-	    }
-	    String key = (bean.getOssName() + "_" + avoidNull(bean.getOssVersion())).toUpperCase();
-	    return CoCodeManager.OSS_INFO_UPPER.containsKey(key);
-	}
-	
 	@SuppressWarnings("unchecked")
 	@GetMapping(value = OSS.CHECK_OSS_LICENSE_AJAX, produces = "text/html; charset=utf-8")
-	public @ResponseBody ResponseEntity<Object> getCheckOssLicenseAjax(
-			HttpServletRequest req, 
-			HttpServletResponse res,
-			@ModelAttribute ProjectIdentification paramBean, 
-			Model model,
-			@PathVariable String targetName) {
+	public @ResponseBody ResponseEntity<Object> getCheckOssLicenseAjax(HttpServletRequest req, HttpServletResponse res, @ModelAttribute ProjectIdentification paramBean, Model model, @PathVariable String targetName) {
 		Map<String, Object> resMap = new HashMap<>();
 		Map<String, Object> map = null;
 		List<ProjectIdentification> result = new ArrayList<ProjectIdentification>();

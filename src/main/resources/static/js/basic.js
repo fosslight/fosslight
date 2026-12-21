@@ -2261,32 +2261,8 @@ function openNVD(cveId) {
     }
 }
 
-function checkOssInfo(ossName, ossVersion, callback) {
-    $.ajax({
-        url: '/oss/checkOssInfo',
-        type: 'GET',
-        data: {
-            ossName: ossName,
-            ossVersion: ossVersion
-        },
-        success: function (isExists) {
-            callback(isExists);
-        },
-        error: function () {
-            alertify.alert('Failed to check open source registration.');
-        }
-    });
-}
-
 function openNVD2(_ossName, _url, _ossVersion, _msg) {
-    checkOssInfo(_ossName, _ossVersion, function(isExists) {
-        if (!isExists) {
-            alertify.alert(_msg, function(){});
-            return;
-        }
-        
-		openVulnerabilityPopup(_ossName, _url);
-    });
+	openVulnerabilityPopup(_ossName, _url);
 }
 
 function openVulnerabilityPopup(_ossName, _url) {
