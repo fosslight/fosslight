@@ -244,7 +244,7 @@ public class ApiProjectV2Controller extends CoTopComponent {
             @ApiResponse(code = 200, message = "수정 성공", response = Map.class, examples = @Example(@ExampleProperty(mediaType = "application/json", value = "{\"success\":true}"))),
             @ApiResponse(code = 400, message = "잘못된 요청 - 파일 누락 또는 파싱 실패\n\n* `The parameter is invalid.`\n* `Error while parsing given file`", examples = @Example(@ExampleProperty(mediaType = "application/json", value = "{\"message\":\"Error while parsing given file\"}"))),
             @ApiResponse(code = 403, message = "프로젝트 수정 권한 없음", examples = @Example(@ExampleProperty(mediaType = "application/json", value = "{\"message\":\"The user does not have edit permissions for Project 123\"}"))),
-            @ApiResponse(code = 413, message = "파일 형식 오류 또는 15MB 이상", examples = @Example(@ExampleProperty(mediaType = "application/json", value = "{\"message\":\"File size exceeded. (Max size: 15MB for oss report, 4GB for packaging file)\"}"))),
+            @ApiResponse(code = 413, message = "파일 형식 오류 또는 50MB 이상", examples = @Example(@ExampleProperty(mediaType = "application/json", value = "{\"message\":\"File size exceeded. (Max size: 50MB for oss report, 4GB for packaging file)\"}"))),
             
     })
     @PostMapping(value = {APIV2.FOSSLIGHT_API_MODEL_UPDATE_UPLOAD_FILE})
