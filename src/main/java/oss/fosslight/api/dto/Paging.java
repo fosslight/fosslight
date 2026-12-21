@@ -16,8 +16,8 @@ public class Paging {
     @Setter(AccessLevel.NONE)
     protected String sort;
 
-    public int getOffset() {
-        return (page - 1) * countPerPage;
+    public long getOffset() {
+        return (long) (page - 1) * countPerPage;
     }
 
     public void setSort(String sort) {

@@ -693,6 +693,18 @@
         INNER JOIN OSS_VERSION OV
         ON OC.OSS_COMMON_ID = OV.OSS_COMMON_ID
         WHERE OV.USE_YN = 'Y'
+        AND EXISTS (
+            SELECT 1
+            FROM OSS_LICENSE_DECLARED LD
+            INNER JOIN LICENSE_MASTER LM
+            ON LD.LICENSE_ID = LM.LICENSE_ID AND LM.USE_YN = 'Y'
+            WHERE LD.OSS_ID = OV.OSS_ID
+        )
+        AND EXISTS (
+            SELECT 1
+            FROM OSS_MASTER_LICENSE_FLAG OMLF
+            WHERE OMLF.OSS_ID = OV.OSS_ID
+        )
         <if test="!@oss.fosslight.util.StringUtil@isEmpty(ossVersion)">
             AND OV.OSS_VERSION = #{ossVersion}
         </if>
