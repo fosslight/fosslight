@@ -10,6 +10,7 @@ import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.security.Permission;
 import java.util.HashMap;
@@ -84,7 +85,17 @@ public class SPDXUtil2 {
 			}
 
 			if (changed) {
-				java.nio.file.Files.write(outFile.toPath(), patched.getBytes(StandardCharsets.UTF_8));
+				// 부분 쓰기 실패로 유효한 변환 결과가 파손되지 않도록 임시 파일에 쓴 뒤 원자적으로 교체한다
+				Path staged = outFile.toPath().resolveSibling(outFile.getName() + ".restore.tmp");
+				java.nio.file.Files.write(staged, patched.getBytes(StandardCharsets.UTF_8));
+				try {
+					java.nio.file.Files.move(staged, outFile.toPath(),
+							java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+							java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+				} catch (java.nio.file.AtomicMoveNotSupportedException e) {
+					java.nio.file.Files.move(staged, outFile.toPath(),
+							java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+				}
 				logger.info("SPDX extractedTexts restored in {}", outputFilePath);
 			}
 		} catch (Exception e) {
@@ -161,9 +172,16 @@ public class SPDXUtil2 {
 		return false;
 	}
 
+	/** 복원 대상 YAML 문서 파싱 허용 한계 (기본 3MB는 복원 텍스트를 채운 뒤 초과할 수 있음) */
+	private static final int YAML_RESTORE_CODE_POINT_LIMIT = 100 * 1024 * 1024;
+
 	private static String replaceYamlExtractedText(String content, String licenseId, String fullText) {
 		try {
-			org.yaml.snakeyaml.Yaml yaml = new org.yaml.snakeyaml.Yaml();
+			// 복원 후 문서가 커지므로 스캐너의 코드포인트 제한을 상향한다 (입력은 자체 생성 파일)
+			org.yaml.snakeyaml.LoaderOptions loaderOptions = new org.yaml.snakeyaml.LoaderOptions();
+			loaderOptions.setCodePointLimit(YAML_RESTORE_CODE_POINT_LIMIT);
+			org.yaml.snakeyaml.Yaml yaml = new org.yaml.snakeyaml.Yaml(
+					new org.yaml.snakeyaml.constructor.Constructor(loaderOptions));
 			Object root = yaml.load(content);
 			if (root == null) {
 				return null;
