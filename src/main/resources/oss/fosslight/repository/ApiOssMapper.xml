@@ -973,6 +973,18 @@
         ORDER BY T1.OSS_ID, T1.OSS_LICENSE_IDX ASC;
     </select>
 
+    <select id="selectOssVersionAliasList" resultType="hashMap">
+        SELECT
+            OSS_ID
+            , OSS_VERSION_ALIAS
+        FROM OSS_VERSION_ALIAS
+        WHERE OSS_ID IN
+        <foreach collection="list" item="_ossId" open="(" close=")" separator=",">
+            #{_ossId}
+        </foreach>
+        ORDER BY OSS_ID, OSS_VERSION_ALIAS
+    </select>
+
     <select id="selectOssDetectedLicenseList" resultType="oss.fosslight.api.dto.LicenseDto">
         SELECT
             T1.OSS_ID

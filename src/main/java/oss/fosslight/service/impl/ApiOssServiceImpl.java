@@ -31,6 +31,7 @@ import javax.annotation.PostConstruct;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -168,6 +169,7 @@ public class ApiOssServiceImpl extends CoTopComponent implements ApiOssService {
             rows = Collections.emptyList();
         }
         addV2OssFields(rows);
+        Map<String, List<String>> versionAliases = loadVersionAliases(rows);
 
         Map<String, OssSearchDto> groups = new LinkedHashMap<>();
         for (String commonId : commonIds) {
@@ -182,7 +184,7 @@ public class ApiOssServiceImpl extends CoTopComponent implements ApiOssService {
                 group = toOssSearchDto(oss);
                 groups.put(oss.getOssCommonId(), group);
             }
-            group.getVersions().add(toOssSearchVersionDto(oss));
+            group.getVersions().add(toOssSearchVersionDto(oss, versionAliases.getOrDefault(oss.getOssId(), Collections.emptyList())));
         }
 
         List<OssSearchDto> list = groups.values().stream()
@@ -206,10 +208,52 @@ public class ApiOssServiceImpl extends CoTopComponent implements ApiOssService {
         return common;
     }
 
-    private static OssSearchVersionDto toOssSearchVersionDto(OssDto oss) {
+    private Map<String, List<String>> loadVersionAliases(List<OssDto> rows) {
+        Map<String, List<String>> aliases = new LinkedHashMap<>();
+        if (rows == null || rows.isEmpty()) {
+            return aliases;
+        }
+        List<String> ossIdList = rows.stream()
+                .map(OssDto::getOssId)
+                .filter(ossId -> ossId != null && !ossId.isEmpty())
+                .distinct()
+                .collect(Collectors.toList());
+        if (ossIdList.isEmpty()) {
+            return aliases;
+        }
+        List<HashMap<String, Object>> aliasRows = apiOssMapper.selectOssVersionAliasList(ossIdList);
+        if (aliasRows == null) {
+            return aliases;
+        }
+        for (HashMap<String, Object> aliasRow : aliasRows) {
+            if (aliasRow == null) {
+                continue;
+            }
+            Object ossIdValue = aliasRow.get("ossId");
+            if (ossIdValue == null) {
+                ossIdValue = aliasRow.get("OSS_ID");
+            }
+            Object aliasValue = aliasRow.get("ossVersionAlias");
+            if (aliasValue == null) {
+                aliasValue = aliasRow.get("OSS_VERSION_ALIAS");
+            }
+            if (ossIdValue == null || aliasValue == null) {
+                continue;
+            }
+            String alias = String.valueOf(aliasValue).trim();
+            if (alias.isEmpty()) {
+                continue;
+            }
+            aliases.computeIfAbsent(String.valueOf(ossIdValue), key -> new ArrayList<>()).add(alias);
+        }
+        return aliases;
+    }
+
+    private static OssSearchVersionDto toOssSearchVersionDto(OssDto oss, List<String> ossVersionAlias) {
         OssSearchVersionDto version = new OssSearchVersionDto();
         version.setOssVersionId(oss.getOssVersionId());
         version.setOssVersion(oss.getOssVersion());
+        version.setOssVersionAlias(ossVersionAlias == null ? new ArrayList<>() : new ArrayList<>(ossVersionAlias));
         version.setOssTypeMap(oss.getOssTypeMap());
         version.setLicenseName(oss.getLicenseName());
         version.setLicenseType(oss.getLicenseType());

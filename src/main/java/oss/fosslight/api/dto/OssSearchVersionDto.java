@@ -14,6 +14,7 @@ import lombok.Data;
 public class OssSearchVersionDto {
 	private String ossVersionId;
 	private String ossVersion;
+	private List<String> ossVersionAlias;
 	private Map<String, String> ossTypeMap;
 	private String licenseName;
 	private String licenseType;

@@ -9,6 +9,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import java.util.HashMap;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
@@ -60,6 +61,10 @@ class ApiOssGroupedSearchTest {
 		});
 		when(apiOssMapper.selectOssLicenseList(any())).thenReturn(List.of());
 		when(apiOssMapper.selectOssDetectedLicenseList(any())).thenReturn(List.of());
+		when(apiOssMapper.selectOssVersionAliasList(any())).thenReturn(List.of(
+				alias(101, "1.0"),
+				alias(101, "v1.0.0")
+		));
 
 		ListOssDto.Request request = ListOssDto.Request.builder()
 				.ossName("sample-oss")
@@ -90,7 +95,17 @@ class ApiOssGroupedSearchTest {
 		assertThat(version.has("obligations")).isFalse();
 		assertThat(version.has("exclude")).isFalse();
 		assertThat(version.get("ossVersionId").asText()).isEqualTo("101");
+		assertThat(version.get("ossVersionAlias").get(0).asText()).isEqualTo("1.0");
+		assertThat(version.get("ossVersionAlias").get(1).asText()).isEqualTo("v1.0.0");
 		assertThat(group.get("versions").get(1).get("ossVersion").asText()).isEqualTo("2.0.0");
+		assertThat(group.get("versions").get(1).get("ossVersionAlias")).isEmpty();
+	}
+
+	private static HashMap<String, Object> alias(int ossId, String ossVersionAlias) {
+		HashMap<String, Object> row = new HashMap<>();
+		row.put("ossId", ossId);
+		row.put("ossVersionAlias", ossVersionAlias);
+		return row;
 	}
 
 	private static OssDto oss(String ossId, String ossCommonId, String ossName, String ossVersion) {

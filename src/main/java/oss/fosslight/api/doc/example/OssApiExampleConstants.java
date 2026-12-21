@@ -68,6 +68,7 @@ public final class OssApiExampleConstants {
                     + "        {\n"
                     + "          \"ossVersionId\": \"1\",\n"
                     + "          \"ossVersion\": \"1.0.0\",\n"
+                    + "          \"ossVersionAlias\": [\"1.0\", \"v1.0.0\"],\n"
                     + "          \"ossTypeMap\": {\n"
                     + "            \"Multi\": \"Y\",\n"
                     + "            \"Dual\": \"N\",\n"
