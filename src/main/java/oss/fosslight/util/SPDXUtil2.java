@@ -9,8 +9,13 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Paths;
 import java.security.Permission;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 import org.apache.poi.ss.usermodel.Workbook;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
@@ -24,6 +29,233 @@ public class SPDXUtil2 {
 	static final Logger logger = LoggerFactory.getLogger("DEFAULT_LOG");
 	public static final String SPREADSHEET_TEMPLATE = "SPDXRdf_2.3.xlsx";
 	public static final String SPREADSHEET_CONTENT_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+
+	/**
+	 * Excel 셀 한계(32,767자)로 잘라서 쓴 extractedText를 원문으로 복원하기 위한
+	 * 라이선스ID(LicenseRef-...) → 전체 원문 맵. Excel 생성 시 채워지고, 변환 후 출력 파일 복원에 사용된다.
+	 */
+	private static final Map<String, String> FULL_EXTRACTED_TEXT_MAP = new ConcurrentHashMap<>();
+
+	public static void putFullExtractedText(String licenseId, String fullText) {
+		if (isEmpty(licenseId) || isEmpty(fullText)) {
+			return;
+		}
+		FULL_EXTRACTED_TEXT_MAP.put(licenseId, fullText);
+	}
+
+	/**
+	 * 변환된 SPDX 출력 파일(json/yaml/rdf/tag)에서 잘린 extractedText를 원문으로 복원한다.
+	 * 복원에 사용된 라이선스 ID는 맵에서 제거한다.
+	 */
+	public static void restoreFullExtractedTexts(String outputFilePath) {
+		if (FULL_EXTRACTED_TEXT_MAP.isEmpty()) {
+			return;
+		}
+		try {
+			File outFile = Paths.get(outputFilePath).toFile();
+			if (!outFile.exists() || outFile.length() <= 0) {
+				return;
+			}
+			byte[] bytes = java.nio.file.Files.readAllBytes(outFile.toPath());
+			String content = new String(bytes, StandardCharsets.UTF_8);
+			String patched = content;
+			boolean changed = false;
+
+			for (Map.Entry<String, String> entry : FULL_EXTRACTED_TEXT_MAP.entrySet()) {
+				if (!patched.contains(entry.getKey())) {
+					continue; // 이 출력 파일에 없는 라이선스 ID
+				}
+				String restored = replaceExtractedText(patched, entry.getKey(), entry.getValue(), outputFilePath);
+				if (restored != null) {
+					patched = restored;
+					FULL_EXTRACTED_TEXT_MAP.remove(entry.getKey());
+					changed = true;
+				}
+			}
+
+			if (changed) {
+				java.nio.file.Files.write(outFile.toPath(), patched.getBytes(StandardCharsets.UTF_8));
+				logger.info("SPDX extractedTexts restored in {}", outputFilePath);
+			}
+		} catch (Exception e) {
+			logger.warn("Failed to restore SPDX extractedTexts: " + e.getMessage(), e);
+		}
+	}
+
+	/**
+	 * SPDX 출력 파일에서 licenseId의 extractedText(잘린 값)를 원문으로 교체한다.
+	 * 파일 확장자로 포맷을 판별해 단일 분기만 실행한다 (json/yaml/rdf.xml/rdf/tag).
+	 */
+	private static String replaceExtractedText(String content, String licenseId, String fullText, String fileName) {
+		String nameLower = fileName.toLowerCase();
+		if (nameLower.endsWith(".json")) {
+			return replaceJsonExtractedText(content, licenseId, fullText);
+		}
+		if (nameLower.endsWith(".yaml") || nameLower.endsWith(".yml")) {
+			return replaceYamlExtractedText(content, licenseId, fullText);
+		}
+		if (nameLower.endsWith(".rdf") || nameLower.endsWith(".rdf.xml") || nameLower.endsWith(".xml")) {
+			return replaceRdfExtractedText(content, licenseId, fullText);
+		}
+		if (nameLower.endsWith(".tag") || nameLower.endsWith(".spdx")) {
+			return replaceTagExtractedText(content, licenseId, fullText);
+		}
+		return null;
+	}
+
+	private static String replaceJsonExtractedText(String content, String licenseId, String fullText) {
+		try {
+			// JSON 전체를 stringify하는 대신, 트리 구조에서 extractedText만 치환 후 stringified 형태로 유지
+			// 문자열 수준 처리: "licenseId":"LicenseRef-X" ... "extractedText" : "<잘린 값>"
+			com.fasterxml.jackson.databind.ObjectMapper mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+			com.fasterxml.jackson.databind.JsonNode root = mapper.readTree(content);
+			boolean hit = replaceJsonNode(root, licenseId, fullText);
+			if (!hit) {
+				return null;
+			}
+			return mapper.writeValueAsString(root);
+		} catch (Exception e) {
+			logger.warn("JSON extractedText restore failed: " + e.getMessage());
+			return null;
+		}
+	}
+
+	private static boolean replaceJsonNode(com.fasterxml.jackson.databind.JsonNode node, String licenseId, String fullText) {
+		if (node.isObject()) {
+			boolean match = false;
+			com.fasterxml.jackson.databind.JsonNode idNode = node.get("licenseId");
+			if (idNode != null && idNode.isTextual() && licenseId.equals(idNode.asText())) {
+				com.fasterxml.jackson.databind.JsonNode textNode = node.get("extractedText");
+				if (textNode != null && textNode.isTextual()) {
+					match = true;
+				}
+			}
+			if (match) {
+				((com.fasterxml.jackson.databind.node.ObjectNode) node).put("extractedText", fullText);
+				return true;
+			}
+			java.util.Iterator<com.fasterxml.jackson.databind.JsonNode> it = node.elements();
+			while (it.hasNext()) {
+				if (replaceJsonNode(it.next(), licenseId, fullText)) {
+					return true;
+				}
+			}
+		} else if (node.isArray()) {
+			java.util.Iterator<com.fasterxml.jackson.databind.JsonNode> it = node.elements();
+			while (it.hasNext()) {
+				if (replaceJsonNode(it.next(), licenseId, fullText)) {
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
+	private static String replaceYamlExtractedText(String content, String licenseId, String fullText) {
+		try {
+			org.yaml.snakeyaml.Yaml yaml = new org.yaml.snakeyaml.Yaml();
+			Object root = yaml.load(content);
+			if (root == null) {
+				return null;
+			}
+			boolean[] hit = new boolean[1];
+			walkAndReplaceYaml(root, licenseId, fullText, hit);
+			if (!hit[0]) {
+				return null;
+			}
+			// 재직렬화 시 키 순서 유지
+		    org.yaml.snakeyaml.DumperOptions options = new org.yaml.snakeyaml.DumperOptions();
+		    options.setDefaultFlowStyle(org.yaml.snakeyaml.DumperOptions.FlowStyle.BLOCK);
+		    return yaml.dump(root);
+		} catch (Exception e) {
+			logger.warn("YAML extractedText restore failed: " + e.getMessage());
+			return null;
+		}
+	}
+
+	@SuppressWarnings("unchecked")
+	private static void walkAndReplaceYaml(Object node, String licenseId, String fullText, boolean[] hit) {
+		if (hit[0]) {
+			return;
+		}
+		if (node instanceof Map) {
+			Map<String, Object> map = (Map<String, Object>) node;
+			Object idVal = map.get("licenseId");
+			if (licenseId.equals(String.valueOf(idVal)) && map.containsKey("extractedText")) {
+				map.put("extractedText", fullText);
+				hit[0] = true;
+				return;
+			}
+			for (Object v : map.values().toArray()) {
+				walkAndReplaceYaml(v, licenseId, fullText, hit);
+			}
+		} else if (node instanceof List) {
+			for (Object v : ((List<Object>) node).toArray()) {
+				walkAndReplaceYaml(v, licenseId, fullText, hit);
+			}
+		}
+	}
+
+	private static String replaceRdfExtractedText(String content, String licenseId, String fullText) {
+		// RDF: <spdx:ExtractedLicensingInfo rdf:about="...#LicenseRef-X"><spdx:licenseId>...</spdx:licenseId>
+		//      <spdx:extractedText>...</spdx:extractedText>
+		try {
+			javax.xml.parsers.DocumentBuilderFactory dbf = javax.xml.parsers.DocumentBuilderFactory.newInstance();
+			dbf.setNamespaceAware(true);
+			javax.xml.parsers.DocumentBuilder db = dbf.newDocumentBuilder();
+			org.w3c.dom.Document doc = db.parse(new org.xml.sax.InputSource(new java.io.StringReader(content)));
+
+			org.w3c.dom.NodeList nodes = doc.getElementsByTagNameNS("*", "ExtractedLicensingInfo");
+			org.w3c.dom.NodeList ids = doc.getElementsByTagNameNS("*", "licenseId");
+			org.w3c.dom.NodeList texts = doc.getElementsByTagNameNS("*", "extractedText");
+			for (int i = 0; i < ids.getLength(); i++) {
+				if (licenseId.equals(ids.item(i).getTextContent()) && i < texts.getLength()) {
+					texts.item(i).setTextContent(fullText);
+					javax.xml.transform.Transformer t = javax.xml.transform.TransformerFactory.newInstance().newTransformer();
+					java.io.StringWriter sw = new java.io.StringWriter();
+					t.transform(new javax.xml.transform.dom.DOMSource(doc), new javax.xml.transform.stream.StreamResult(sw));
+					return sw.toString();
+				}
+			}
+			return null;
+		} catch (Exception e) {
+			logger.warn("RDF extractedText restore failed: " + e.getMessage());
+			return null;
+		}
+	}
+
+	private static String replaceTagExtractedText(String content, String licenseId, String fullText) {
+		// TAG: <text> 단위 블록. LicenseRef-X 라이선스 정의 블록 내 LicenseText: <text>...</text>
+		try {
+			int blockStart = content.indexOf("<text>" + licenseId + (char) 0); // TAG 규격: license 블록 시작
+			// 안전한 파싱: licenseId 정의 위치를 찾아 블록 내 LicenseText/extractedText 교체
+			// TAG 규격 상 라이선스 정의 블록은 "LicenseID: LicenseRef-X" 라인으로 시작
+			java.util.regex.Pattern blockPat = java.util.regex.Pattern.compile(
+					"LicenseID:\\s*" + java.util.regex.Pattern.quote(licenseId) + "(.*?)LicenseName:", java.util.regex.Pattern.DOTALL);
+			java.util.regex.Matcher m = blockPat.matcher(content);
+			if (!m.find()) {
+				return null;
+			}
+			int blockStartIdx = m.start();
+			int licenseTextRelIdx = content.indexOf("LicenseText:", m.start());
+			if (licenseTextRelIdx < 0 || licenseTextRelIdx > blockStartIdx + m.group(1).length() + 100) {
+				return null;
+			}
+			int textStart = content.indexOf("<text>", licenseTextRelIdx);
+			int textEnd = content.indexOf("</text>", textStart);
+			if (textStart < 0 || textEnd < 0) {
+				return null;
+			}
+			return content.substring(0, textStart + "<text>".length()) + fullText + content.substring(textEnd);
+		} catch (Exception e) {
+			logger.warn("TAG extractedText restore failed: " + e.getMessage());
+			return null;
+		}
+	}
+
+	private static boolean isEmpty(String s) {
+		return s == null || s.isEmpty();
+	}
 
 	public static Workbook openSpreadsheetTemplate() throws IOException {
 		return openSpreadsheetTemplate(CommonFunction.emptyCheckProperty("export.template.path", "/template"));

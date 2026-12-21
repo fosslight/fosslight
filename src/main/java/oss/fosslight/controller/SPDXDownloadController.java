@@ -97,6 +97,7 @@ public class SPDXDownloadController extends CoTopComponent {
 					rdfFullPath += FilenameUtils.getBaseName(sheetFile.getLogiNm())+".rdf";
 					
 					SPDXUtil2.convert(prjId, sheetFullPath, rdfFullPath);
+					SPDXUtil2.restoreFullExtractedTexts(rdfFullPath);
 					
 					downloadId = fileService.registFileDownload(sheetFile.getLogiPath(), FilenameUtils.getBaseName(sheetFile.getOrigNm())+".rdf", FilenameUtils.getBaseName(sheetFile.getLogiNm())+".rdf");
 					
@@ -144,6 +145,7 @@ public class SPDXDownloadController extends CoTopComponent {
 					tagFullPath += FilenameUtils.getBaseName(sheetFile.getLogiNm())+".tag";
 					
 					SPDXUtil2.convert(prjId, sheetFullPath, tagFullPath);
+					SPDXUtil2.restoreFullExtractedTexts(tagFullPath);
 					
 					downloadId = fileService.registFileDownload(sheetFile.getLogiPath(), FilenameUtils.getBaseName(sheetFile.getOrigNm())+".tag", FilenameUtils.getBaseName(sheetFile.getLogiNm())+".tag");
 					
@@ -189,6 +191,7 @@ public class SPDXDownloadController extends CoTopComponent {
 					jsonFullPath += FilenameUtils.getBaseName(sheetFile.getLogiNm()) + ".json";
 
 					SPDXUtil2.convert(prjId, sheetFullPath, jsonFullPath);
+					SPDXUtil2.restoreFullExtractedTexts(jsonFullPath);
 
 					downloadId = fileService.registFileDownload(sheetFile.getLogiPath(), FilenameUtils.getBaseName(sheetFile.getOrigNm()) + ".json", FilenameUtils.getBaseName(sheetFile.getLogiNm()) + ".json");
 
@@ -234,6 +237,7 @@ public class SPDXDownloadController extends CoTopComponent {
 					yamlFullPath += FilenameUtils.getBaseName(sheetFile.getLogiNm()) + ".yaml";
 
 					SPDXUtil2.convert(prjId, sheetFullPath, yamlFullPath);
+					SPDXUtil2.restoreFullExtractedTexts(yamlFullPath);
 
 					downloadId = fileService.registFileDownload(sheetFile.getLogiPath(), FilenameUtils.getBaseName(sheetFile.getOrigNm()) + ".yaml", FilenameUtils.getBaseName(sheetFile.getLogiNm()) + ".yaml");
 
@@ -322,6 +326,7 @@ public class SPDXDownloadController extends CoTopComponent {
 				rdfFullPath += FilenameUtils.getBaseName(sheetFile.getLogiNm())+".rdf";
 				
 				SPDXUtil2.convert(prjId, sheetFullPath, rdfFullPath);
+				SPDXUtil2.restoreFullExtractedTexts(rdfFullPath);
 				
 				downloadId = fileService.registFileDownload(sheetFile.getLogiPath(), FilenameUtils.getBaseName(sheetFile.getOrigNm())+".rdf", 
 						FilenameUtils.getBaseName(sheetFile.getLogiNm())+".rdf");
@@ -361,6 +366,7 @@ public class SPDXDownloadController extends CoTopComponent {
 				tagFullPath += FilenameUtils.getBaseName(sheetFile.getLogiNm())+".tag";
 				
 				SPDXUtil2.convert(prjId, sheetFullPath, tagFullPath);
+				SPDXUtil2.restoreFullExtractedTexts(tagFullPath);
 				
 				downloadId = fileService.registFileDownload(sheetFile.getLogiPath(), FilenameUtils.getBaseName(sheetFile.getOrigNm())+".tag", 
 						FilenameUtils.getBaseName(sheetFile.getLogiNm())+".tag");
@@ -398,6 +404,7 @@ public class SPDXDownloadController extends CoTopComponent {
 				jsonFullPath += FilenameUtils.getBaseName(sheetFile.getLogiNm()) + ".json";
 
 				SPDXUtil2.convert(prjId, sheetFullPath, jsonFullPath);
+				SPDXUtil2.restoreFullExtractedTexts(jsonFullPath);
 
 				downloadId = fileService.registFileDownload(sheetFile.getLogiPath(), FilenameUtils.getBaseName(sheetFile.getOrigNm()) + ".json",
 						FilenameUtils.getBaseName(sheetFile.getLogiNm()) + ".json");
@@ -435,6 +442,7 @@ public class SPDXDownloadController extends CoTopComponent {
 				yamlFullPath += FilenameUtils.getBaseName(sheetFile.getLogiNm()) + ".yaml";
 
 				SPDXUtil2.convert(prjId, sheetFullPath, yamlFullPath);
+				SPDXUtil2.restoreFullExtractedTexts(yamlFullPath);
 
 				downloadId = fileService.registFileDownload(sheetFile.getLogiPath(), FilenameUtils.getBaseName(sheetFile.getOrigNm()) + ".yaml",
 						FilenameUtils.getBaseName(sheetFile.getLogiNm()) + ".yaml");
