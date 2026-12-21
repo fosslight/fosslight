@@ -149,6 +149,39 @@ class SpdxExtractedTextRestoreTest {
 				.isEqualTo("short");
 	}
 
+	@Test
+	void restoresCorrectRdfElementWhenAnEarlierLicenseOmitsExtractedText() throws Exception {
+		String truncated = FULL_TEXT.substring(0, 32762);
+		// 앞 라이선스는 extractedText 없이 licenseId만 있음 → 목록 인덱스로 짝짓으면 밀림
+		String rdf = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+				+ "<rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\" "
+				+ "xmlns:spdx=\"http://spdx.org/rdf/terms#\">\n"
+				+ "  <spdx:ExtractedLicensingInfo>\n"
+				+ "    <spdx:licenseId>LicenseRef-Other</spdx:licenseId>\n"
+				+ "  </spdx:ExtractedLicensingInfo>\n"
+				+ "  <spdx:ExtractedLicensingInfo>\n"
+				+ "    <spdx:licenseId>" + LICENSE_ID + "</spdx:licenseId>\n"
+				+ "    <spdx:extractedText>" + truncated + "</spdx:extractedText>\n"
+				+ "  </spdx:ExtractedLicensingInfo>\n"
+				+ "</rdf:RDF>\n";
+		Path out = tempDir.resolve("doc.rdf");
+		Files.write(out, rdf.getBytes(StandardCharsets.UTF_8));
+
+		SPDXUtil2.putFullExtractedText(LICENSE_ID, FULL_TEXT);
+		SPDXUtil2.restoreFullExtractedTexts(out.toString());
+		SPDXUtil2.clearFullExtractedTexts();
+
+		String result = new String(Files.readAllBytes(out), StandardCharsets.UTF_8);
+		assertThat(result).contains(FULL_TEXT);
+		javax.xml.parsers.DocumentBuilderFactory dbf = javax.xml.parsers.DocumentBuilderFactory.newInstance();
+		dbf.setNamespaceAware(true);
+		org.w3c.dom.Document doc = dbf.newDocumentBuilder().parse(out.toFile());
+		org.w3c.dom.NodeList ids = doc.getElementsByTagNameNS("*", "licenseId");
+		assertThat(ids.getLength()).isEqualTo(2);
+		// LicenseRef-Other 요소는 건드리지 않아야 한다 (여기선 텍스트 자체가 없음으로 확인)
+		assertThat(result).contains("<spdx:licenseId>LicenseRef-Other</spdx:licenseId>");
+	}
+
 	private String quotedYaml(String s) {
 		return "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"")
 				.replace("\n", "\\n") + "\"";

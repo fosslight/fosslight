@@ -215,12 +215,31 @@ public class SPDXUtil2 {
 			javax.xml.parsers.DocumentBuilder db = dbf.newDocumentBuilder();
 			org.w3c.dom.Document doc = db.parse(new org.xml.sax.InputSource(new java.io.StringReader(content)));
 
+			// 인덱스 기반 짝짓기 대신 각 ExtractedLicensingInfo 요소 내부에서
+			// licenseId/extractedText 자식을 함께 찾아 교체한다 (extractedText가 생략된
+			// 요소가 있으면 목록 인덱스가 밀려 다른 라이선스를 건드릴 수 있음)
 			org.w3c.dom.NodeList nodes = doc.getElementsByTagNameNS("*", "ExtractedLicensingInfo");
-			org.w3c.dom.NodeList ids = doc.getElementsByTagNameNS("*", "licenseId");
-			org.w3c.dom.NodeList texts = doc.getElementsByTagNameNS("*", "extractedText");
-			for (int i = 0; i < ids.getLength(); i++) {
-				if (licenseId.equals(ids.item(i).getTextContent()) && i < texts.getLength()) {
-					texts.item(i).setTextContent(fullText);
+			for (int i = 0; i < nodes.getLength(); i++) {
+				org.w3c.dom.Node element = nodes.item(i);
+				if (!(element instanceof org.w3c.dom.Element)) {
+					continue;
+				}
+				org.w3c.dom.NodeList children = element.getChildNodes();
+				org.w3c.dom.Node extractedTextNode = null;
+				boolean idMatches = false;
+				for (int j = 0; j < children.getLength(); j++) {
+					org.w3c.dom.Node child = children.item(j);
+					if (!(child instanceof org.w3c.dom.Element)) {
+						continue;
+					}
+					if ("licenseId".equals(child.getLocalName()) && licenseId.equals(child.getTextContent())) {
+						idMatches = true;
+					} else if ("extractedText".equals(child.getLocalName())) {
+						extractedTextNode = child;
+					}
+				}
+				if (idMatches && extractedTextNode != null) {
+					extractedTextNode.setTextContent(fullText);
 					javax.xml.transform.Transformer t = javax.xml.transform.TransformerFactory.newInstance().newTransformer();
 					java.io.StringWriter sw = new java.io.StringWriter();
 					t.transform(new javax.xml.transform.dom.DOMSource(doc), new javax.xml.transform.stream.StreamResult(sw));
