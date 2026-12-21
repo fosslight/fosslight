@@ -275,6 +275,9 @@ public class SPDXDownloadController extends CoTopComponent {
 			log.error(e.getMessage(), e);
 			
 			return makeJsonResponseHeader(false, e.getMessage());
+		} finally {
+			// 잘림 복원용 원문 보관 정리 (요청 단위)
+			SPDXUtil2.clearFullExtractedTexts();
 		}
 
 		return makeJsonResponseHeader(downloadId);
@@ -472,6 +475,9 @@ public class SPDXDownloadController extends CoTopComponent {
 			log.error(e.getMessage(), e);
 			
 			return makeJsonResponseHeader(false, e.getMessage());
+		} finally {
+			// 잘림 복원용 원문 보관 정리 (요청 단위)
+			SPDXUtil2.clearFullExtractedTexts();
 		}
 
 		return makeJsonResponseHeader(downloadId);

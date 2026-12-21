@@ -15,7 +15,6 @@ import java.security.Permission;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 
 import org.apache.poi.ss.usermodel.Workbook;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
@@ -32,23 +31,35 @@ public class SPDXUtil2 {
 
 	/**
 	 * Excel 셀 한계(32,767자)로 잘라서 쓴 extractedText를 원문으로 복원하기 위한
-	 * 라이선스ID(LicenseRef-...) → 전체 원문 맵. Excel 생성 시 채워지고, 변환 후 출력 파일 복원에 사용된다.
+	 * 라이선스ID(LicenseRef-...) → 전체 원문 맵.
+	 * 요청(ThreadLocal) 단위로 소유되어, 동시 요청 간에 원문이 서로 섞이거나 제거되지 않는다.
+	 * Excel 생성 시 채워지고, 변환 후 출력 파일 복원에 사용되며 요청 종료 시 clear해야 한다.
 	 */
-	private static final Map<String, String> FULL_EXTRACTED_TEXT_MAP = new ConcurrentHashMap<>();
+	private static final ThreadLocal<Map<String, String>> FULL_EXTRACTED_TEXT_MAP =
+			ThreadLocal.withInitial(HashMap::new);
 
 	public static void putFullExtractedText(String licenseId, String fullText) {
 		if (isEmpty(licenseId) || isEmpty(fullText)) {
 			return;
 		}
-		FULL_EXTRACTED_TEXT_MAP.put(licenseId, fullText);
+		FULL_EXTRACTED_TEXT_MAP.get().put(licenseId, fullText);
+	}
+
+	/**
+	 * 보관된 전체 원문을 제거한다. 해당 SPDX 내보내기 요청이 모든 포맷 생성을 마쳤을 때 호출한다.
+	 * (스레드풀 재사용 시 다음 요청으로 데이터가 유출되지 않도록 정리)
+	 */
+	public static void clearFullExtractedTexts() {
+		FULL_EXTRACTED_TEXT_MAP.remove();
 	}
 
 	/**
 	 * 변환된 SPDX 출력 파일(json/yaml/rdf/tag)에서 잘린 extractedText를 원문으로 복원한다.
-	 * 복원에 사용된 라이선스 ID는 맵에서 제거한다.
+	 * 하나의 요청에서 여러 포맷을 생성할 수 있으므로 엔트리는 제거하지 않고 유지한다.
 	 */
 	public static void restoreFullExtractedTexts(String outputFilePath) {
-		if (FULL_EXTRACTED_TEXT_MAP.isEmpty()) {
+		Map<String, String> fullTextMap = FULL_EXTRACTED_TEXT_MAP.get();
+		if (fullTextMap.isEmpty()) {
 			return;
 		}
 		try {
@@ -61,14 +72,13 @@ public class SPDXUtil2 {
 			String patched = content;
 			boolean changed = false;
 
-			for (Map.Entry<String, String> entry : FULL_EXTRACTED_TEXT_MAP.entrySet()) {
+			for (Map.Entry<String, String> entry : fullTextMap.entrySet()) {
 				if (!patched.contains(entry.getKey())) {
 					continue; // 이 출력 파일에 없는 라이선스 ID
 				}
 				String restored = replaceExtractedText(patched, entry.getKey(), entry.getValue(), outputFilePath);
 				if (restored != null) {
 					patched = restored;
-					FULL_EXTRACTED_TEXT_MAP.remove(entry.getKey());
 					changed = true;
 				}
 			}

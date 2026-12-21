@@ -2301,6 +2301,9 @@ public class VerificationServiceImpl extends CoTopComponent implements Verificat
 				log.error(e.getMessage(), e);
 			}
 		}
+
+		// 잘림 복원용 원문 보관 정리 (요청 단위)
+		SPDXUtil2.clearFullExtractedTexts();
 	}
 	
 	@Override
