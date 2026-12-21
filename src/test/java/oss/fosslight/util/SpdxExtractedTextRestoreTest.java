@@ -182,6 +182,28 @@ class SpdxExtractedTextRestoreTest {
 		assertThat(result).contains("<spdx:licenseId>LicenseRef-Other</spdx:licenseId>");
 	}
 
+	@Test
+	void restoresTruncatedExtractedTextInTag() throws Exception {
+		String truncated = FULL_TEXT.substring(0, 32762);
+		String tag = "SPDXVersion: SPDX-2.3\n"
+				+ "LicenseID: LicenseRef-Other\n"
+				+ "ExtractedText: <text>other license</text>\n"
+				+ "\n"
+				+ "LicenseID: " + LICENSE_ID + "\n"
+				+ "ExtractedText: <text>" + truncated + "</text>\n";
+		Path out = tempDir.resolve("doc.tag");
+		Files.write(out, tag.getBytes(StandardCharsets.UTF_8));
+
+		SPDXUtil2.putFullExtractedText(LICENSE_ID, FULL_TEXT);
+		SPDXUtil2.restoreFullExtractedTexts(out.toString());
+		SPDXUtil2.clearFullExtractedTexts();
+
+		String result = new String(Files.readAllBytes(out), StandardCharsets.UTF_8);
+		assertThat(result).contains(FULL_TEXT);
+		// 다른 라이선스의 ExtractedText는 그대로여야 한다
+		assertThat(result).contains("<text>other license</text>");
+	}
+
 	private String quotedYaml(String s) {
 		return "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"")
 				.replace("\n", "\\n") + "\"";

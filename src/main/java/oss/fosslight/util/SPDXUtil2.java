@@ -254,23 +254,27 @@ public class SPDXUtil2 {
 	}
 
 	private static String replaceTagExtractedText(String content, String licenseId, String fullText) {
-		// TAG: <text> 단위 블록. LicenseRef-X 라이선스 정의 블록 내 LicenseText: <text>...</text>
+		// TAG 규격: 라이선스 정의 블록은 "LicenseID: LicenseRef-X" 라인으로 시작하고,
+		// 추출 텍스트는 "ExtractedText: <text>...</text>" (SPDX 2.3, Other Licensing Information Detected)
 		try {
-			int blockStart = content.indexOf("<text>" + licenseId + (char) 0); // TAG 규격: license 블록 시작
-			// 안전한 파싱: licenseId 정의 위치를 찾아 블록 내 LicenseText/extractedText 교체
-			// TAG 규격 상 라이선스 정의 블록은 "LicenseID: LicenseRef-X" 라인으로 시작
 			java.util.regex.Pattern blockPat = java.util.regex.Pattern.compile(
-					"LicenseID:\\s*" + java.util.regex.Pattern.quote(licenseId) + "(.*?)LicenseName:", java.util.regex.Pattern.DOTALL);
+					"LicenseID:\\s*" + java.util.regex.Pattern.quote(licenseId) + "\\b", java.util.regex.Pattern.CASE_INSENSITIVE);
 			java.util.regex.Matcher m = blockPat.matcher(content);
 			if (!m.find()) {
 				return null;
 			}
-			int blockStartIdx = m.start();
-			int licenseTextRelIdx = content.indexOf("LicenseText:", m.start());
-			if (licenseTextRelIdx < 0 || licenseTextRelIdx > blockStartIdx + m.group(1).length() + 100) {
+			// 이 라이선스 정의 블록 내(다음 LicenseID 정의 전)의 ExtractedText 섹션을 찾는다
+			int nextBlockIdx = -1;
+			java.util.regex.Matcher next = java.util.regex.Pattern
+					.compile("LicenseID:\\s*\\S+", java.util.regex.Pattern.CASE_INSENSITIVE).matcher(content);
+			if (next.find(m.end())) {
+				nextBlockIdx = next.start();
+			}
+			int extractedTextIdx = content.indexOf("ExtractedText:", m.end());
+			if (extractedTextIdx < 0 || (nextBlockIdx >= 0 && extractedTextIdx >= nextBlockIdx)) {
 				return null;
 			}
-			int textStart = content.indexOf("<text>", licenseTextRelIdx);
+			int textStart = content.indexOf("<text>", extractedTextIdx);
 			int textEnd = content.indexOf("</text>", textStart);
 			if (textStart < 0 || textEnd < 0) {
 				return null;
