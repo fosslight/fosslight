@@ -33,6 +33,10 @@ public interface ApiOssMapper {
 
     List<OssDto> selectOssList(ListOssDto.Request query);
 
+	List<String> selectOssSearchCommonIds(ListOssDto.Request query);
+
+	int countOssSearchCommonIds(ListOssDto.Request query);
+
 	List<OssDto> selectOssSubList(OssMaster query);
 
 	List<LicenseDto> selectOssLicenseList(List<String> ossIdList);

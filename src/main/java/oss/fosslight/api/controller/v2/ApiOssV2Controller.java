@@ -19,6 +19,7 @@ import oss.fosslight.api.annotation.InternalApi;
 import oss.fosslight.api.doc.example.OssApiExampleConstants;
 import oss.fosslight.api.dto.ListLicenseDto;
 import oss.fosslight.api.dto.ListOssDto;
+import oss.fosslight.api.dto.ListOssSearchDto;
 import oss.fosslight.api.service.RestResponseService;
 import oss.fosslight.common.CoCodeManager;
 import oss.fosslight.common.CoConstDef;
@@ -32,7 +33,10 @@ import oss.fosslight.service.OssService;
 import oss.fosslight.service.RefineOssService;
 import oss.fosslight.service.T2UserService;
 
+import javax.validation.constraints.Max;
 import javax.validation.constraints.Min;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -114,6 +118,71 @@ public class ApiOssV2Controller extends CoTopComponent {
             map.list.forEach(oss -> oss.setExclude(null));
         }
         return ResponseEntity.ok(map);
+    }
+
+    @InternalApi
+    @ApiOperation(value = "OSS 조회", notes = "OSS Name, OSS Version, OSS Common ID, OSS Version ID로 OSS를 검색합니다. ossNameExact 기본값은 true이며 완전 일치로 검색합니다. ossVersion, ossCommonId, ossVersionId는 완전 일치로만 검색합니다. ossCommonId와 ossVersionId는 여러 값을 입력할 수 있습니다. 결과는 OSS Common ID별로 그룹핑하며, OSS Common 정보는 versions에 반복하지 않습니다. page와 countPerPage는 OSS Common ID 기준으로 적용합니다.")
+    @ApiResponses({
+            @ApiResponse(
+                    code = 200,
+                    message = "성공",
+                    response = ListOssSearchDto.Result.class,
+                    examples = @Example(value = @ExampleProperty(mediaType = "application/json",
+                            value = OssApiExampleConstants.OSS_GROUPED_SEARCH_SUCCESS_EXAMPLE))
+            ),
+            @ApiResponse(
+                    code = 400,
+                    message = "잘못된 요청 - countPerPage/page 검증 실패\n\n",
+                    examples = @Example(value = @ExampleProperty(mediaType = "application/json", value = "{\"message\": \"Input value=0. countPerPage must be larger than 1\"}"))
+            )
+    })
+    @GetMapping(value = {APIV2.FOSSLIGHT_API_OSS_GROUPED_SEARCH})
+    public ResponseEntity<ListOssSearchDto.Result> searchOss(
+            @ApiParam(hidden = true) @RequestHeader String authorization,
+            @ApiParam(value = "OSS Name") @RequestParam(required = false) String ossName,
+            @ApiParam(value = "OSS Name Exact Match (true: exact, false: partial)", defaultValue = "true")
+            @RequestParam(required = false, defaultValue = "true") boolean ossNameExact,
+            @ApiParam(value = "OSS Version (exact match)") @RequestParam(required = false) String ossVersion,
+            @ApiParam(value = "OSS Common ID (exact match, multiple values allowed)") @RequestParam(required = false) String[] ossCommonId,
+            @ApiParam(value = "OSS Version ID (exact match, multiple values allowed)") @RequestParam(required = false) String[] ossVersionId,
+            @ApiParam(value = "Count Per Page (max: 1000)", required = false)
+            @Min(value = 1, message = "Input value=${validatedValue}. countPerPage must be larger than {value}")
+            @Max(value = 1000, message = "Input value=${validatedValue}. countPerPage must be smaller than or equal to {value}")
+            @RequestParam(required = false, defaultValue = "100") int countPerPage,
+            @ApiParam(value = "Page", required = false)
+            @Min(value = 1, message = "Input value=${validatedValue}. page must be larger than {value}")
+            @RequestParam(required = false, defaultValue = "1") int page) {
+        T2Users userInfo = userService.checkApiUserAuth(authorization);
+        auditLog.info("AUDIT event=API_ACCESS method=GET api=/api/v2{} actor={}",
+                APIV2.FOSSLIGHT_API_OSS_GROUPED_SEARCH, userInfo.getUserId());
+
+        ListOssDto.Request ossQuery = ListOssDto.Request.builder()
+                .ossName(ossName)
+                .ossVersion(ossVersion)
+                .ossNameExact(ossNameExact)
+                .ossCommonIds(splitValues(ossCommonId))
+                .ossIds(splitValues(ossVersionId))
+                .build();
+        ossQuery.setPage(page);
+        ossQuery.setCountPerPage(countPerPage);
+        return ResponseEntity.ok(apiOssService.searchV2Oss(ossQuery));
+    }
+
+    private static List<String> splitValues(String[] values) {
+        List<String> result = new ArrayList<>();
+        if (values == null) {
+            return result;
+        }
+        for (String value : values) {
+            if (value == null) {
+                continue;
+            }
+            Arrays.stream(value.split(","))
+                    .map(String::trim)
+                    .filter(item -> !item.isEmpty())
+                    .forEach(result::add);
+        }
+        return result;
     }
 
 

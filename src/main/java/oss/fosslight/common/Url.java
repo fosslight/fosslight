@@ -1023,6 +1023,9 @@ public final class Url {
 			/** API OSS List 조회 */
 			public static final String FOSSLIGHT_API_OSS_SEARCH				= "/oss";
 
+			/** API OSS grouped search */
+			public static final String FOSSLIGHT_API_OSS_GROUPED_SEARCH		= "/oss/search";
+
 			/** API OSS List 조회 */
 			public static final String FOSSLIGHT_API_OSS_REGISTER				= "/oss";
 			
