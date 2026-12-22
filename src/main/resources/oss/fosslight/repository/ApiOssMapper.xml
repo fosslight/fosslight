@@ -404,6 +404,7 @@
     <select id="selectOssList" parameterType="oss.fosslight.api.dto.ListOssDto$Request" resultMap="OssDtoMap">
         SELECT
         T1.OSS_ID
+        , T1.OSS_COMMON_ID
         , T1.OSS_NAME
         , T1.OSS_VERSION
         , T1.LICENSE_DIV
@@ -482,6 +483,18 @@
         /*검색 쿼리 시작*/
         <if test="!@oss.fosslight.util.StringUtil@isEmpty(ossId)">
             AND T1.OSS_ID = #{ossId}
+        </if>
+        <if test="ossIds != null and ossIds.size() > 0">
+            AND T1.OSS_ID IN
+            <foreach collection="ossIds" item="id" open="(" close=")" separator=",">
+                #{id}
+            </foreach>
+        </if>
+        <if test="ossCommonIds != null and ossCommonIds.size() > 0">
+            AND T1.OSS_COMMON_ID IN
+            <foreach collection="ossCommonIds" item="commonId" open="(" close=")" separator=",">
+                #{commonId}
+            </foreach>
         </if>
         <if test="!@oss.fosslight.util.StringUtil@isEmpty(ossVersion)">
             AND (T1.OSS_VERSION = #{ossVersion})
@@ -673,6 +686,78 @@
         </choose>
         <include refid="orderby"/>
         <include refid="limitPage"/>
+    </select>
+
+    <sql id="ossSearchCommonFilter">
+        FROM OSS_COMMON OC
+        INNER JOIN OSS_VERSION OV
+        ON OC.OSS_COMMON_ID = OV.OSS_COMMON_ID
+        WHERE OV.USE_YN = 'Y'
+        AND EXISTS (
+            SELECT 1
+            FROM OSS_LICENSE_DECLARED LD
+            INNER JOIN LICENSE_MASTER LM
+            ON LD.LICENSE_ID = LM.LICENSE_ID AND LM.USE_YN = 'Y'
+            WHERE LD.OSS_ID = OV.OSS_ID
+        )
+        AND EXISTS (
+            SELECT 1
+            FROM OSS_MASTER_LICENSE_FLAG OMLF
+            WHERE OMLF.OSS_ID = OV.OSS_ID
+        )
+        <if test="!@oss.fosslight.util.StringUtil@isEmpty(ossVersion)">
+            AND OV.OSS_VERSION = #{ossVersion}
+        </if>
+        <if test="ossIds != null and ossIds.size() > 0">
+            AND OV.OSS_ID IN
+            <foreach collection="ossIds" item="id" open="(" close=")" separator=",">
+                #{id}
+            </foreach>
+        </if>
+        <if test="ossCommonIds != null and ossCommonIds.size() > 0">
+            AND OC.OSS_COMMON_ID IN
+            <foreach collection="ossCommonIds" item="commonId" open="(" close=")" separator=",">
+                #{commonId}
+            </foreach>
+        </if>
+        <if test="!@oss.fosslight.util.StringUtil@isEmpty(ossName)">
+            AND (
+            <choose>
+                <when test="ossNameExact">
+                    OC.OSS_NAME = #{ossName}
+                </when>
+                <otherwise>
+                    OC.OSS_NAME LIKE CONCAT('%',REGEXP_REPLACE(#{ossName}, '_', '\\\\_'),'%')
+                </otherwise>
+            </choose>
+            OR EXISTS (
+                SELECT 1
+                FROM OSS_NICKNAME NICK
+                WHERE NICK.OSS_COMMON_ID = OC.OSS_COMMON_ID
+                <choose>
+                    <when test="ossNameExact">
+                        AND NICK.OSS_NICKNAME = #{ossName}
+                    </when>
+                    <otherwise>
+                        AND NICK.OSS_NICKNAME LIKE CONCAT('%',REGEXP_REPLACE(#{ossName}, '_', '\\\\_'),'%')
+                    </otherwise>
+                </choose>
+            )
+            )
+        </if>
+    </sql>
+
+    <select id="selectOssSearchCommonIds" parameterType="oss.fosslight.api.dto.ListOssDto$Request" resultType="string">
+        SELECT OC.OSS_COMMON_ID
+        <include refid="ossSearchCommonFilter"/>
+        GROUP BY OC.OSS_COMMON_ID, OC.OSS_NAME
+        ORDER BY OC.OSS_NAME, OC.OSS_COMMON_ID
+        <include refid="limitPage"/>
+    </select>
+
+    <select id="countOssSearchCommonIds" parameterType="oss.fosslight.api.dto.ListOssDto$Request" resultType="int">
+        SELECT COUNT(DISTINCT OC.OSS_COMMON_ID)
+        <include refid="ossSearchCommonFilter"/>
     </select>
 
     <select id="selectOssSubList" parameterType="oss.fosslight.domain.OssMaster" resultMap="OssDtoMap">
@@ -898,6 +983,18 @@
             <otherwise>AND T1.OSS_ID = #{ossId}</otherwise>
         </choose>
         ORDER BY T1.OSS_ID, T1.OSS_LICENSE_IDX ASC;
+    </select>
+
+    <select id="selectOssVersionAliasList" resultType="hashMap">
+        SELECT
+            OSS_ID
+            , OSS_VERSION_ALIAS
+        FROM OSS_VERSION_ALIAS
+        WHERE OSS_ID IN
+        <foreach collection="list" item="_ossId" open="(" close=")" separator=",">
+            #{_ossId}
+        </foreach>
+        ORDER BY OSS_ID, OSS_VERSION_ALIAS
     </select>
 
     <select id="selectOssDetectedLicenseList" resultType="oss.fosslight.api.dto.LicenseDto">

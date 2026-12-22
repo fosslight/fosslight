@@ -1,5 +1,6 @@
 package oss.fosslight.api.dto;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import io.swagger.annotations.ApiModelProperty;
 import lombok.AccessLevel;
@@ -18,6 +19,8 @@ import java.util.stream.Stream;
 public class OssDto implements ExcelData {
     @ApiModelProperty(value = "OSS Version ID")
     String ossId;
+    @JsonIgnore
+    String ossCommonId;
     String ossType = "";
     @Setter(AccessLevel.NONE)
     Map<String, String> ossTypeMap = new LinkedHashMap<>();

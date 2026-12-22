@@ -33,11 +33,17 @@ public interface ApiOssMapper {
 
     List<OssDto> selectOssList(ListOssDto.Request query);
 
+	List<String> selectOssSearchCommonIds(ListOssDto.Request query);
+
+	int countOssSearchCommonIds(ListOssDto.Request query);
+
 	List<OssDto> selectOssSubList(OssMaster query);
 
 	List<LicenseDto> selectOssLicenseList(List<String> ossIdList);
 
 	List<LicenseDto> selectOssDetectedLicenseList(List<String> ossIdList);
+
+	List<HashMap<String, Object>> selectOssVersionAliasList(List<String> ossIdList);
 	OssDetailsDto selectOssById(String id);
 	List<VulnerabilityDto> getOssVulnerabilityList(String ossId);
 	List<OssDto> getOssAutocompleteCandidates();

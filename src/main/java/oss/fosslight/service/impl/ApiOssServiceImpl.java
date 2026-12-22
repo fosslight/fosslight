@@ -12,7 +12,10 @@ import oss.fosslight.CoTopComponent;
 import oss.fosslight.api.dto.GetOSSDetailsDto;
 import oss.fosslight.api.dto.LicenseDto;
 import oss.fosslight.api.dto.ListOssDto;
+import oss.fosslight.api.dto.ListOssSearchDto;
 import oss.fosslight.api.dto.OssDto;
+import oss.fosslight.api.dto.OssSearchDto;
+import oss.fosslight.api.dto.OssSearchVersionDto;
 import oss.fosslight.common.CommonFunction;
 import oss.fosslight.domain.OssLicense;
 import oss.fosslight.repository.ApiOssMapper;
@@ -28,6 +31,8 @@ import javax.annotation.PostConstruct;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -137,6 +142,131 @@ public class ApiOssServiceImpl extends CoTopComponent implements ApiOssService {
                 .list(rows)
                 .totalCount(rows.size())
                 .build();
+    }
+
+    @Override
+    public ListOssSearchDto.Result searchV2Oss(ListOssDto.Request request) {
+        request.setVersionCheck(false);
+        int totalCount = apiOssMapper.countOssSearchCommonIds(request);
+        List<String> commonIds = totalCount == 0
+                ? Collections.emptyList()
+                : apiOssMapper.selectOssSearchCommonIds(request);
+        if (commonIds == null || commonIds.isEmpty()) {
+            return ListOssSearchDto.Result.builder()
+                    .list(Collections.emptyList())
+                    .totalCount(totalCount)
+                    .build();
+        }
+
+        ListOssDto.Request versionQuery = request.toBuilder()
+                .ossCommonIds(commonIds)
+                .build();
+        versionQuery.setPage(1);
+        versionQuery.setCountPerPage(0);
+        versionQuery.setVersionCheck(false);
+        List<OssDto> rows = apiOssMapper.selectOssList(versionQuery);
+        if (rows == null) {
+            rows = Collections.emptyList();
+        }
+        addV2OssFields(rows);
+        Map<String, List<String>> versionAliases = loadVersionAliases(rows);
+
+        Map<String, OssSearchDto> groups = new LinkedHashMap<>();
+        for (String commonId : commonIds) {
+            groups.put(commonId, null);
+        }
+        for (OssDto oss : rows) {
+            if (oss.getOssCommonId() == null || !groups.containsKey(oss.getOssCommonId())) {
+                continue;
+            }
+            OssSearchDto group = groups.get(oss.getOssCommonId());
+            if (group == null) {
+                group = toOssSearchDto(oss);
+                groups.put(oss.getOssCommonId(), group);
+            }
+            group.getVersions().add(toOssSearchVersionDto(oss, versionAliases.getOrDefault(oss.getOssId(), Collections.emptyList())));
+        }
+
+        List<OssSearchDto> list = groups.values().stream()
+                .filter(group -> group != null)
+                .collect(Collectors.toList());
+        return ListOssSearchDto.Result.builder()
+                .list(list)
+                .totalCount(totalCount)
+                .build();
+    }
+
+    private static OssSearchDto toOssSearchDto(OssDto oss) {
+        OssSearchDto common = new OssSearchDto();
+        common.setOssCommonId(oss.getOssCommonId());
+        common.setOssName(oss.getOssName());
+        common.setDownloadLocation(oss.getDownloadUrls());
+        common.setHomepage(oss.getHomepageUrl());
+        common.setDescription(oss.getDescription());
+        common.setImportantNotes(oss.getImportantNotes());
+        common.setNicknameList(oss.getNicknameList());
+        return common;
+    }
+
+    private Map<String, List<String>> loadVersionAliases(List<OssDto> rows) {
+        Map<String, List<String>> aliases = new LinkedHashMap<>();
+        if (rows == null || rows.isEmpty()) {
+            return aliases;
+        }
+        List<String> ossIdList = rows.stream()
+                .map(OssDto::getOssId)
+                .filter(ossId -> ossId != null && !ossId.isEmpty())
+                .distinct()
+                .collect(Collectors.toList());
+        if (ossIdList.isEmpty()) {
+            return aliases;
+        }
+        List<HashMap<String, Object>> aliasRows = apiOssMapper.selectOssVersionAliasList(ossIdList);
+        if (aliasRows == null) {
+            return aliases;
+        }
+        for (HashMap<String, Object> aliasRow : aliasRows) {
+            if (aliasRow == null) {
+                continue;
+            }
+            Object ossIdValue = aliasRow.get("ossId");
+            if (ossIdValue == null) {
+                ossIdValue = aliasRow.get("OSS_ID");
+            }
+            Object aliasValue = aliasRow.get("ossVersionAlias");
+            if (aliasValue == null) {
+                aliasValue = aliasRow.get("OSS_VERSION_ALIAS");
+            }
+            if (ossIdValue == null || aliasValue == null) {
+                continue;
+            }
+            String alias = String.valueOf(aliasValue).trim();
+            if (alias.isEmpty()) {
+                continue;
+            }
+            aliases.computeIfAbsent(String.valueOf(ossIdValue), key -> new ArrayList<>()).add(alias);
+        }
+        return aliases;
+    }
+
+    private static OssSearchVersionDto toOssSearchVersionDto(OssDto oss, List<String> ossVersionAlias) {
+        OssSearchVersionDto version = new OssSearchVersionDto();
+        version.setOssVersionId(oss.getOssVersionId());
+        version.setOssVersion(oss.getOssVersion());
+        version.setOssVersionAlias(ossVersionAlias == null ? new ArrayList<>() : new ArrayList<>(ossVersionAlias));
+        version.setOssTypeMap(oss.getOssTypeMap());
+        version.setLicenseName(oss.getLicenseName());
+        version.setLicenseType(oss.getLicenseType());
+        version.setDeclaredLicense(oss.getDeclaredLicense());
+        version.setDetectedLicense(oss.getDetectedLicense());
+        version.setCreator(oss.getCreator());
+        version.setCreated(oss.getCreated());
+        version.setModifier(oss.getModifier());
+        version.setModified(oss.getModified());
+        version.setObligationTypeMap(oss.getObligationTypeMap());
+        version.setCopyright(oss.getCopyright());
+        version.setAttribution(oss.getAttribution());
+        return version;
     }
 
     public String getOssExcel(ListOssDto.Request request) throws Exception {

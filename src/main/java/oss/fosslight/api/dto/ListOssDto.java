@@ -26,6 +26,8 @@ public class ListOssDto {
         private String ossName;
         private String ossVersion;
         private String ossId;
+        private List<String> ossIds;
+        private List<String> ossCommonIds;
         @Builder.Default
         private Boolean ossNameExact = false;
         private String licenseName;

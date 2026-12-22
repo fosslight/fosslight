@@ -7,6 +7,7 @@ package oss.fosslight.service;
 
 import oss.fosslight.api.dto.GetOSSDetailsDto;
 import oss.fosslight.api.dto.ListOssDto;
+import oss.fosslight.api.dto.ListOssSearchDto;
 import oss.fosslight.api.dto.OssDto;
 
 import java.util.List;
@@ -25,6 +26,8 @@ public interface ApiOssService {
 	ListOssDto.Result listOss(ListOssDto.Request request);
 
 	ListOssDto.Result listV2Oss(ListOssDto.Request request);
+
+	ListOssSearchDto.Result searchV2Oss(ListOssDto.Request request);
 
 	String getOssExcel(ListOssDto.Request request) throws Exception;
 
