@@ -1,0 +1,148 @@
+name: Notify Teams on GitHub Issue
+
+on:
+  issues:
+    types: [opened]
+  issue_comment:
+    types: [created]
+
+permissions: {}
+
+jobs:
+  notify:
+    if: >-
+      github.event_name == 'issues' ||
+      (github.event_name == 'issue_comment' &&
+       !github.event.issue.pull_request)
+
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Send Teams notification
+        env:
+          TEAMS_WEBHOOK_URL: ${{ secrets.TEAMS_WEBHOOK_URL }}
+          EVENT_NAME: ${{ github.event_name }}
+          ISSUE_TITLE: ${{ github.event.issue.title }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          ISSUE_URL: ${{ github.event.issue.html_url }}
+          ISSUE_AUTHOR: ${{ github.event.issue.user.login }}
+          COMMENT_AUTHOR: ${{ github.event.comment.user.login }}
+          COMMENT_BODY: ${{ github.event.comment.body }}
+          COMMENT_URL: ${{ github.event.comment.html_url }}
+          REPOSITORY: ${{ github.repository }}
+
+        run: |
+          python3 - <<'PY' > payload.json
+          import json
+          import os
+
+          event = os.environ["EVENT_NAME"]
+          is_comment = event == "issue_comment"
+
+          issue_title = (
+              f"#{os.environ['ISSUE_NUMBER']} "
+              f"{os.environ['ISSUE_TITLE']}"
+          )
+
+          body = [
+              {
+                  "type": "TextBlock",
+                  "text": (
+                      "NEW ISSUE COMMENT"
+                      if is_comment
+                      else "NEW GITHUB ISSUE"
+                  ),
+                  "weight": "Bolder",
+                  "size": "Small",
+                  "color": "Accent"
+              },
+              {
+                  "type": "TextBlock",
+                  "text": issue_title,
+                  "weight": "Bolder",
+                  "size": "Large",
+                  "wrap": True,
+                  "spacing": "Medium"
+              },
+              {
+                  "type": "FactSet",
+                  "spacing": "Medium",
+                  "facts": [
+                      {
+                          "title": "Repository",
+                          "value": os.environ["REPOSITORY"]
+                      },
+                      {
+                          "title": "Author",
+                          "value": (
+                              os.environ["COMMENT_AUTHOR"]
+                              if is_comment
+                              else os.environ["ISSUE_AUTHOR"]
+                          )
+                      }
+                  ]
+              }
+          ]
+
+          if is_comment:
+              comment = os.environ["COMMENT_BODY"]
+
+              # Teams 메시지가 너무 길어지지 않도록 제한
+              if len(comment) > 500:
+                  comment = comment[:500] + "..."
+
+              body.append({
+                  "type": "TextBlock",
+                  "text": "Comment",
+                  "weight": "Bolder",
+                  "spacing": "Large"
+              })
+
+              body.append({
+                  "type": "TextBlock",
+                  "text": comment or "(Empty comment)",
+                  "wrap": True,
+                  "spacing": "Small"
+              })
+
+          url = (
+              os.environ["COMMENT_URL"]
+              if is_comment
+              else os.environ["ISSUE_URL"]
+          )
+
+          payload = {
+              "type": "message",
+              "attachments": [
+                  {
+                      "contentType": "application/vnd.microsoft.card.adaptive",
+                      "content": {
+                          "type": "AdaptiveCard",
+                          "version": "1.4",
+                          "body": body,
+                          "actions": [
+                              {
+                                  "type": "Action.OpenUrl",
+                                  "title": (
+                                      "View Comment"
+                                      if is_comment
+                                      else "View Issue"
+                                  ),
+                                  "url": url
+                              }
+                          ]
+                      }
+                  }
+              ]
+          }
+
+          print(json.dumps(payload))
+          PY
+
+          curl --fail-with-body --show-error --silent \
+            --retry 3 \
+            --retry-all-errors \
+            -X POST \
+            -H "Content-Type: application/json" \
+            --data-binary @payload.json \
+            "$TEAMS_WEBHOOK_URL"
