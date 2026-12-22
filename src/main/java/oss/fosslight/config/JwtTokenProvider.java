@@ -48,8 +48,7 @@ public class JwtTokenProvider {
 	private static final String userFieldAuthId = "authId";
 	
 	
-    public JwtTokenProvider(
-            @Value("${secret.key}") String secret) {
+    public JwtTokenProvider(@Value("${secret.key}") String secret) {
         this.jwtSecret = secret;
     }
 	

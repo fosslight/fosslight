@@ -62,3 +62,32 @@ FOSSLight is released under [AGPL-3.0-only](LICENSE).
 <a href="https://github.com/fosslight/fosslight/graphs/contributors">
   <img src="https://contrib.rocks/image?repo=fosslight/fosslight" />
 </a>
+
+## JWT Secret Key Configuration
+
+For security reasons, the JWT signing key must be configured externally instead of being stored in the source code.
+Set the `TOKEN_SECRET_KEY` environment variable before starting the application.
+Generate a secure random key using:
+
+openssl rand -hex 48
+
+## Tomcat Deployment (WAR)
+
+For Tomcat deployments, add the following configuration to the environment script (e.g., `env.sh` or `setenv.sh`) loaded when Tomcat starts:
+export TOKEN_SECRET_KEY='your-generated-secret-key'
+Restart Tomcat after updating the configuration.
+
+## Other Deployment Environments
+
+Configure `TOKEN_SECRET_KEY` as an environment variable in the application runtime environment.
+For example, when starting the application directly:
+export TOKEN_SECRET_KEY='your-generated-secret-key'
+java -jar application.jar
+
+For Docker or other container-based deployments, configure `TOKEN_SECRET_KEY` through the container environment settings or an environment file.
+
+**Important:**
+- Use a unique, randomly generated key for each deployment environment.
+- Do not commit the actual secret key to the source repository.
+- Keep the key confidential and restrict access to it.
+- Changing the key invalidates existing JWTs and may require existing API tokens to be regenerated.
