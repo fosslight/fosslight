@@ -3351,7 +3351,10 @@ public class ExcelDownLoadUtil extends CoTopComponent {
 
 					// Extracted Text
 					Cell cellExtractedText = getCell(row, cellIdx); cellIdx++;
-					cellExtractedText.setCellValue(StringUtil.substring(CommonFunction.brReplaceToLine(bean.getLicenseText()), 0, 32762) );
+					String fullExtractedText = CommonFunction.brReplaceToLine(bean.getLicenseText());
+					// Excel 셀 한계(32,767자)로 잘라 쓰고, 전체 원문은 복원용으로 보관 후 변환 결과 파일에서 교체
+					SPDXUtil2.putFullExtractedText("LicenseRef-" + _licenseName, fullExtractedText);
+					cellExtractedText.setCellValue(StringUtil.substring(fullExtractedText, 0, 32762) );
 
 					// License Name
 					Cell cellLicenseName = getCell(row, cellIdx); cellIdx++;
@@ -4074,7 +4077,10 @@ public class ExcelDownLoadUtil extends CoTopComponent {
 
 					// Extracted Text
 					Cell cellExtractedText = getCell(row, cellIdx); cellIdx++;
-					cellExtractedText.setCellValue(StringUtil.substring(CommonFunction.brReplaceToLine(bean.getLicenseText()), 0, 32762) );
+					String fullExtractedText = CommonFunction.brReplaceToLine(bean.getLicenseText());
+					// Excel 셀 한계(32,767자)로 잘라 쓰고, 전체 원문은 복원용으로 보관 후 변환 결과 파일에서 교체
+					SPDXUtil2.putFullExtractedText("LicenseRef-" + _licenseName, fullExtractedText);
+					cellExtractedText.setCellValue(StringUtil.substring(fullExtractedText, 0, 32762) );
 
 					// License Name
 					Cell cellLicenseName = getCell(row, cellIdx); cellIdx++;
@@ -4638,7 +4644,10 @@ public class ExcelDownLoadUtil extends CoTopComponent {
 					
 					// Extracted Text
 					Cell cellExtractedText = getCell(row, cellIdx); cellIdx++;
-					cellExtractedText.setCellValue(StringUtil.substring(CommonFunction.brReplaceToLine(bean.getLicenseText()), 0, 32762) );
+					String fullExtractedText = CommonFunction.brReplaceToLine(bean.getLicenseText());
+					// Excel 셀 한계(32,767자)로 잘라 쓰고, 전체 원문은 복원용으로 보관 후 변환 결과 파일에서 교체
+					SPDXUtil2.putFullExtractedText("LicenseRef-" + _licenseName, fullExtractedText);
+					cellExtractedText.setCellValue(StringUtil.substring(fullExtractedText, 0, 32762) );
 					
 					// License Name
 					Cell cellLicenseName = getCell(row, cellIdx); cellIdx++;

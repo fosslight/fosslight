@@ -2029,6 +2029,8 @@ public class VerificationServiceImpl extends CoTopComponent implements Verificat
 				
 				tagFullPath += targetFileName;
 				SPDXUtil2.convert(project.getPrjId(), sheetFullPath, tagFullPath);
+				// Excel 셀 한계로 잘린 extractedText 복원
+				SPDXUtil2.restoreFullExtractedTexts(tagFullPath);
 				File spdxRdfFile = new File(tagFullPath);
 				
 				if (spdxRdfFile.exists() && spdxRdfFile.length() <= 0) {
@@ -2074,6 +2076,8 @@ public class VerificationServiceImpl extends CoTopComponent implements Verificat
 				
 				tagFullPath += targetFileName;
 				SPDXUtil2.convert(project.getPrjId(), sheetFullPath, tagFullPath);
+				// Excel 셀 한계로 잘린 extractedText 복원
+				SPDXUtil2.restoreFullExtractedTexts(tagFullPath);
 				
 				File spdxTafFile = new File(tagFullPath);
 				
@@ -2119,6 +2123,8 @@ public class VerificationServiceImpl extends CoTopComponent implements Verificat
 
 				tagFullPath += targetFileName;
 				SPDXUtil2.convert(project.getPrjId(), sheetFullPath, tagFullPath);
+				// Excel 셀 한계로 잘린 extractedText 복원
+				SPDXUtil2.restoreFullExtractedTexts(tagFullPath);
 				File spdxJsonFile = new File(tagFullPath);
 
 				if (spdxJsonFile.exists() && spdxJsonFile.length() <= 0) {
@@ -2163,6 +2169,8 @@ public class VerificationServiceImpl extends CoTopComponent implements Verificat
 
 				tagFullPath += targetFileName;
 				SPDXUtil2.convert(project.getPrjId(), sheetFullPath, tagFullPath);
+				// Excel 셀 한계로 잘린 extractedText 복원
+				SPDXUtil2.restoreFullExtractedTexts(tagFullPath);
 				File spdxYamlFile = new File(tagFullPath);
 
 				if (spdxYamlFile.exists() && spdxYamlFile.length() <= 0) {
@@ -2293,6 +2301,9 @@ public class VerificationServiceImpl extends CoTopComponent implements Verificat
 				log.error(e.getMessage(), e);
 			}
 		}
+
+		// 잘림 복원용 원문 보관 정리 (요청 단위)
+		SPDXUtil2.clearFullExtractedTexts();
 	}
 	
 	@Override
