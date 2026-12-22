@@ -6,6 +6,7 @@
 package oss.fosslight.service.impl;
 
 import java.io.File;
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Type;
@@ -43,6 +44,7 @@ import java.util.stream.Collectors;
 import javax.annotation.PostConstruct;
 
 import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.gson.reflect.TypeToken;
 import org.apache.commons.collections.MapUtils;
@@ -69,7 +71,14 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 import org.springframework.web.client.RestTemplate;
+import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.util.HtmlUtils;
+
+import javax.xml.XMLConstants;
+import javax.xml.parsers.DocumentBuilderFactory;
+
+import org.w3c.dom.Document;
+import org.w3c.dom.Element;
 
 import lombok.extern.slf4j.Slf4j;
 import oss.fosslight.CoTopComponent;
@@ -10831,6 +10840,132 @@ public class ProjectServiceImpl extends CoTopComponent implements ProjectService
 		return fileExtList.stream().distinct().collect(Collectors.toList());
 	}
 
+	@Override
+	public boolean isAllowedProjectReportFile(MultipartFile file) {
+		if (file == null || file.isEmpty() || isEmpty(file.getOriginalFilename())) {
+	        return false;
+	    }
+
+	    String fileName = file.getOriginalFilename();
+	    int lastDotIndex = fileName.lastIndexOf(".");
+
+	    if (lastDotIndex < 0 || lastDotIndex == fileName.length() - 1) {
+	        return false;
+	    }
+
+	    String extension = fileName.substring(lastDotIndex + 1).trim().toLowerCase(Locale.ROOT);
+
+	    // Common file extensions
+	    List<String> commonExtensions = new ArrayList<>();
+	    addAllowedProjectReportExtensions(commonExtensions, "12");
+
+	    if (commonExtensions.contains(extension)) {
+	        return true;
+	    }
+
+	    try {
+	        byte[] fileBytes = file.getBytes();
+
+	        // Check SPDX file
+	        if (isSpdxFile(fileBytes, extension)) {
+	            List<String> spdxExtensions = new ArrayList<>();
+	            addAllowedProjectReportExtensions(spdxExtensions, "42");
+
+	            return spdxExtensions.contains(extension);
+	        }
+
+	        // Check CycloneDX file
+	        if (isCycloneDxFile(fileBytes, extension)) {
+	            List<String> cyclonedxExtensions = new ArrayList<>();
+	            addAllowedProjectReportExtensions(cyclonedxExtensions, "43");
+
+	            return cyclonedxExtensions.contains(extension);
+	        }
+
+	        return false;
+	    } catch (Exception e) {
+	        log.warn("Failed to validate project report file: {}", fileName, e);
+	        return false;
+	    }
+	}
+	
+	private boolean isSpdxFile(byte[] fileBytes, String extension) {
+	    try {
+	        String content = new String(fileBytes, StandardCharsets.UTF_8);
+
+	        switch (extension) {
+	            case "json":
+	                JsonNode spdxJson = new ObjectMapper().readTree(content);
+	                return spdxJson.has("spdxVersion") && spdxJson.has("SPDXID") && spdxJson.has("documentNamespace");
+
+	            case "rdf":
+	                Document spdxRdf = parseSecureXml(fileBytes);
+	                return spdxRdf.getElementsByTagNameNS("http://spdx.org/rdf/terms#", "SpdxDocument").getLength() > 0;
+
+	            case "tag":
+	            case "spdx":
+	                return isSpdxTagValue(content);
+
+	            case "yaml":
+	                return isSpdxYaml(content);
+
+	            default:
+	                return false;
+	        }
+	    } catch (Exception e) {
+	        return false;
+	    }
+	}
+
+	private Document parseSecureXml(byte[] fileBytes) throws Exception {
+	    DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
+
+	    factory.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);
+	    factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
+	    factory.setFeature("http://xml.org/sax/features/external-general-entities", false);
+	    factory.setFeature("http://xml.org/sax/features/external-parameter-entities", false);
+	    factory.setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false);
+
+	    factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "");
+	    factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "");
+
+	    factory.setXIncludeAware(false);
+	    factory.setExpandEntityReferences(false);
+	    factory.setNamespaceAware(true);
+
+	    return factory.newDocumentBuilder().parse(new ByteArrayInputStream(fileBytes));
+	}
+	
+	private boolean isCycloneDxFile(byte[] fileBytes, String extension) {
+	    try {
+	        switch (extension) {
+	            case "json":
+	                JsonNode cyclonedxJson = new ObjectMapper().readTree(new String(fileBytes, StandardCharsets.UTF_8));
+	                
+	                return "CycloneDX".equalsIgnoreCase(cyclonedxJson.path("bomFormat").asText()) && cyclonedxJson.has("specVersion") && cyclonedxJson.has("version");
+
+	            case "xml":
+	                Document cyclonedxXml = parseSecureXml(fileBytes);
+	                Element root = cyclonedxXml.getDocumentElement();
+
+	                return "bom".equals(root.getLocalName()) && root.getNamespaceURI() != null && root.getNamespaceURI().startsWith("http://cyclonedx.org/schema/bom/");
+
+	            default:
+	                return false;
+	        }
+	    } catch (Exception e) {
+	        return false;
+	    }
+	}
+	
+	private boolean isSpdxTagValue(String content) {
+	    return content.matches("(?is).*\\bSPDXVersion\\s*:\\s*SPDX-[0-9.]+.*") && content.matches("(?is).*\\bDocumentName\\s*:\\s*.+");
+	}
+
+	private boolean isSpdxYaml(String content) {
+	    return content.matches("(?is).*\\bspdxVersion\\s*:\\s*SPDX-[0-9.]+.*") && content.matches("(?is).*\\bSPDXID\\s*:\\s*SPDXRef-[^\\s]+.*");
+	}
+	
 	@Override
 	public boolean isAllowedProjectReportExtension(String fileExtension) {
 		if (isEmpty(fileExtension)) {

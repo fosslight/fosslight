@@ -3806,8 +3806,7 @@ public class ProjectController extends CoTopComponent {
 
 		Map<String, MultipartFile> fileMap = req.getFileMap();
 		MultipartFile multipartFile = fileMap.get("myfile");
-		String fileExtension = multipartFile == null ? null
-				: StringUtils.getFilenameExtension(multipartFile.getOriginalFilename());
+		String fileExtension = multipartFile == null ? null : StringUtils.getFilenameExtension(multipartFile.getOriginalFilename());
 
 		ArrayList<Object> uploadValidationResult = validateProjectReportUpload(multipartFile, fileExtension);
 		if (uploadValidationResult != null) {
@@ -3819,11 +3818,11 @@ public class ProjectController extends CoTopComponent {
 			if (req.getContentType() != null && req.getContentType().toLowerCase().indexOf("multipart/form-data") > -1) {
 				file.setCreator(loginUserName());
 				
-				List<String> fileExtList = projectService.getAllowedProjectReportExtensions();
-				boolean fileExtCheck = projectService.isAllowedProjectReportExtension(fileExtension);
-				if (!fileExtCheck) {
+//				List<String> fileExtList = projectService.getAllowedProjectReportExtensions();
+//				boolean fileExtCheck = projectService.isAllowedProjectReportExtension(fileExtension);
+				if (!projectService.isAllowedProjectReportFile(multipartFile)) {
 					resultList.add("UNSUPPORTED_FILE");
-					String msg = getMessage("msg.project.packaging.upload.fileextension" , new String[]{String.join(",", fileExtList)});
+					String msg = getMessage("msg.project.packaging.upload.fileextension" , new String[]{String.join(",", projectService.getAllowedProjectReportExtensions())});
 					resultList.add(msg);
 					return toJson(resultList);
 				}

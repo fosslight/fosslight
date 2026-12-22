@@ -81,6 +81,7 @@ import org.yaml.snakeyaml.Yaml;
 
 import org.w3c.dom.*;
 
+import javax.xml.XMLConstants;
 import javax.xml.parsers.*;
 import javax.xml.transform.*;
 import javax.xml.transform.dom.DOMSource;
@@ -1399,6 +1400,21 @@ public class FileServiceImpl extends CoTopComponent implements FileService {
 	private File cleanRdfXmlDirectly(File file) {
 		try {
 			DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
+			// Enable secure XML processing
+	        factory.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);
+	        // Disable DOCTYPE declarations
+	        factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
+	        // Disable external entity processing
+	        factory.setFeature("http://xml.org/sax/features/external-general-entities", false);
+	        factory.setFeature("http://xml.org/sax/features/external-parameter-entities", false);
+	        factory.setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false);
+	        // Disable external resource access
+	        factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "");
+	        factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "");
+
+	        factory.setXIncludeAware(false);
+	        factory.setExpandEntityReferences(false);
+	        
 		    DocumentBuilder builder = factory.newDocumentBuilder();
 		    Document doc = builder.parse(file);
 
@@ -1407,8 +1423,12 @@ public class FileServiceImpl extends CoTopComponent implements FileService {
 		    for (int i = 0; i < nodes.getLength(); i++) {
 		        Element el = (Element) nodes.item(i);
 		        String id = el.getAttribute("rdf:about");
-		        if (id.contains("#SPDXRef-")) validIds.add(id.substring(id.indexOf("#") + 1));
-		        if (el.hasAttribute("spdx:spdxId")) validIds.add(el.getAttribute("spdx:spdxId"));
+		        if (id.contains("#SPDXRef-")) {
+		        	validIds.add(id.substring(id.indexOf("#") + 1));
+		        }
+		        if (el.hasAttribute("spdx:spdxId")) {
+		        	validIds.add(el.getAttribute("spdx:spdxId"));
+		        }
 		    }
 
 		    NodeList rels = doc.getElementsByTagName("spdx:Relationship");
@@ -1425,7 +1445,14 @@ public class FileServiceImpl extends CoTopComponent implements FileService {
 		        }
 		    }
 
-		    Transformer transformer = TransformerFactory.newInstance().newTransformer();
+		    TransformerFactory transformerFactory = TransformerFactory.newInstance();
+	        // Enable secure XML transformation
+	        transformerFactory.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);
+	        // Disable external DTD and stylesheet access
+	        transformerFactory.setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "");
+	        transformerFactory.setAttribute(XMLConstants.ACCESS_EXTERNAL_STYLESHEET, "");
+
+	        Transformer transformer = transformerFactory.newTransformer();
 		    transformer.setOutputProperty(OutputKeys.INDENT, "yes");
 		    transformer.transform(new DOMSource(doc), new StreamResult(file));
 		} catch (Exception e) {
