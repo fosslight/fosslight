@@ -2614,6 +2614,43 @@ public class ExcelDownLoadUtil extends CoTopComponent {
 			infoStartRow = dateRow;
 		}
 		
+		// The template does not include a Vulnerability Status row, so insert it
+		// right below the Division row (one row later than the last info row).
+		if (findRowByLabel(sheet, 1, "Vulnerability Status") < 0) {
+			int divisionRow = findRowByLabel(sheet, 1, "Division");
+			if (divisionRow >= 0) {
+				int insertRowNum = divisionRow + 1;
+				int lastRowNum = sheet.getLastRowNum();
+				if (lastRowNum >= insertRowNum) {
+					sheet.shiftRows(insertRowNum, lastRowNum, 1);
+				}
+				
+				Row templateRow = sheet.getRow(divisionRow);
+				Row newRow = sheet.createRow(insertRowNum);
+				
+				if (templateRow != null) {
+					newRow.setHeight(templateRow.getHeight());
+					
+					for (int c = 0; c <= 8; c++) {
+						Cell templateCell = templateRow.getCell(c);
+						Cell newCell = newRow.createCell(c);
+						
+						if (templateCell != null) {
+							newCell.setCellStyle(templateCell.getCellStyle());
+						}
+					}
+					
+					Cell labelCell = newRow.getCell(1);
+					if (labelCell != null) {
+						labelCell.setCellValue("Vulnerability Status");
+					}
+					
+					sheet.addMergedRegion(new CellRangeAddress(insertRowNum, insertRowNum, 1, 2));
+					sheet.addMergedRegion(new CellRangeAddress(insertRowNum, insertRowNum, 3, 8));
+				}
+			}
+		}
+		
 		int headerRow = findRowByLabel(sheet, 0, "ID");
 		int startRow = headerRow >= 0 ? headerRow + 1 : 9;
 		
