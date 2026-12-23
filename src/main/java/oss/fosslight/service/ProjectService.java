@@ -285,7 +285,7 @@ public interface ProjectService extends HistoryConfig{
 
 	public void replaceOssComponentsSnapshots(ProjectIdentification bean, List<ProjectIdentification> bomList, boolean shouldMerge);
 	
-	public void vulnerabilitySummaryEmailDispatcher(Project project);
+	public void vulnerabilitySummaryEmailDispatcher(Project project, String lang);
 
 	public Map<String, Object> validateAnalysisProgress(Map<String, Object> param);
 

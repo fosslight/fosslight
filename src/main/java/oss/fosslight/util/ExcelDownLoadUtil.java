@@ -2402,7 +2402,7 @@ public class ExcelDownLoadUtil extends CoTopComponent {
 				Map<String, Object> result = projectService.getSecurityGridList(param);
 				Project projectMaster = projectService.getProjectDetail(param);
 				
-				downloadId = getSecurityExcelId(result, projectMaster, param.getCode());
+				downloadId = getSecurityExcelId(result, projectMaster, param.getCode(), null);
 				
 				break;
 			case "lite-oss":
@@ -2426,7 +2426,7 @@ public class ExcelDownLoadUtil extends CoTopComponent {
 	}
 	
 	@SuppressWarnings("unchecked")
-	private static String getSecurityExcelId(Map<String, Object> result, Project projectMaster, String code) throws IOException {
+	private static String getSecurityExcelId(Map<String, Object> result, Project projectMaster, String code, String lang) throws IOException {
 		List<OssComponents> needToResolveList = (List<OssComponents>) result.get("totalList");
 		List<OssComponents> fullDiscoveredList = (List<OssComponents>) result.get("fullDiscoveredList");
 		
@@ -2502,16 +2502,18 @@ public class ExcelDownLoadUtil extends CoTopComponent {
 				isNotVulnerability = true;
 			}
 			
+			boolean isEnglish = isEmpty(lang) || (!isEmpty(lang) && lang.startsWith("en"));
+			
 			String vulnerabilityStatus = "";
 			if (!isFile && sbomAbsent) {
-				vulnerabilityStatus = "등록된 SBOM 없음";
+				vulnerabilityStatus = isEnglish ? "NO REGISTERED SBOM" : "등록된 SBOM 없음";
 			} else {
 				if (isVulnerable) {
-					vulnerabilityStatus = "취약";
+					vulnerabilityStatus = isEnglish ? "VULNERABLE" : "취약";
 				} else if (isNotVulnerability) {
-					vulnerabilityStatus = "양호";
+					vulnerabilityStatus = isEnglish ? "MODERATED" : "양호";
 				} else {
-					vulnerabilityStatus = "안전";
+					vulnerabilityStatus = isEnglish ? "SAFE" : "안전";
 				}
 			}
 			
@@ -6355,13 +6357,13 @@ public class ExcelDownLoadUtil extends CoTopComponent {
 		return makeBomCompareExcelFileId(bean.getReferenceId(), wb, "SBOM_Compare", "xlsx");
 	}
 	
-	public static String generateSecurityExcelId(Map<String, Object> result, Project projectMaster, String code) {
+	public static String generateSecurityExcelId(Map<String, Object> result, Project projectMaster, String code, String lang) {
 		if (isEmpty(downloadpath)) {
 			downloadpath = CommonFunction.emptyCheckProperty("export.template.path", "/template");
 		}
 		String downloadId = "";
 		try {
-			downloadId = getSecurityExcelId(result, projectMaster, code);
+			downloadId = getSecurityExcelId(result, projectMaster, code, lang);
 		} catch (Exception e) {
 			log.error(e.getMessage(), e);
 		}

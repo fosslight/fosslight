@@ -4729,7 +4729,7 @@ public class ProjectServiceImpl extends CoTopComponent implements ProjectService
 			}
 			verificationService.getReviewReportPdfFile(prjInfo.getPrjId());
 			replaceOssComponentsSnapshots(param, rows, false);
-			vulnerabilitySummaryEmailDispatcher(prjInfo);
+			vulnerabilitySummaryEmailDispatcher(prjInfo, null);
 		} else if (!isEmpty(project.getCompleteYn())) {
 			// project complete 시
 			updateProjectMaster(project);
@@ -5294,7 +5294,7 @@ public class ProjectServiceImpl extends CoTopComponent implements ProjectService
 
 	@SuppressWarnings("unchecked")
 	@Override
-	public void vulnerabilitySummaryEmailDispatcher(Project prjInfo) {
+	public void vulnerabilitySummaryEmailDispatcher(Project prjInfo, String lang) {
 		Project project = new Project();
 		project.setPrjId(prjInfo.getPrjId());
 		
@@ -5358,7 +5358,7 @@ public class ProjectServiceImpl extends CoTopComponent implements ProjectService
 		    paramMap.put("message", sb.toString());
 		}
 		
-		String securityExcelId = ExcelDownLoadUtil.generateSecurityExcelId(securityMap, prjInfo, "fullDiscovered");
+		String securityExcelId = ExcelDownLoadUtil.generateSecurityExcelId(securityMap, prjInfo, "fullDiscovered", lang);
 		T2File attachFile = fileService.selectFileInfo(securityExcelId);
 		if (attachFile != null) {
 			paramMap.put("attachFile", attachFile);
