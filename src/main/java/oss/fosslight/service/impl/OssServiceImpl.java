@@ -507,12 +507,16 @@ public class OssServiceImpl extends CoTopComponent implements OssService {
 				if (includeCpeInfo != null && !isEmpty(includeCpeInfo.getIncludeCpe())) {
 					bean.setIncludeCpe(includeCpeInfo.getIncludeCpe());
 					bean.setIncludeCpes(includeCpeInfo.getIncludeCpe().split(","));
+					bean.setSearchIncludeCpe(includeCpeInfo.getSearchIncludeCpe());
+					bean.setSearchIncludeCpes(includeCpeInfo.getSearchIncludeCpe().split(","));
 				}
 				
 				OssMaster excludeCpeInfo = ossMapper.selectOssExcludeCpeList(bean);
 				if (excludeCpeInfo != null && !isEmpty(excludeCpeInfo.getExcludeCpe())) {
 					bean.setExcludeCpe(excludeCpeInfo.getExcludeCpe());
 					bean.setExcludeCpes(excludeCpeInfo.getExcludeCpe().split(","));
+					bean.setSearchExcludeCpe(excludeCpeInfo.getSearchExcludeCpe());
+					bean.setSearchExcludeCpes(excludeCpeInfo.getSearchExcludeCpe().split(","));
 				}
 				
 				List<OssMaster> detectedLicenseList = ossMapper.selectOssDetectedLicenseList(bean);
