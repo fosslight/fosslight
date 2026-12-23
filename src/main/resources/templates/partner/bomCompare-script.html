@@ -135,7 +135,7 @@ var setGrid = {
 
 // bom compare grid
 var bomCompareList = {
-	search : function(){
+	search : function() {
 		var bfPrjId = $("#beforePartnerId").val();
 		var afPrjId = $("#afterPartnerId").val();
 		
@@ -148,19 +148,19 @@ var bomCompareList = {
 				url : '/partner/bomCompare/listAjax'
 				, data : param
 				, dataType : "json"
-				, success : function (data){
+				, success : function (data) {
 					loading.hide();
 					
-					if (typeof data.resultData.beforeParInfo !== "undefined") {
-						beforeParInfo = data.resultData.beforeParInfo;
-					}
-					if (typeof data.resultData.afterParInfo !== "undefined") {
-						afterParInfo = data.resultData.afterParInfo;
+					if (data.resultData !== undefined) {
+						if (data.resultData.beforeParInfo !== undefined) {
+							beforeParInfo = data.resultData.beforeParInfo;
+						}
+						if (data.resultData.afterParInfo !== undefined) {
+							afterParInfo = data.resultData.afterParInfo;
+						}
 					}
 					
-					var isValid = data.isValid;
-					
-					if (isValid == "true"){
+					if ("true" == data.isValid) {
 						var contents = data.resultData.contents;
 						var validMsg = data.validMsg;
 						
@@ -169,7 +169,8 @@ var bomCompareList = {
 						setGrid.load();
 						
 						totalRow = contents.length;
-					}else{
+					} else {
+						alertify.alert(data.validMsg, function(){});
 						$("#list").clearGridData();
 					}
 				}

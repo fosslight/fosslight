@@ -536,11 +536,7 @@ public class PartnerController extends CoTopComponent{
 	}
 	
 	@GetMapping(value=PARTNER.AUTOCOMPLETE_CONF_ID_AJAX)
-	public @ResponseBody ResponseEntity<Object> autoCompleteConfIdAjax(
-			PartnerMaster partnerMaster
-			, HttpServletRequest req
-			, HttpServletResponse res
-			, Model model){
+	public @ResponseBody ResponseEntity<Object> autoCompleteConfIdAjax(PartnerMaster partnerMaster, HttpServletRequest req, HttpServletResponse res, Model model){
 		partnerMaster.setCreator(CommonFunction.isAdmin() ? "ADMIN" : loginUserName());
 		partnerMaster.setStatus(CoConstDef.CD_DTL_IDENTIFICATION_STATUS_CONFIRM);
 		
@@ -548,11 +544,7 @@ public class PartnerController extends CoTopComponent{
 	}
 	
 	@GetMapping(value=PARTNER.AUTOCOMPLETE_CONF_NM_AJAX)
-	public @ResponseBody ResponseEntity<Object> autoCompleteConfAjax(
-			PartnerMaster partnerMaster
-			, HttpServletRequest req
-			, HttpServletResponse res
-			, Model model){
+	public @ResponseBody ResponseEntity<Object> autoCompleteConfAjax(PartnerMaster partnerMaster, HttpServletRequest req, HttpServletResponse res, Model model){
 		partnerMaster.setCreator(CommonFunction.isAdmin() ? "ADMIN" : loginUserName());
 		partnerMaster.setStatus(CoConstDef.CD_DTL_IDENTIFICATION_STATUS_CONFIRM);
 		
@@ -560,22 +552,14 @@ public class PartnerController extends CoTopComponent{
 	}
 	
 	@GetMapping(value=PARTNER.AUTOCOMPLETE_NM_AJAX)
-	public @ResponseBody ResponseEntity<Object> autoCompleteAjax(
-			PartnerMaster partnerMaster
-			, HttpServletRequest req
-			, HttpServletResponse res
-			, Model model){
+	public @ResponseBody ResponseEntity<Object> autoCompleteAjax(PartnerMaster partnerMaster, HttpServletRequest req, HttpServletResponse res, Model model){
 		partnerMaster.setCreator(CommonFunction.isAdmin() ? "ADMIN" : loginUserName());
 		
 		return makeJsonResponseHeader(partnerService.getPartnerNameList(partnerMaster));
 	}
 	
 	@GetMapping(value=PARTNER.AUTOCOMPLETE_CONF_SW_NM_AJAX)
-	public @ResponseBody ResponseEntity<Object> autoCompleteConfSwNmAjax(
-			PartnerMaster partnerMaster
-			, HttpServletRequest req
-			, HttpServletResponse res
-			, Model model){
+	public @ResponseBody ResponseEntity<Object> autoCompleteConfSwNmAjax(PartnerMaster partnerMaster, HttpServletRequest req, HttpServletResponse res, Model model){
 		partnerMaster.setCreator(CommonFunction.isAdmin() ? "ADMIN" : loginUserName());
 		partnerMaster.setStatus(CoConstDef.CD_DTL_IDENTIFICATION_STATUS_CONFIRM);
 		
@@ -1771,9 +1755,7 @@ public class PartnerController extends CoTopComponent{
 	 */
 	@ResponseBody
 	@GetMapping(value = PARTNER.SAMPLEDOWNLOAD)
-	public ResponseEntity<FileSystemResource> sampleDownload (
-			HttpServletRequest req,
-			HttpServletResponse res, Model model) throws Exception{
+	public ResponseEntity<FileSystemResource> sampleDownload (HttpServletRequest req, HttpServletResponse res, Model model) throws Exception{
 		String fileName = req.getParameter("fileName");
 		String logiPath = req.getParameter("logiPath");
 				
@@ -1782,11 +1764,7 @@ public class PartnerController extends CoTopComponent{
 	
 	
 	@PostMapping(value = PARTNER.FILTERED_LIST)
-	public @ResponseBody ResponseEntity<Object> getfilteredList(
-			PartnerMaster partnerMaster
-			, HttpServletRequest req
-			, HttpServletResponse res
-			, Model model){
+	public @ResponseBody ResponseEntity<Object> getfilteredList(PartnerMaster partnerMaster, HttpServletRequest req, HttpServletResponse res, Model model){
 		
 		Map<String, Object> resultMap = partnerService.getPartnerValidationList(partnerMaster);
 		
@@ -2055,6 +2033,20 @@ public class PartnerController extends CoTopComponent{
 		Map<String, Object> resultMap = new HashMap<>();
 		
 		try {
+			PartnerMaster partnerMaster = new PartnerMaster();
+			partnerMaster.setPartnerId(beforePartnerId);
+			
+			PartnerMaster beforePartnerInfo = partnerService.getPartnerMasterOne(partnerMaster);
+			if (beforePartnerInfo == null) {
+				return makeJsonResponseHeader(false, getMessage("msg.common.id.not.exist" , new String[]{"PAR-" + beforePartnerId}));
+			}
+			
+			partnerMaster.setPartnerId(afterPartnerId);
+			PartnerMaster afterPartnerInfo = partnerService.getPartnerMasterOne(partnerMaster);
+			if (afterPartnerInfo == null) {
+				return makeJsonResponseHeader(false, getMessage("msg.common.id.not.exist" , new String[]{"PAR-" + afterPartnerId}));
+			}
+			
 			ProjectIdentification param = new ProjectIdentification();
 			param.setReferenceId(beforePartnerId);
 			param.setMerge(CoConstDef.FLAG_NO);
@@ -2064,45 +2056,22 @@ public class PartnerController extends CoTopComponent{
 			Map<String, Object> afterBom = new HashMap<String, Object>();
 			List<ProjectIdentification> beforeBomList = null;
 			List<ProjectIdentification> afterBomList = null;
-			boolean beforeDataFlag = false;
-			boolean afterDataFlag = false;
 			
 			beforeBom = projectService.getIdentificationGridList(param, true);
-			if (!beforeBom.containsKey("rows") || (List<ProjectIdentification>) beforeBom.get("rows") == null) {
-				beforeDataFlag = true;
-			} else {
-				beforeBomList = (List<ProjectIdentification>) beforeBom.get("rows");
-			}
-			if (beforeDataFlag || beforeBomList == null) {
-				return makeJsonResponseHeader(false, "1");
-			}
+			beforeBomList = (List<ProjectIdentification>) beforeBom.get("rows");
 			
 			param.setReferenceId(afterPartnerId);
 			afterBom = projectService.getIdentificationGridList(param, true);
-			if (!afterBom.containsKey("rows") || (List<ProjectIdentification>) afterBom.get("rows") == null) {
-				afterDataFlag = true;
-			} else {
-				afterBomList = (List<ProjectIdentification>) afterBom.get("rows");
-			}
-			if (afterDataFlag || afterBomList == null) {
-				return makeJsonResponseHeader(false, "1");
+			afterBomList = (List<ProjectIdentification>) afterBom.get("rows");
+			
+			String beforeParInfoString = beforePartnerId + " - " + beforePartnerInfo.getSoftwareName();
+			if (!isEmpty(beforePartnerInfo.getSoftwareVersion())) {
+				beforeParInfoString += " (" + beforePartnerInfo.getSoftwareVersion() + ")";
 			}
 			
-			PartnerMaster partnerInfo = new PartnerMaster();
-			partnerInfo.setPartnerId(beforePartnerId);
-			partnerInfo = partnerService.getPartnerMasterOne(partnerInfo);
-			
-			String beforeParInfoString = beforePartnerId + " - " + partnerInfo.getSoftwareName();
-			if (!isEmpty(partnerInfo.getSoftwareVersion())) {
-				beforeParInfoString += " (" + partnerInfo.getSoftwareVersion() + ")";
-			}
-			
-			partnerInfo.setPartnerId(afterPartnerId);
-			partnerInfo = partnerService.getPartnerMasterOne(partnerInfo);
-			
-			String afterParInfoString = afterPartnerId + " - " + partnerInfo.getSoftwareName();
-			if (!isEmpty(partnerInfo.getSoftwareVersion())) {
-				afterParInfoString += " (" + partnerInfo.getSoftwareVersion() + ")";
+			String afterParInfoString = afterPartnerId + " - " + afterPartnerInfo.getSoftwareName();
+			if (!isEmpty(afterPartnerInfo.getSoftwareVersion())) {
+				afterParInfoString += " (" + afterPartnerInfo.getSoftwareVersion() + ")";
 			}
 			
 			resultMap.put("beforeParInfo", beforeParInfoString);
@@ -2111,7 +2080,7 @@ public class PartnerController extends CoTopComponent{
 			return makeJsonResponseHeader(true, "0" , resultMap);
 		} catch (Exception e) {
 			log.error(e.getMessage(), e);
-			return makeJsonResponseHeader(false, "1");
+			return makeJsonResponseHeader(false, getMessage("msg.common.valid2"));
 		}
 	}
 	

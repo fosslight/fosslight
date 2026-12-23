@@ -4813,12 +4813,20 @@ public class ProjectController extends CoTopComponent {
 			
 	@SuppressWarnings("unchecked")
 	@GetMapping(value=PROJECT.BOM_COMPARE_LIST_AJAX)
-	public @ResponseBody ResponseEntity<Object> bomCompareList(
-			@RequestParam("beforePrjId") String beforePrjId, @RequestParam("afterPrjId") String afterPrjId) throws Exception{
+	public @ResponseBody ResponseEntity<Object> bomCompareList(@RequestParam("beforePrjId") String beforePrjId, @RequestParam("afterPrjId") String afterPrjId) throws Exception{
 		Map<String, Object> resultMap = new HashMap<>();
 		
 		try {
 			Project beforePrjInfo = projectService.getProjectBasicInfo(beforePrjId);
+			if (beforePrjInfo == null) {
+				return makeJsonResponseHeader(false, getMessage("msg.common.id.not.exist" , new String[]{"PRJ-" + beforePrjId}));
+			}
+			
+			Project afterPrjInfo = projectService.getProjectBasicInfo(afterPrjId);
+			if (afterPrjInfo == null) {
+				return makeJsonResponseHeader(false, getMessage("msg.common.id.not.exist" , new String[]{"PRJ-" + afterPrjId}));
+			}
+			
 			String beforeReferenceDiv = "";
 			
 			ProjectIdentification beforeIdentification = new ProjectIdentification();
@@ -4833,7 +4841,6 @@ public class ProjectController extends CoTopComponent {
 				beforeIdentification.setReferenceDiv(CoConstDef.CD_DTL_COMPONENT_ID_ANDROID_BOM);
 			}
 			
-			Project afterPrjInfo = projectService.getProjectBasicInfo(afterPrjId);
 			String afterReferenceDiv = "";
 			
 			ProjectIdentification AfterIdentification = new ProjectIdentification();
@@ -4852,28 +4859,12 @@ public class ProjectController extends CoTopComponent {
 			Map<String, Object> afterBom = new HashMap<String, Object>();
 			List<ProjectIdentification> beforeBomList = null;
 			List<ProjectIdentification> afterBomList = null;
-			boolean beforeDataFlag = false;
-			boolean afterDataFlag = false;
 			
 			beforeBom = getOssComponentDataInfo(beforeIdentification, beforeReferenceDiv);
-			if (!beforeBom.containsKey("rows") || (List<ProjectIdentification>) beforeBom.get("rows") == null) {
-				beforeDataFlag = true;
-			} else {
-				beforeBomList = (List<ProjectIdentification>) beforeBom.get("rows");
-			}
-			if (beforeDataFlag || beforeBomList == null) {
-				return makeJsonResponseHeader(false, "1");
-			}
+			beforeBomList = (List<ProjectIdentification>) beforeBom.get("rows");
 			
 			afterBom = getOssComponentDataInfo(AfterIdentification, afterReferenceDiv);
-			if (!afterBom.containsKey("rows") || (List<ProjectIdentification>) afterBom.get("rows") == null) {
-				afterDataFlag = true;
-			} else {
-				afterBomList = (List<ProjectIdentification>) afterBom.get("rows");
-			}
-			if (afterDataFlag || afterBomList == null) {
-				return makeJsonResponseHeader(false, "1");
-			}
+			afterBomList = (List<ProjectIdentification>) afterBom.get("rows");
 			
 			String beforePrjInfoString = beforePrjId + " - " + beforePrjInfo.getPrjName();
 			if (!isEmpty(beforePrjInfo.getPrjVersion())) {
@@ -4890,7 +4881,7 @@ public class ProjectController extends CoTopComponent {
 			return makeJsonResponseHeader(true, "0" , resultMap);
 		} catch (Exception e) {
 			log.error(e.getMessage(), e);
-			return makeJsonResponseHeader(false, "1");
+			return makeJsonResponseHeader(false, getMessage("msg.common.valid2"));
 		}
 	}
 

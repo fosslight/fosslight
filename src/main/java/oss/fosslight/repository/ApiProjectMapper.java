@@ -89,8 +89,6 @@ public interface ApiProjectMapper {
 
 	List<HashMap<String, Object>> getLicenseInfoInitNick();
 
-	List<HashMap<String, Object>> selectMergeBomList(Map<String, Object> paramMap);
-
 	List<HashMap<String, Object>> getRoleOutLicense();
 
 	Map<String, Object> selectProjectMaster(Map<String, Object> prjParam);

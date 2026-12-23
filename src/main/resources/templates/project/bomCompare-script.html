@@ -135,7 +135,7 @@ var setGrid = {
 
 // bom compare grid
 var bomCompareList = {
-	search : function(){
+	search : function() {
 		var bfPrjId = $("#beforePrjId").val();
 		var afPrjId = $("#afterPrjId").val();
 		
@@ -151,16 +151,16 @@ var bomCompareList = {
 				, success : function (data){
 					loading.hide();
 					
-					if (typeof data.resultData.beforePrjInfo !== "undefined") {
-						beforePrjInfo = data.resultData.beforePrjInfo;
-					}
-					if (typeof data.resultData.afterPrjInfo !== "undefined") {
-						afterPrjInfo = data.resultData.afterPrjInfo;
+					if (data.resultData !== undefined) {
+						if (data.resultData.beforePrjInfo !== undefined) {
+							beforePrjInfo = data.resultData.beforePrjInfo;
+						}
+						if (data.resultData.afterPrjInfo !== undefined) {
+							afterPrjInfo = data.resultData.afterPrjInfo;
+						}
 					}
 					
-					var isValid = data.isValid;
-					
-					if (isValid == "true"){
+					if ("true" == data.isValid) {
 						var contents = data.resultData.contents;
 						var validMsg = data.validMsg;
 						
@@ -170,6 +170,7 @@ var bomCompareList = {
 
 						totalRow = contents.length;
 					} else {
+						alertify.alert(data.validMsg, function(){});
 						$("#list").jqGrid('clearGridData');
 					}
 				}
