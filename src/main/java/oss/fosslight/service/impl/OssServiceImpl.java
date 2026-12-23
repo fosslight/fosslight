@@ -1221,6 +1221,11 @@ public class OssServiceImpl extends CoTopComponent implements OssService {
 				}
 			}
 			
+			if (!isEmpty(ossMaster.getOssName())) {
+				String ossName = ossMaster.getOssName().replaceAll("^[\\s\\u00A0]+|[\\s\\u00A0]+$", "");
+				ossMaster.setOssName(ossName);
+			}
+			
 			String[] downloadLocations = ossMaster.getDownloadLocations();
 			if (downloadLocations != null) {
 				Set<String> downloadLocationSet = new LinkedHashSet<>(Arrays.asList(downloadLocations));
