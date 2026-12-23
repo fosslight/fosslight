@@ -902,8 +902,7 @@ public class ApiProjectV2Controller extends CoTopComponent {
             @ApiParam(hidden = true) @RequestHeader String authorization,
             @ApiParam(value = "Before Project id", required = true) @PathVariable(name = "id", required = true) String beforePrjId,
             @ApiParam(value = "After Project id", required = true) @PathVariable(name = "compareId", required = true) String afterPrjId) {
-        return getPrjBomCompareInternal(authorization, beforePrjId, afterPrjId,
-                APIV2.FOSSLIGHT_API_PROJECT_BOM_COMPARE);
+        return getPrjBomCompareInternal(authorization, beforePrjId, afterPrjId, APIV2.FOSSLIGHT_API_PROJECT_BOM_COMPARE);
     }
 
     @ApiOperation(value = "프로젝트 BOM 비교 (Deprecated)", notes = "이전 경로입니다. /projects/{id}/sbom/compare-with/{compareId} 사용을 권장합니다.", hidden = true)
@@ -944,6 +943,22 @@ public class ApiProjectV2Controller extends CoTopComponent {
         	paramMap.put("message", getMessage("msg.common.id.not.exist" , new String[]{"PRJ-" + afterPrjId}));
         	resultMap.put("contents", paramMap);
         	return new ResponseEntity<>(resultMap, HttpStatus.OK);
+        }
+        
+        List<String> prjIdList = new ArrayList<String>();
+        prjIdList.add(beforePrjId);
+        prjIdList.add(afterPrjId);
+        paramMap.put("userId", userInfo.getUserId());
+        paramMap.put("userRole", userRole(userInfo));
+        paramMap.put("prjId", prjIdList);
+        paramMap.put("distributionType", "normal");
+ 
+        int records = apiProjectService.existProjectCntBomCompare(paramMap);
+        if (records == 0) {
+        	paramMap.clear();
+            paramMap.put("message", "not exist project");
+            resultMap.put("contents", paramMap);
+            return new ResponseEntity<>(resultMap, HttpStatus.OK);
         }
         
         try {
