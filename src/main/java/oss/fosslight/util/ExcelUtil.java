@@ -1336,29 +1336,33 @@ public class ExcelUtil extends CoTopComponent {
         						bean.setDownloadLocation(downloadLocation);
         					}
     					}
-					String homepage = homepageCol < 0 ? "" : avoidNull(getCellData(row.getCell(homepageCol))).trim().replaceAll("\\s", "");
-					if (isSpdxSpreadsheet && !isSbomEmptyValue(bean.getPackageUrl())) {
-						String generatedPurlUrl = generateDownloadLocationFromPurl(bean.getPackageUrl());
-						if (!isSbomEmptyValue(generatedPurlUrl)) {
-							if (isSbomEmptyValue(bean.getDownloadLocation())) {
-								bean.setDownloadLocation(generatedPurlUrl);
+						String homepage = homepageCol < 0 ? "" : avoidNull(getCellData(row.getCell(homepageCol))).trim().replaceAll("\\s", "");
+						if (isSpdxSpreadsheet && !isSbomEmptyValue(bean.getPackageUrl())) {
+							String generatedPurlUrl = generateDownloadLocationFromPurl(bean.getPackageUrl());
+							if (!isSbomEmptyValue(generatedPurlUrl)) {
+								if (isSbomEmptyValue(bean.getDownloadLocation())) {
+									bean.setDownloadLocation(generatedPurlUrl);
+								}
+								homepage = generatedPurlUrl;
 							}
-							homepage = generatedPurlUrl;
 						}
-					}
-					bean.setHomepage(isSbomEmptyValue(homepage) ? "" : homepage);
+						bean.setHomepage(isSbomEmptyValue(homepage) ? "" : homepage);
     					bean.setFilePath(pathOrFileCol < 0 ? "" : avoidNull(getCellData(row.getCell(pathOrFileCol))).trim().replaceAll("\t", ""));
     					bean.setBinaryName(binaryNameCol < 0 ? "" : avoidNull(getCellData(row.getCell(binaryNameCol))).trim().replaceAll("\t", ""));
 					
     					if (downloadLocationCol < 0) {
     						bean.setCopyrightText("");
     					} else {
-    						String copyrightText = getCellData(row.getCell(copyrightTextCol));
-        					if (isSbomEmptyValue(copyrightText)) {
-        						bean.setCopyrightText("");
-        					} else {
-        						bean.setCopyrightText(copyrightText);
-        					}
+    						if (copyrightTextCol < 0) {
+    							bean.setCopyrightText("");
+    						} else {
+    							String copyrightText = getCellData(row.getCell(copyrightTextCol));
+            					if (isSbomEmptyValue(copyrightText)) {
+            						bean.setCopyrightText("");
+            					} else {
+            						bean.setCopyrightText(copyrightText);
+            					}
+    						}
     					}
     				}
     				
