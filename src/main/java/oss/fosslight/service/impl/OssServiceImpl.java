@@ -2655,7 +2655,7 @@ public class OssServiceImpl extends CoTopComponent implements OssService {
 				p = Pattern.compile("((http|https)://git.codelinaro.org/([^/]+)/([^/]+)/(.*))");
 				break;
 			case 13:
-				p = Pattern.compile("((http|https)://pkg.go.dev/(.*))");
+				p = Pattern.compile("((http|https)://pkg.go.dev/([^@]+))");
 				break;
 			default:
 				p = Pattern.compile("(.*)");
@@ -2664,6 +2664,30 @@ public class OssServiceImpl extends CoTopComponent implements OssService {
 		return p;
 	}
 
+
+	// Select the code that appears earliest in the URL (host part) so that a URL like
+	// pkg.go.dev/github.com/... is not detected as github.com. Ties keep the code order.
+	private int findUrlSearchSeq(String downloadLocation, List<String> checkOssNameUrl) {
+		int urlSearchSeq = -1;
+		if (isEmpty(downloadLocation) || checkOssNameUrl == null) {
+			return urlSearchSeq;
+		}
+
+		String dlLower = downloadLocation.toLowerCase();
+		int minIdx = Integer.MAX_VALUE;
+		for (int seq = 0; seq < checkOssNameUrl.size(); seq++) {
+			String url = avoidNull(checkOssNameUrl.get(seq)).toLowerCase();
+			if (url.isEmpty()) {
+				continue;
+			}
+			int idx = dlLower.indexOf(url);
+			if (idx > -1 && idx < minIdx) {
+				minIdx = idx;
+				urlSearchSeq = seq;
+			}
+		}
+		return urlSearchSeq;
+	}
 
 	private ProjectIdentification downloadlocationFormatter(ProjectIdentification bean, int urlSearchSeq) {
 		if (urlSearchSeq == 0) {
@@ -3230,24 +3254,13 @@ public class OssServiceImpl extends CoTopComponent implements OssService {
 				if (downloadLocations.length > 0) {
 					int updateCnt;
 					int urlSearchSeq;
-					int seq;
 
 					for (String downloadLocation : downloadLocations) {
 						updateCnt = 0;
-						urlSearchSeq = -1;
-						seq = 0;
 
 						paramBean.setDownloadLocation(downloadLocation);
 
-						for (String url : checkOssNameUrl) {
-							if (urlSearchSeq == -1 && downloadLocation.contains(url)) {
-								urlSearchSeq = seq;
-
-								break;
-							}
-
-							seq++;
-						}
+						urlSearchSeq = findUrlSearchSeq(downloadLocation, checkOssNameUrl);
 
 						if ( urlSearchSeq > -1 ) {
 							Pattern p = generatePattern(urlSearchSeq, downloadLocation);
@@ -5188,15 +5201,7 @@ public class OssServiceImpl extends CoTopComponent implements OssService {
 		OssMaster ossMaster = getOssInfo(null, paramBean.getCheckName(), true);
 		if (ossMaster != null) {
 			List<String> checkOssNameUrl = CoCodeManager.getCodeNames(CoConstDef.CD_CHECK_OSS_NAME_URL);
-			int urlSearchSeq = -1;
-			int seq = 0;
-			for (String url : checkOssNameUrl) {
-				if (urlSearchSeq == -1 && paramBean.getDownloadLocation().contains(url)) {
-					urlSearchSeq = seq;
-					break;
-				}
-				seq++;
-			}
+			int urlSearchSeq = findUrlSearchSeq(paramBean.getDownloadLocation(), checkOssNameUrl);
 			ProjectIdentification bean;
 
 			try {
