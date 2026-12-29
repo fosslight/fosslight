@@ -181,8 +181,6 @@
   - `https://android.googlesource.com/platform/bionic/+/refs/tags/aml_tz3_312511020` → `pkg:git/android.googlesource.com/platform/bionic`
   - `https://android.googlesource.com/platform/external/alsa-lib/+/refs/tags/android-14.0.0_r27` → `pkg:git/android.googlesource.com/platform/external/alsa-lib`
   - `https://android.googlesource.com/platform/bionic?pli=1` → `pkg:git/android.googlesource.com/platform/bionic`
-  - `pkg:git/android.googlesource.com/platform/bionic?repository_url=https:%2F%2Fandroid.googlesource.com%2Fplatform%2Fbionic`
-  - `pkg:git/android.googlesource.com/platform/bionic?vcs_url=git%2Bhttps:%2F%2Fandroid.googlesource.com%2Fplatform%2Fbionic`
 - purl → download location 생성 방법: git url로 처리 (`https://` 뒤에 namespace&name)
 
 ### Cargo
