@@ -5411,24 +5411,28 @@ public class OssServiceImpl extends CoTopComponent implements OssService {
 			if (downloadLocation.startsWith("www.")) {
 				downloadLocation = downloadLocation.substring(4, downloadLocation.length());
 			}
-			for (String url : checkPurl) {
-				if (urlSearchSeq == -1) {
-					if (url.contains("pypi") && url.contains("/project/")) {
-						String[] parts = url.split("/project/");
-						String prefix = Pattern.quote(parts[0]);
-						Pattern pypiPattern = Pattern.compile("^" + prefix + "/(project|pypi)/");
-			            if (pypiPattern.matcher(downloadLocation).find()) {
-			                urlSearchSeq = seq;
-			                break;
-			            }
-					} else {
-						if (downloadLocation.startsWith(url)) {
-			                urlSearchSeq = seq;
-			                break;
-			            }
+			if (isGoPackageUrl(downloadLocation)) {
+				urlSearchSeq = 15;
+			} else {
+				for (String url : checkPurl) {
+					if (urlSearchSeq == -1) {
+						if (url.contains("pypi") && url.contains("/project/")) {
+							String[] parts = url.split("/project/");
+							String prefix = Pattern.quote(parts[0]);
+							Pattern pypiPattern = Pattern.compile("^" + prefix + "/(project|pypi)/");
+							if (pypiPattern.matcher(downloadLocation).find()) {
+								urlSearchSeq = seq;
+								break;
+							}
+						} else {
+							if (downloadLocation.startsWith(url)) {
+								urlSearchSeq = seq;
+								break;
+							}
+						}
 					}
+					seq++;
 				}
-				seq++;
 			}
 			if (urlSearchSeq == 12) {
 				downloadLocation = mavenUrlFormatter(downloadLocation);
@@ -5546,7 +5550,17 @@ public class OssServiceImpl extends CoTopComponent implements OssService {
 							break;
 						case 15: // go
 							try {
-								String goPath = downloadLocation.split("[?#]", 2)[0];
+								String goPath = downloadLocation;
+								String goSubPath = null;
+								int fragmentIdx = goPath.indexOf("#");
+								if (fragmentIdx > -1) {
+									goSubPath = goPath.substring(fragmentIdx + 1);
+									goPath = goPath.substring(0, fragmentIdx);
+								}
+								int queryIdx = goPath.indexOf("?");
+								if (queryIdx > -1) {
+									goPath = goPath.substring(0, queryIdx);
+								}
 								goPath = goPath.replaceAll("(?i)%40", "@");
 
 								String[] goPathSegments = goPath.split("/", -1);
@@ -5576,7 +5590,8 @@ public class OssServiceImpl extends CoTopComponent implements OssService {
 								if (!errorFlag && goPackagePath.size() >= 2) {
 									String name = goPackagePath.get(goPackagePath.size() - 1);
 									namespace = String.join("/", goPackagePath.subList(0, goPackagePath.size() - 1));
-									purl = new PackageURL(StandardTypes.GOLANG, namespace, name, null, null, null);
+									purl = new PackageURL(StandardTypes.GOLANG, namespace, name, null, null,
+											goSubPath == null || goSubPath.isEmpty() ? null : goSubPath);
 								} else {
 									errorFlag = true;
 								}
@@ -5741,6 +5756,11 @@ public class OssServiceImpl extends CoTopComponent implements OssService {
         String encodedName = encodeByRule(ossMaster.getOssName(), true);
         String encodedUrl = encodeDownloadLocation(ossMaster.getDownloadLocation());
         return String.format("pkg:generic/%s?download_url=%s", encodedName, encodedUrl);
+	}
+
+	private boolean isGoPackageUrl(String downloadLocation) {
+		return downloadLocation != null
+				&& downloadLocation.regionMatches(true, 0, "pkg.go.dev/", 0, "pkg.go.dev/".length());
 	}
 
 	private String encodeDownloadLocation(String url) {
