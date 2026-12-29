@@ -151,7 +151,7 @@
   - ex) `google.golang.org`
 - name
   - required, 소문자로만 구성
-- subpath: 패키지 안에 특정 구성 요소를 지정할 때 사용
+- subpath: 패키지 안에 특정 구성 요소를 지정할 때 사용. 없으면 `#<subpath>` 생략
 - Purl 예)
   - `pkg:golang/github.com/gorilla/context` : namespace, name 구성
   - `pkg:golang/google.golang.org/genproto#googleapis/api/annotations` : namespace, name, subpath 구성의 경우
@@ -368,7 +368,7 @@
 ### Generic
 
 - 위 사항이 아닌 경우 모두 generic type으로 PURL 생성
-- syntax: `pkg:generic/<name>?<qualifiers>`
+- syntax: `pkg:generic/<name>?<qualifiers>#<subpath>`
 - namespace: optional이므로 사용하지 않음
 - name: OSS name
 - qualifiers: `download_url`, `repository_url`, `vcs_url` 사용 가능. Download location이 있으면 `download_url`을 넣음
