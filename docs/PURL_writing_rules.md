@@ -147,14 +147,13 @@
 - 기본 repository url
   - `https://pkg.go.dev/{namespace&name}` **(대표 url)**
   - pkg.go.dev url의 경우, `pkg.go.dev` 이후 url에 대해 namespace 및 name 포함된 값으로 처리
-- syntax: `pkg:golang/<namespace>/<name>?<qualifiers>#<subpath>`
+- syntax: `pkg:golang/<namespace>/<name>#<subpath>`
 - namespace
   - required, 소문자로만 구성
   - ex) `google.golang.org`
 - name
   - required, 소문자로만 구성
 - subpath: 패키지 안에 특정 구성 요소를 지정할 때 사용
-- qualifiers: optional. `repository_url`, `vcs_url` 사용 가능
 - download location의 `@` 뒤 version/revision은 PURL에 넣지 않음
 - Purl 예)
   - `pkg:golang/github.com/gorilla/context` : namespace, name 구성
@@ -177,11 +176,10 @@
 - 기본 repository url
   - `https://android.googlesource.com/platform/{하위 URL 구성}`
   - `https://android.googlesource.com/platform/bionic/+/refs/tags/aml_tz3_312511020`와 같이 `+/` 제거
-- syntax: `pkg:git/<namespace>/<name>?<qualifiers>`
+- syntax: `pkg:git/<namespace>/<name>`
 - namespace, name
   - required, 대소문자 구별해야 함
   - git url에 대해 namespace & name으로 처리
-- qualifiers: optional. `repository_url`, `vcs_url` 사용 가능
 - URL에 tag/version이 있어도 PURL에는 넣지 않음
 - Purl 예)
   - `pkg:git/android.googlesource.com/platform/external/alsa-lib`
