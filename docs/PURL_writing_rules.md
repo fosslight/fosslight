@@ -1,5 +1,4 @@
 ## 공통 사항
-- download location URL의 query(`?...`)는 PURL qualifier로 옮기지 않고 제거함. generic만 원본 URL을 `download_url`에 그대로 넣음
 - OSS name 및 download location에 separator character (purl > specification > Core specification) `:/@?=&#` 및 공백 포함된 경우, 퍼센트 인코딩되어야 하며 타입별로 대소문자 구분 여부 다름
   - 단, purl에서 qualifier (`?` 뒤에 `key=value`) 다음 규칙을 따름
     - **key**: 인코딩하지 않음, `a-z`, `0-9`, `.`, `-`, `_` 만 허용
