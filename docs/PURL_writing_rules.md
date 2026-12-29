@@ -373,8 +373,8 @@
 - version은 `download_url` 안에만 남김
 - URL query도 PURL qualifier로 분리하지 않고 `download_url` 안에 그대로 넣음
 - Purl 예)
-  - `pkg:generic/<OSS name>?download_url=<Download location>`
-  - `pkg:generic/openssl?download_url=https:%2F%2Fopenssl.org%2Fsource%2Fopenssl-1.1.0g.tar.gz`
+  - `<Download location>` → `pkg:generic/<OSS name>?download_url=<Download location>`
+  - `https://openssl.org/source/openssl-1.1.0g.tar.gz` → `pkg:generic/openssl?download_url=https:%2F%2Fopenssl.org%2Fsource%2Fopenssl-1.1.0g.tar.gz`
   - `https://curl.se/download/curl-8.5.0.tar.gz` → `pkg:generic/curl?download_url=https:%2F%2Fcurl.se%2Fdownload%2Fcurl-8.5.0.tar.gz`
   - `https://example.com/downloads/foo-1.0.tar.gz` → `pkg:generic/foo?download_url=https:%2F%2Fexample.com%2Fdownloads%2Ffoo-1.0.tar.gz`
   - `https://example.com/downloads/foo-1.0.tar.gz?mirror=kr` → `pkg:generic/foo?download_url=https:%2F%2Fexample.com%2Fdownloads%2Ffoo-1.0.tar.gz%3Fmirror%3Dkr`
