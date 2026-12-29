@@ -145,13 +145,14 @@
 - 기본 repository url
   - `https://pkg.go.dev/{namespace&name}` **(대표 url)**
   - pkg.go.dev url의 경우, `pkg.go.dev` 이후 url에 대해 namespace 및 name 포함된 값으로 처리
-- syntax: `pkg:golang/<namespace>/<name>#<subpath>`
+- syntax: `pkg:golang/<namespace>/<name>?<qualifiers>#<subpath>`
 - namespace
   - required, 소문자로만 구성
   - ex) `google.golang.org`
 - name
   - required, 소문자로만 구성
 - subpath: 패키지 안에 특정 구성 요소를 지정할 때 사용
+- qualifiers: optional. `repository_url`, `vcs_url` 사용 가능
 - download location의 `@` 뒤 version/revision은 PURL에 넣지 않음
 - Purl 예)
   - `pkg:golang/github.com/gorilla/context` : namespace, name 구성
@@ -161,6 +162,9 @@
   - `https://pkg.go.dev/github.com/gorilla/mux@v1.8.1` → `pkg:golang/github.com/gorilla/mux`
   - `https://pkg.go.dev/golang.org/x/text@v0.14.0` → `pkg:golang/golang.org/x/text`
   - `https://pkg.go.dev/github.com/googleapis/gax-go/v2@v2.12.0` → `pkg:golang/github.com/googleapis/gax-go/v2`
+  - `pkg:golang/github.com/gorilla/mux?repository_url=https:%2F%2Fproxy.golang.org`
+  - `pkg:golang/github.com/gorilla/mux?vcs_url=git%2Bhttps:%2F%2Fgithub.com%2Fgorilla%2Fmux`
+  - `pkg:golang/google.golang.org/genproto?repository_url=https:%2F%2Fproxy.golang.org#googleapis/api/annotations`
 - 일반적으로 `github.com` 등의 주소를 바로 사용하기 때문에 github package url로 구분될 가능성이 높다.
 
 ### Android
@@ -169,16 +173,19 @@
 - 기본 repository url
   - `https://android.googlesource.com/platform/{하위 URL 구성}`
   - `https://android.googlesource.com/platform/bionic/+/refs/tags/aml_tz3_312511020`와 같이 `+/` 제거
-- syntax: `pkg:git/<namespace>/<name>`
+- syntax: `pkg:git/<namespace>/<name>?<qualifiers>`
 - namespace, name
   - required, 대소문자 구별해야 함
   - git url에 대해 namespace & name으로 처리
+- qualifiers: optional. `repository_url`, `vcs_url` 사용 가능
 - URL에 tag/version이 있어도 PURL에는 넣지 않음
 - Purl 예)
   - `pkg:git/android.googlesource.com/platform/external/alsa-lib`
   - `pkg:git/android.googlesource.com/platform/bionic`
   - `https://android.googlesource.com/platform/bionic/+/refs/tags/aml_tz3_312511020` → `pkg:git/android.googlesource.com/platform/bionic`
   - `https://android.googlesource.com/platform/external/alsa-lib/+/refs/tags/android-14.0.0_r27` → `pkg:git/android.googlesource.com/platform/external/alsa-lib`
+  - `pkg:git/android.googlesource.com/platform/bionic?repository_url=https:%2F%2Fandroid.googlesource.com%2Fplatform%2Fbionic`
+  - `pkg:git/android.googlesource.com/platform/bionic?vcs_url=git%2Bhttps:%2F%2Fandroid.googlesource.com%2Fplatform%2Fbionic`
 - purl → download location 생성 방법: git url로 처리 (`https://` 뒤에 namespace&name)
 
 ### Cargo
@@ -364,16 +371,19 @@
 ### Generic
 
 - 위 사항이 아닌 경우 모두 generic type으로 PURL 생성
-- syntax: `pkg:generic/<name>?download_url=<download_url>`
+- syntax: `pkg:generic/<name>?<qualifiers>`
 - namespace: optional이므로 사용하지 않음
 - name: OSS name
-- qualifiers: `download_url` 선택 후, Download location 정보
+- qualifiers: `download_url`, `repository_url`, `vcs_url` 사용 가능. Download location이 있으면 `download_url`을 넣음
 - URL에 version이 있어도 PURL의 `@version`으로는 넣지 않음. version은 `download_url` 안에만 남김
 - Purl 예)
   - `pkg:generic/<OSS name>?download_url=<Download location>`
   - `pkg:generic/openssl?download_url=https:%2F%2Fopenssl.org%2Fsource%2Fopenssl-1.1.0g.tar.gz`
   - `https://curl.se/download/curl-8.5.0.tar.gz` → `pkg:generic/curl?download_url=https:%2F%2Fcurl.se%2Fdownload%2Fcurl-8.5.0.tar.gz`
   - `https://example.com/downloads/foo-1.0.tar.gz` → `pkg:generic/foo?download_url=https:%2F%2Fexample.com%2Fdownloads%2Ffoo-1.0.tar.gz`
+  - `pkg:generic/openssl?repository_url=https:%2F%2Fopenssl.org`
+  - `pkg:generic/bitwarderl?vcs_url=git%2Bhttps:%2F%2Fgit.fsfe.org%2Fdxtr%2Fbitwarderl`
+  - `pkg:generic/openssl?download_url=https:%2F%2Fopenssl.org%2Fsource%2Fopenssl-1.1.0g.tar.gz&vcs_url=git%2Bhttps:%2F%2Fgithub.com%2Fopenssl%2Fopenssl`
 - purl → download location 생성 방법: qualifier의 1. `download_url`, 2. `repository_url`, 3. `vcs_url` 우선순위로 읽음. 이 중 qualifier가 없으면 생성 불가
 
 ## purl 로 download location 생성 방법
