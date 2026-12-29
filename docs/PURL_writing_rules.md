@@ -161,6 +161,8 @@
   - `https://pkg.go.dev/github.com/googleapis/gax-go/v2@v2.12.0` → `pkg:golang/github.com/googleapis/gax-go/v2`
   - `https://pkg.go.dev/github.com/gorilla/mux?tab=versions` → `pkg:golang/github.com/gorilla/mux`
   - `https://pkg.go.dev/golang.org/x/text@v0.14.0?tab=versions` → `pkg:golang/golang.org/x/text`
+  - `https://pkg.go.dev/google.golang.org/genproto#googleapis/api/annotations` → `pkg:golang/google.golang.org/genproto#googleapis/api/annotations`
+  - `https://pkg.go.dev/github.com/gorilla/context@v1.1.2#api` → `pkg:golang/github.com/gorilla/context#api`
 - 일반적으로 `github.com` 등의 주소를 바로 사용하기 때문에 github package url로 구분될 가능성이 높다.
 
 ### Android
