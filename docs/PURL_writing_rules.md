@@ -373,14 +373,12 @@
 - version은 `download_url` 안에만 남김
 - URL query도 PURL qualifier로 분리하지 않고 `download_url` 안에 그대로 넣음
 - Purl 예)
-  - `<Download location>` → `pkg:generic/<OSS name>?download_url=<Download location>`
   - `https://openssl.org/source/openssl-1.1.0g.tar.gz` → `pkg:generic/openssl?download_url=https:%2F%2Fopenssl.org%2Fsource%2Fopenssl-1.1.0g.tar.gz`
   - `https://curl.se/download/curl-8.5.0.tar.gz` → `pkg:generic/curl?download_url=https:%2F%2Fcurl.se%2Fdownload%2Fcurl-8.5.0.tar.gz`
   - `https://example.com/downloads/foo-1.0.tar.gz` → `pkg:generic/foo?download_url=https:%2F%2Fexample.com%2Fdownloads%2Ffoo-1.0.tar.gz`
   - `https://example.com/downloads/foo-1.0.tar.gz?mirror=kr` → `pkg:generic/foo?download_url=https:%2F%2Fexample.com%2Fdownloads%2Ffoo-1.0.tar.gz%3Fmirror%3Dkr`
-  - `pkg:generic/openssl?repository_url=https:%2F%2Fopenssl.org`
-  - `pkg:generic/bitwarderl?vcs_url=git%2Bhttps:%2F%2Fgit.fsfe.org%2Fdxtr%2Fbitwarderl`
-  - `pkg:generic/openssl?download_url=https:%2F%2Fopenssl.org%2Fsource%2Fopenssl-1.1.0g.tar.gz&vcs_url=git%2Bhttps:%2F%2Fgithub.com%2Fopenssl%2Fopenssl`
+  - `https://openssl.org` → `pkg:generic/openssl?repository_url=https:%2F%2Fopenssl.org`
+  - `git+https://git.fsfe.org/dxtr/bitwarderl` → `pkg:generic/bitwarderl?vcs_url=git%2Bhttps:%2F%2Fgit.fsfe.org%2Fdxtr%2Fbitwarderl`
 - purl → download location 생성 방법: qualifier의 1. `download_url`, 2. `repository_url`, 3. `vcs_url` 우선순위로 읽음. 이 중 qualifier가 없으면 생성 불가
 
 ## purl 로 download location 생성 방법
