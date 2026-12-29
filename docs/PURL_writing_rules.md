@@ -1,5 +1,6 @@
 ## 공통 사항
 - PURL에는 version을 포함하지 않음. download location에 version이 있어도 PURL 생성 시 제거함
+- download location URL의 query(`?...`)는 PURL qualifier로 옮기지 않고 제거함. generic만 원본 URL을 `download_url`에 그대로 넣음
 - OSS name 및 download location에 separator character (purl > specification > Core specification) `:/@?=&#` 및 공백 포함된 경우, 퍼센트 인코딩되어야 하며 타입별로 대소문자 구분 여부 다름
   - 단, purl에서 qualifier (`?` 뒤에 `key=value`) 다음 규칙을 따름
     - **key**: 인코딩하지 않음, `a-z`, `0-9`, `.`, `-`, `_` 만 허용
@@ -82,6 +83,7 @@
   - `https://pypi.org/project/requests/2.31.0/` → `pkg:pypi/requests`
   - `https://files.pythonhosted.org/packages/source/m/mcp/mcp-1.20.0.tar.gz` → `pkg:pypi/mcp`
   - `https://files.pythonhosted.org/packages/source/r/requests/requests-2.31.0.tar.gz` → `pkg:pypi/requests`
+  - `https://pypi.org/project/requests/?tab=history` → `pkg:pypi/requests`
 
 ### Maven
 
@@ -162,6 +164,8 @@
   - `https://pkg.go.dev/github.com/gorilla/mux@v1.8.1` → `pkg:golang/github.com/gorilla/mux`
   - `https://pkg.go.dev/golang.org/x/text@v0.14.0` → `pkg:golang/golang.org/x/text`
   - `https://pkg.go.dev/github.com/googleapis/gax-go/v2@v2.12.0` → `pkg:golang/github.com/googleapis/gax-go/v2`
+  - `https://pkg.go.dev/github.com/gorilla/mux?tab=versions` → `pkg:golang/github.com/gorilla/mux`
+  - `https://pkg.go.dev/golang.org/x/text@v0.14.0?tab=versions` → `pkg:golang/golang.org/x/text`
   - `pkg:golang/github.com/gorilla/mux?repository_url=https:%2F%2Fproxy.golang.org`
   - `pkg:golang/github.com/gorilla/mux?vcs_url=git%2Bhttps:%2F%2Fgithub.com%2Fgorilla%2Fmux`
   - `pkg:golang/google.golang.org/genproto?repository_url=https:%2F%2Fproxy.golang.org#googleapis/api/annotations`
@@ -184,6 +188,7 @@
   - `pkg:git/android.googlesource.com/platform/bionic`
   - `https://android.googlesource.com/platform/bionic/+/refs/tags/aml_tz3_312511020` → `pkg:git/android.googlesource.com/platform/bionic`
   - `https://android.googlesource.com/platform/external/alsa-lib/+/refs/tags/android-14.0.0_r27` → `pkg:git/android.googlesource.com/platform/external/alsa-lib`
+  - `https://android.googlesource.com/platform/bionic?pli=1` → `pkg:git/android.googlesource.com/platform/bionic`
   - `pkg:git/android.googlesource.com/platform/bionic?repository_url=https:%2F%2Fandroid.googlesource.com%2Fplatform%2Fbionic`
   - `pkg:git/android.googlesource.com/platform/bionic?vcs_url=git%2Bhttps:%2F%2Fandroid.googlesource.com%2Fplatform%2Fbionic`
 - purl → download location 생성 방법: git url로 처리 (`https://` 뒤에 namespace&name)
@@ -376,11 +381,13 @@
 - name: OSS name
 - qualifiers: `download_url`, `repository_url`, `vcs_url` 사용 가능. Download location이 있으면 `download_url`을 넣음
 - URL에 version이 있어도 PURL의 `@version`으로는 넣지 않음. version은 `download_url` 안에만 남김
+- URL query도 PURL qualifier로 분리하지 않고 `download_url` 안에 그대로 넣음
 - Purl 예)
   - `pkg:generic/<OSS name>?download_url=<Download location>`
   - `pkg:generic/openssl?download_url=https:%2F%2Fopenssl.org%2Fsource%2Fopenssl-1.1.0g.tar.gz`
   - `https://curl.se/download/curl-8.5.0.tar.gz` → `pkg:generic/curl?download_url=https:%2F%2Fcurl.se%2Fdownload%2Fcurl-8.5.0.tar.gz`
   - `https://example.com/downloads/foo-1.0.tar.gz` → `pkg:generic/foo?download_url=https:%2F%2Fexample.com%2Fdownloads%2Ffoo-1.0.tar.gz`
+  - `https://example.com/downloads/foo-1.0.tar.gz?mirror=kr` → `pkg:generic/foo?download_url=https:%2F%2Fexample.com%2Fdownloads%2Ffoo-1.0.tar.gz%3Fmirror%3Dkr`
   - `pkg:generic/openssl?repository_url=https:%2F%2Fopenssl.org`
   - `pkg:generic/bitwarderl?vcs_url=git%2Bhttps:%2F%2Fgit.fsfe.org%2Fdxtr%2Fbitwarderl`
   - `pkg:generic/openssl?download_url=https:%2F%2Fopenssl.org%2Fsource%2Fopenssl-1.1.0g.tar.gz&vcs_url=git%2Bhttps:%2F%2Fgithub.com%2Fopenssl%2Fopenssl`
