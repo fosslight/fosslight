@@ -1,5 +1,4 @@
 ## 공통 사항
-- PURL에는 version을 포함하지 않음. download location에 version이 있어도 PURL 생성 시 제거함
 - download location URL의 query(`?...`)는 PURL qualifier로 옮기지 않고 제거함. generic만 원본 URL을 `download_url`에 그대로 넣음
 - OSS name 및 download location에 separator character (purl > specification > Core specification) `:/@?=&#` 및 공백 포함된 경우, 퍼센트 인코딩되어야 하며 타입별로 대소문자 구분 여부 다름
   - 단, purl에서 qualifier (`?` 뒤에 `key=value`) 다음 규칙을 따름
@@ -76,7 +75,6 @@
   - python package 이름
   - Pypi에서는 `-`(dash)와 `_`(underscore)를 같은 것으로 판단하기 때문에 underscore는 dash로 치환
   - 소문자로 변경
-- URL에 version이 있어도 PURL에는 넣지 않음
 - Purl 예)
   - `pkg:pypi/django`
   - `pkg:pypi/django-allauth`
@@ -154,7 +152,6 @@
 - name
   - required, 소문자로만 구성
 - subpath: 패키지 안에 특정 구성 요소를 지정할 때 사용
-- download location의 `@` 뒤 version/revision은 PURL에 넣지 않음
 - Purl 예)
   - `pkg:golang/github.com/gorilla/context` : namespace, name 구성
   - `pkg:golang/google.golang.org/genproto#googleapis/api/annotations` : namespace, name, subpath 구성의 경우
@@ -176,7 +173,6 @@
 - namespace, name
   - required, 대소문자 구별해야 함
   - git url에 대해 namespace & name으로 처리
-- URL에 tag/version이 있어도 PURL에는 넣지 않음
 - Purl 예)
   - `pkg:git/android.googlesource.com/platform/external/alsa-lib`
   - `pkg:git/android.googlesource.com/platform/bionic`
@@ -374,7 +370,7 @@
 - namespace: optional이므로 사용하지 않음
 - name: OSS name
 - qualifiers: `download_url`, `repository_url`, `vcs_url` 사용 가능. Download location이 있으면 `download_url`을 넣음
-- URL에 version이 있어도 PURL의 `@version`으로는 넣지 않음. version은 `download_url` 안에만 남김
+- version은 `download_url` 안에만 남김
 - URL query도 PURL qualifier로 분리하지 않고 `download_url` 안에 그대로 넣음
 - Purl 예)
   - `pkg:generic/<OSS name>?download_url=<Download location>`
