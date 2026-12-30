@@ -28,18 +28,19 @@
                     <td style="padding:40px;">
                         <div style="padding-bottom:10px;font-size:16px;font-weight:bold;" th:if="${contentsTitle != null && contentsTitle != ''}" th:utext="${contentsTitle}"></div>
                         <th:block th:if="${mailType == '800'}">
-								FOSSLight Hub-Access Token was issued as follows.
+								Your FOSSLight Hub access token has been issued.
 							<div th:if="${comment}">
-								<br>Reason : <span th:text="${comment}"></span>
+								<br><b>Reason</b> : <span th:text="${comment}"></span>
 							</div>
-							<div th:if="${token}">
-								<br><span th:text="${token}"></span>
-							</div>
-							<div th:if="${expireDate}">
-								Expired date : <span th:text="${expireDate}"></span>
-							</div>
-								<br>You can also check the Token value in 'User Settings' menu.
-							<div th:utext="${tokenInfo}"></div>
+							<br>You can use the issued access token to access the OSC System's Open API.
+							<br><span class="pl-3">· <b>Ref.</b> OSC System &gt; Open API</span><br>
+							<span class="pl-5"><a href="https://fosslight.org/hub-guide/advanced/2_rest_api_2.html" blank="_target">https://fosslight.org/hub-guide/advanced/2_rest_api_2.html</a></span><br>
+							
+							<br>For more details about your access token, please visit the <b>User Settings</b> menu.
+							<br><span class="pl-3">· <b>Ref.</b> FOSSLight Hub &gt; User Settings Guide</span><br>
+							<span class="pl-5"><a href="https://fosslight.org/hub-guide/tips/5_etc/1_user_settings.html?highlight=settings" blank="_target">https://fosslight.org/hub-guide/tips/5_etc/1_user_settings.html?highlight=settings</a></span><br>
+							
+							<br>If you have any questions or concerns about this access token, please contact us at <a href="mailto:opensource@lge.com">opensource@lge.com</a>
 						</th:block>
 						<th:block th:if="${mailType == '801'}">
 								The access token of FOSSLight Hub has been deleted.
@@ -63,6 +64,5 @@
         <td colspan="3" height="28" style="background:#f9f9f9"></td>
     </tr>
 </table>
-
 </body>
 </html>
