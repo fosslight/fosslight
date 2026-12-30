@@ -4452,13 +4452,13 @@ public class CommonFunction extends CoTopComponent {
 				
 				OssAnalysis totalAnalysis = new OssAnalysis(userData.getGridId(), customOssName, bean.getOssVersion(), duplicateNickname
 						, avoidNull(bean.getConcludedLicense(), null), copyright, downloadLocation
-						, bean.getHomepage(), null, comment, bean.getResult(), "취합정보"); // 취합정보
+						, bean.getHomepage(), bean.getSummaryDescription(), comment, bean.getResult(), "취합정보"); // 취합정보
 				OssAnalysis askalono = new OssAnalysis(userData.getGridId(), customOssName, bean.getOssVersion(), duplicateNickname
 						, askalonoLicense, null, downloadLocation
-						, bean.getHomepage(), null, comment, bean.getResult(), "License text파일 분석 결과"); // License text 정보
+						, bean.getHomepage(), bean.getSummaryDescription(), comment, bean.getResult(), "License text파일 분석 결과"); // License text 정보
 				OssAnalysis scancode = new OssAnalysis(userData.getGridId(), customOssName, bean.getOssVersion(), duplicateNickname
 						, scancodeLicense, copyright, downloadLocation
-						, bean.getHomepage(), null, comment, bean.getResult(), "Scancode 분석 결과"); // scancode 정보
+						, bean.getHomepage(), bean.getSummaryDescription(), comment, bean.getResult(), "Scancode 분석 결과"); // scancode 정보
 				totalAnalysis.setAskalonoLicense(bean.getAskalonoLicense());
 				totalAnalysis.setScancodeLicense(bean.getScancodeLicense());
 				totalAnalysis.setNeedReviewLicenseScanode(bean.getNeedReviewLicenseScanode());
@@ -4787,6 +4787,8 @@ public class CommonFunction extends CoTopComponent {
 			}
 		}
 		
+		applyAnalysisSummaryDescription(analysisResultList, changeAnalysisResultList);
+
 		changeAnalysisResultList = changeAnalysisResultList.stream()
 			    					.collect(Collectors.toMap(
 			    						vo -> avoidNull(vo.getGroupId()) + "|" + avoidNull(vo.getTitle()) + "|" + avoidNull(vo.getOssName()) + "|" + avoidNull(vo.getOssVersion()),
@@ -4800,6 +4802,37 @@ public class CommonFunction extends CoTopComponent {
 		map.remove("analysisList"); // 분석결과 Data에서는 필요없는 data이므로 제거.
 	}
 	
+	static void applyAnalysisSummaryDescription(List<OssAnalysis> analysisResultList, List<OssAnalysis> changeAnalysisResultList) {
+		if (analysisResultList == null || changeAnalysisResultList == null) {
+			return;
+		}
+		Map<String, String> summaryByGridId = new HashMap<String, String>();
+		for (OssAnalysis bean : analysisResultList) {
+			if (bean != null && !isEmpty(bean.getGridId()) && !isEmpty(bean.getSummaryDescription())) {
+				summaryByGridId.put(bean.getGridId(), bean.getSummaryDescription());
+			}
+		}
+		if (summaryByGridId.isEmpty()) {
+			return;
+		}
+		for (OssAnalysis row : changeAnalysisResultList) {
+			if (row == null) {
+				continue;
+			}
+			String analysisSummary = summaryByGridId.get(isEmpty(row.getGroupId()) ? row.getGridId() : row.getGroupId());
+			if (isEmpty(analysisSummary)) {
+				continue;
+			}
+			String current = row.getSummaryDescription();
+			if (isEmpty(current)) {
+				row.setSummaryDescription(analysisSummary);
+			} else if (!current.equals(analysisSummary) && !current.startsWith(analysisSummary + "\n")
+					&& !current.startsWith(analysisSummary + "\r") && !current.startsWith(analysisSummary + " ")) {
+				row.setSummaryDescription(analysisSummary + "\n\n" + current.trim());
+			}
+		}
+	}
+
 	private static void mergeDownloadLocation(OssAnalysis latestOssAnalysis, OssAnalysis analysisResults, String analyzedDownloadLocation, boolean latestFlag) {
 		if (latestOssAnalysis != null && !StringUtil.isEmpty(analyzedDownloadLocation)) {
 			String latestDownloadLocation = latestOssAnalysis.getDownloadLocation();

@@ -3339,6 +3339,7 @@ public class ExcelUtil extends CoTopComponent {
 		int homepageCol = -1;
 		int copyrightTextCol = -1;
 		int commentCol = -1;
+		int summaryDescriptionCol = -1;
 		
 		Map<String, Object> result = new HashMap<>();
 		List<OssAnalysis> analysisResultList = new ArrayList<OssAnalysis>();
@@ -3471,6 +3472,12 @@ public class ExcelUtil extends CoTopComponent {
 					}
 					commentCol = colIdx;
 					break;
+				case "SUMMARY DESCRIPTION":
+					if (summaryDescriptionCol > -1) {
+						dupColList.add(col);
+					}
+					summaryDescriptionCol = colIdx;
+					break;
 				default:
 					break;
 			}
@@ -3553,6 +3560,7 @@ public class ExcelUtil extends CoTopComponent {
 					bean.setHomepage(homepageCol < 0 ? "" : avoidNull(row[homepageCol]).trim().replaceAll("\t", ""));
 					bean.setOssCopyright(copyrightTextCol < 0 ? "" : avoidNull(row[copyrightTextCol]).trim().replaceAll("\t", ""));
 					bean.setComment(commentCol < 0 ? "" : avoidNull(row[commentCol]).trim().replaceAll("\t", "").replaceAll("<b>", "").replaceAll("</b>", ""));
+					bean.setSummaryDescription(cellValue(row, summaryDescriptionCol).replaceAll("\\\\n", "\n"));
 					bean.setJobSeq(analysisMap.get(gridId));
 					
 					analysisResultList.add(bean);
@@ -3583,6 +3591,13 @@ public class ExcelUtil extends CoTopComponent {
 		result.put("analysisList", analysisList);
 		
 		return result;
+	}
+
+	private static String cellValue(String[] row, int col) {
+		if (col < 0 || row == null || col >= row.length) {
+			return "";
+		}
+		return avoidNull(row[col]).trim().replaceAll("\t", "");
 	}
 
 	public static OssMaster getOssDataByColumn(Iterator<Cell> cellIterator) {
