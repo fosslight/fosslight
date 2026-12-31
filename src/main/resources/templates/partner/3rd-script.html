@@ -652,6 +652,11 @@ var fn = {
 	makeOssList : function(data){
 		// 서브 그리드 url 전송 설정(false 전송 안함)
 		partyMainData = data.mainData;
+		partyMainData.forEach(function(row) {
+			if ((!row.binaryName || row.binaryName.trim() == "") && row.filePath) {
+				row.binaryName = row.filePath;
+			}
+		});
 		partySubData = data.subData;
 		
 		// 리로드 대신 그리드 삭제 후 다시 그리기

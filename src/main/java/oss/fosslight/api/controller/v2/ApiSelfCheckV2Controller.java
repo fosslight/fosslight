@@ -154,8 +154,8 @@ public class ApiSelfCheckV2Controller extends CoTopComponent {
             ),
             @ApiResponse(
                     code = 413,
-                    message = "파일 크기 초과 (최대 15MB)",
-                    examples = @Example(value = @ExampleProperty(mediaType = "application/json", value = "{\"message\": \"File size exceeded. (Max size: 15MB for oss report, 4GB for packaging file)\"}"))
+                    message = "파일 크기 초과 (최대 50MB)",
+                    examples = @Example(value = @ExampleProperty(mediaType = "application/json", value = "{\"message\": \"File size exceeded. (Max size: 50MB for oss report, 4GB for packaging file)\"}"))
             ),
             @ApiResponse(
                     code = 422,

@@ -36,9 +36,7 @@
 		ORDER BY
 		<choose>
 			<when test="numericSort">
-				<trim prefix="CAST(" suffix="AS SIGNED)">
-					<include refid="allowedSortColumn"/>
-				</trim>
+				CAST(<include refid="allowedSortColumn"/> AS SIGNED)
 			</when>
 			<otherwise><include refid="allowedSortColumn"/></otherwise>
 		</choose>

@@ -64,6 +64,7 @@ import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
@@ -1713,22 +1714,38 @@ public class ProjectServiceImpl extends CoTopComponent implements ProjectService
 				}
 			} else {
 				if (!isEmpty(notice.getCompanyNameFull())){
-					notice.setEditCompanyYn(CoConstDef.FLAG_YES);
+					if (!isEmpty(notice.getEditCompanyYn()) && CoConstDef.FLAG_NO.equals(notice.getEditCompanyYn())) {
+						notice.setEditCompanyYn(CoConstDef.FLAG_NO);
+					} else {
+						notice.setEditCompanyYn(CoConstDef.FLAG_YES);
+					}
 					notice.setEditNoticeYn(CoConstDef.FLAG_YES);
 				}
 				
 				if (!isEmpty(notice.getDistributionSiteUrl())){
-					notice.setEditDistributionSiteUrlYn(CoConstDef.FLAG_YES);
+					if (!isEmpty(notice.getEditDistributionSiteUrlYn()) && CoConstDef.FLAG_NO.equals(notice.getEditDistributionSiteUrlYn())) {
+						notice.setEditDistributionSiteUrlYn(CoConstDef.FLAG_NO);
+					} else {
+						notice.setEditDistributionSiteUrlYn(CoConstDef.FLAG_YES);
+					}
 					notice.setEditNoticeYn(CoConstDef.FLAG_YES);
 				}
 				
 				if (!isEmpty(notice.getEmail())){
-					notice.setEditEmailYn(CoConstDef.FLAG_YES);
+					if (!isEmpty(notice.getEditEmailYn()) && CoConstDef.FLAG_NO.equals(notice.getEditEmailYn())) {
+						notice.setEditEmailYn(CoConstDef.FLAG_NO);
+					} else {
+						notice.setEditEmailYn(CoConstDef.FLAG_YES);
+					}
 					notice.setEditNoticeYn(CoConstDef.FLAG_YES);
 				}
 				
 				if (!isEmpty(notice.getAppended())){
-					notice.setEditAppendedYn(CoConstDef.FLAG_YES);
+					if (!isEmpty(notice.getEditAppendedYn()) && CoConstDef.FLAG_NO.equals(notice.getEditAppendedYn())) {
+						notice.setEditAppendedYn(CoConstDef.FLAG_NO);
+					} else {
+						notice.setEditAppendedYn(CoConstDef.FLAG_YES);
+					}
 					notice.setEditNoticeYn(CoConstDef.FLAG_YES);
 				}
 				
@@ -3969,7 +3986,7 @@ public class ProjectServiceImpl extends CoTopComponent implements ProjectService
 
 	@Override
 	public void registCommentWithNickNameValid(String prjId, List<ProjectIdentification> ossComponent, List<List<ProjectIdentification>> ossComponentLicense, String referenceDiv, String userId) {
-		String resultSb = makeNickNameValidResult(prjId, ossComponent, ossComponentLicense);
+		String resultSb = makeNickNameValidResult(prjId, ossComponent, ossComponentLicense, true);
 		if (!isEmpty(resultSb)) {
 			String referenceDivStr = "";
 			switch (referenceDiv) {
@@ -3994,7 +4011,26 @@ public class ProjectServiceImpl extends CoTopComponent implements ProjectService
 
 	@Override
 	public String makeNickNameValidResult(String prjId, List<ProjectIdentification> ossComponent, List<List<ProjectIdentification>> ossComponentLicense) {
+		return makeNickNameValidResult(prjId, ossComponent, ossComponentLicense, false);
+	}
+
+	@Override
+	public String makeNickNameValidResult(String prjId, List<ProjectIdentification> ossComponent, List<List<ProjectIdentification>> ossComponentLicense, boolean foldTable) {
 		Map<String, List<String>> result = nickNameValid(prjId, ossComponent, ossComponentLicense);
+		return makeNickNameValidResult(result, foldTable);
+	}
+
+	@Override
+	public Map<String, String> makeNickNameValidResultSet(String prjId, List<ProjectIdentification> ossComponent, List<List<ProjectIdentification>> ossComponentLicense) {
+		Map<String, List<String>> result = nickNameValid(prjId, ossComponent, ossComponentLicense);
+		Map<String, String> resultSet = new HashMap<>();
+		resultSet.put("unfolded", makeNickNameValidResult(result, false));
+		resultSet.put("folded", makeNickNameValidResult(result, true));
+
+		return resultSet;
+	}
+
+	private String makeNickNameValidResult(Map<String, List<String>> result, boolean foldTable) {
 		if (MapUtils.isEmpty(result)) {
 			return "";
 		}
@@ -4006,14 +4042,14 @@ public class ProjectServiceImpl extends CoTopComponent implements ProjectService
 		if (!CollectionUtils.isEmpty(ossNickList) || !CollectionUtils.isEmpty(licenseNickList)) {
 			resultSb.append("<p><b>" + getMessage("msg.oss.changed.by.system") + "</b></p>");
 			if (!CollectionUtils.isEmpty(ossNickList)) {
-				resultSb.append(CommonFunction.changeDataToTableFormat("oss", "", ossNickList));
+				resultSb.append(CommonFunction.changeDataToTableFormat("oss", "", ossNickList, foldTable));
 			}
 
 			if (!CollectionUtils.isEmpty(licenseNickList)) {
 				if (!CollectionUtils.isEmpty(ossNickList)) {
 					resultSb.append("<br>");
 				}
-				resultSb.append(CommonFunction.changeDataToTableFormat("license", "", licenseNickList));
+				resultSb.append(CommonFunction.changeDataToTableFormat("license", "", licenseNickList, foldTable));
 			}
 		}
 
@@ -4050,7 +4086,7 @@ public class ProjectServiceImpl extends CoTopComponent implements ProjectService
 		List<List<ProjectIdentification>> ossComponentLicense = CommonFunction.setOssComponentLicense(ossComponent, true);
 		ossComponentLicense = CommonFunction.mergeGridAndSession(CommonFunction.makeSessionKey(loginUserName(), code, prjId), ossComponent, ossComponentLicense, CommonFunction.makeSessionReportKey(loginUserName(), code, prjId));
 		
-		String resultSb = makeNickNameValidResult(prjId, ossComponent, ossComponentLicense);
+		String resultSb = makeNickNameValidResult(prjId, ossComponent, ossComponentLicense, true);
 		if (!isEmpty(resultSb)) {
 			putSessionObject(CommonFunction.makeSessionKey(loginUserName(), CoConstDef.SESSION_KEY_NICKNAME_CHANGED, prjId, code), resultSb);
 		}
@@ -4493,6 +4529,8 @@ public class ProjectServiceImpl extends CoTopComponent implements ProjectService
 			Project prjParam = new Project();
 			prjParam.setPrjId(project.getPrjId());
 			Project prjInfo = getProjectDetail(prjParam);
+			boolean isSecurityOnlyProject = prjInfo != null
+					&& CoConstDef.CD_DTL_NOTICE_TYPE_SECURITYONLY.equals(prjInfo.getDistributionType());
 			
 			// confirm 시 다시 DB Data를 가져와서 체크한다.
 			ProjectIdentification param = new ProjectIdentification();
@@ -4566,7 +4604,7 @@ public class ProjectServiceImpl extends CoTopComponent implements ProjectService
 					isAdminCheck = vr.isAdminCheck((List<String>) map.get("adminCheckList"));
 				}
 				// return validator result
-				if (!vr.isValid() && !isAdminCheck) {
+				if (!vr.isValid() && !isAdminCheck && !isSecurityOnlyProject) {
 //					return makeJsonResponseHeader(vr.getValidMessageMap());
 					resultMap.put("validMap", vr.getValidMessageMap());
 					return resultMap;
@@ -4621,6 +4659,13 @@ public class ProjectServiceImpl extends CoTopComponent implements ProjectService
 				}
 			}
 			
+			// Security Only는 Identification 단계까지만 진행한다.
+			if (isSecurityOnlyProject) {
+				project.setSkipPackageFlag(CoConstDef.FLAG_YES);
+				project.setVerificationStatus(CoConstDef.CD_DTL_IDENTIFICATION_STATUS_NA);
+				project.setDistributionStatus(CoConstDef.CD_DTL_DISTRIBUTE_STATUS_NA);
+			}
+			
 			if (CoConstDef.CD_NOTICE_TYPE_NA.equals(prjInfo.getNoticeType())) {
 				if (prjInfo.getDistributionType().equals(CoConstDef.CD_DTL_NOTICE_TYPE_CONTRIBUTION) || !hasSourceOss) {
 					project.setSkipPackageFlag(CoConstDef.FLAG_YES);
@@ -4647,7 +4692,8 @@ public class ProjectServiceImpl extends CoTopComponent implements ProjectService
 
 			// permissive로만 이루어져있고, notice type이 기본인 경우, 바로 packaging review상태로
 			// 변경한다.
-			if ((!isAndroidModel && !hasNotificationOss) 
+			if (isSecurityOnlyProject
+					|| (!isAndroidModel && !hasNotificationOss) 
 					|| (CoConstDef.FLAG_YES.equals(prjInfo.getNetworkServerType()) && !isNetworkRestriction) // Network service Only : yes 이지만 network restriction이 없는 case 
 					|| (CoConstDef.CD_NOTICE_TYPE_NA.equals(prjInfo.getNoticeType()) && !hasSourceOss)) { // OSS Notice가 N/A이면서 packaging이 필요 없는 경우
 				// do nothing
@@ -4683,7 +4729,7 @@ public class ProjectServiceImpl extends CoTopComponent implements ProjectService
 			}
 			verificationService.getReviewReportPdfFile(prjInfo.getPrjId());
 			replaceOssComponentsSnapshots(param, rows, false);
-			vulnerabilitySummaryEmailDispatcher(prjInfo);
+			vulnerabilitySummaryEmailDispatcher(prjInfo, null);
 		} else if (!isEmpty(project.getCompleteYn())) {
 			// project complete 시
 			updateProjectMaster(project);
@@ -5248,7 +5294,7 @@ public class ProjectServiceImpl extends CoTopComponent implements ProjectService
 
 	@SuppressWarnings("unchecked")
 	@Override
-	public void vulnerabilitySummaryEmailDispatcher(Project prjInfo) {
+	public void vulnerabilitySummaryEmailDispatcher(Project prjInfo, String lang) {
 		Project project = new Project();
 		project.setPrjId(prjInfo.getPrjId());
 		
@@ -5312,7 +5358,7 @@ public class ProjectServiceImpl extends CoTopComponent implements ProjectService
 		    paramMap.put("message", sb.toString());
 		}
 		
-		String securityExcelId = ExcelDownLoadUtil.generateSecurityExcelId(securityMap, prjInfo, "fullDiscovered");
+		String securityExcelId = ExcelDownLoadUtil.generateSecurityExcelId(securityMap, prjInfo, "fullDiscovered", lang);
 		T2File attachFile = fileService.selectFileInfo(securityExcelId);
 		if (attachFile != null) {
 			paramMap.put("attachFile", attachFile);
@@ -6438,8 +6484,40 @@ public class ProjectServiceImpl extends CoTopComponent implements ProjectService
 		return ossComponentLicenseList;
 	}
 
+	private void validateAddWatcherPermission(Project project) {
+		if (project == null || isEmpty(project.getPrjId())) {
+			throw new AccessDeniedException("Project permission is required to add a watcher.");
+		}
+
+		Project targetProject = projectMapper.selectProjectMaster2(project.getPrjId());
+		if (targetProject == null) {
+			throw new AccessDeniedException("Project permission is required to add a watcher.");
+		}
+
+		String currentUserId = loginUserName();
+		if (isEmpty(currentUserId)) {
+			throw new AccessDeniedException("Project permission is required to add a watcher.");
+		}
+		project.setLoginUserName(currentUserId);
+
+		if (CommonFunction.isAdmin() || currentUserId.equalsIgnoreCase(targetProject.getCreator())) {
+			return;
+		}
+
+		Project watcherParam = new Project();
+		watcherParam.setPrjId(project.getPrjId());
+		List<Project> watcherList = projectMapper.selectWatchersList(watcherParam);
+		boolean isWatcher = watcherList != null && watcherList.stream()
+				.anyMatch(watcher -> currentUserId.equalsIgnoreCase(watcher.getPrjUserId()));
+		if (!isWatcher) {
+			throw new AccessDeniedException("Project permission is required to add a watcher.");
+		}
+	}
+
 	@Override
 	public String addWatcher(Project project) {
+		validateAddWatcherPermission(project);
+
 		String addWatcher = "";
 		
 		if (!isEmpty(project.getPrjId())) {

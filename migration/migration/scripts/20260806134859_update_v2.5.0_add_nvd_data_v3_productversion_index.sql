@@ -4,6 +4,9 @@
 ALTER TABLE `NVD_DATA_V3`
   ADD KEY `PRODUCTVERSION` (`PRODUCT`, `VERSION`);
 
+INSERT INTO `T2_CODE_DTL` (`CD_NO`, `CD_DTL_NO`, `CD_DTL_NM`, `CD_SUB_NO`, `CD_DTL_EXP`, `CD_ORDER`, `USE_YN`) VALUES
+  ('207', '111', 'Security only', '', 'T', 13, 'Y');
+
 -- //@UNDO
 -- SQL to undo the change goes here.
 ALTER TABLE `NVD_DATA_V3`

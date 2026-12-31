@@ -339,6 +339,8 @@ public class OssMaster extends ComBean implements Serializable{
 	
 	private String[] ossVersionAliases;
 	
+	private String[] existOssVersionAliases;
+	
 	private String purl;
 	
 	private String[] purls;
@@ -2319,6 +2321,14 @@ public class OssMaster extends ComBean implements Serializable{
 		this.ossVersionAliases = ossVersionAliases;
 	}
 
+	public String[] getExistOssVersionAliases() {
+		return existOssVersionAliases;
+	}
+
+	public void setExistOssVersionAliases(String[] existOssVersionAliases) {
+		this.existOssVersionAliases = existOssVersionAliases;
+	}
+	
 	public String getRestriction() {
 		return restriction;
 	}

@@ -304,6 +304,8 @@ public interface OssMapper {
 	OssMaster getOssNickNameListByOssCommonId(@Param("ossCommonId") String ossCommonId);
 
 	List<OssMaster> getOssInfoWithNickByOssId(@Param("ossId") String ossId);
+	
+	List<OssMaster> getOssInfoAllWithNickByOssId(@Param("ossId") String ossId);
 
 	List<ProjectIdentification> selectBulkOssInfoByNames(@Param("ossNames") List<String> ossNames);
 

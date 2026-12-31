@@ -56,11 +56,7 @@ public class CommentServiceImpl implements CommentService {
 				if (CollectionUtils.isNotEmpty(list)) {
 					for (CommentsHistory commentsHistory : list) {
 						commentsHistory.setDashboardYn(CoConstDef.FLAG_YES);
-						String contents = commentsHistory.getContents();
-						if (!StringUtils.isEmpty(contents)) {
-						    contents = contents.replaceAll("<a(?![^>]*target=)", "<a target=\"_blank\"");
-						    commentsHistory.setContents(contents);
-						}
+						commentsHistory.setContents(refineCommentContentsForView(commentsHistory.getContents()));
 					}
 					commentsHistoryList.addAll(list);
 				}
@@ -87,11 +83,7 @@ public class CommentServiceImpl implements CommentService {
 				if (!StringUtils.isEmpty(bean.getRecentFlag())) {
 					commentsHistory.setRecentFlag(bean.getRecentFlag());
 				}
-				String contents = commentsHistory.getContents();
-				if (!StringUtils.isEmpty(contents)) {
-				    contents = contents.replaceAll("<a(?![^>]*target=)", "<a target=\"_blank\"");
-				    commentsHistory.setContents(contents);
-				}
+				commentsHistory.setContents(refineCommentContentsForView(commentsHistory.getContents()));
 				commentMapper.updateHistoryReadYn(commentsHistory);
 			}
 		}
@@ -232,8 +224,19 @@ public class CommentServiceImpl implements CommentService {
 	@Override
 	public List<CommentsHistory> getCommentList(CommentsHistory commentsHistory){
 		List<CommentsHistory> result = commentMapper.getCommentList(commentsHistory);
+		for (CommentsHistory comment : result) {
+			comment.setContents(refineCommentContentsForView(comment.getContents()));
+		}
 		
 		return result;
+	}
+
+	private String refineCommentContentsForView(String contents) {
+		if (!StringUtils.isEmpty(contents)) {
+			contents = contents.replaceAll("<a(?![^>]*target=)", "<a target=\"_blank\"");
+			contents = CommonFunction.resolveCommentI18nPlaceholder(contents);
+		}
+		return contents;
 	}
 	
 	@Override

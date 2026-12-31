@@ -4212,6 +4212,7 @@ INSERT INTO `T2_CODE_DTL` (`CD_NO`, `CD_DTL_NO`, `CD_DTL_NM`, `CD_SUB_NO`, `CD_D
 	('207', '90', 'Yocto Model', '', 'A', 9, 'N'),
 	('207', '101', 'Self-Check', '', 'T', 11, 'Y'),
 	('207', '110', 'Contribution', '', 'T', 12, 'Y'),
+	('207', '111', 'Security only', '', 'T', 13, 'Y'),
 	('208', '10', 'General', '', '', 1, 'Y'),
 	('208', '20', 'Distributed by other company', '', '', 2, 'N'),
 	('208', '30', 'Merged with other OSS Notice', '', '', 3, 'N'),

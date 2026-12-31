@@ -75,6 +75,7 @@ import org.jsoup.nodes.Element;
 import org.jsoup.nodes.Node;
 import org.jsoup.parser.Parser;
 import org.jsoup.select.Elements;
+import org.springframework.context.NoSuchMessageException;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -125,6 +126,8 @@ import oss.fosslight.validation.custom.T2CoOssValidator;
 public class CommonFunction extends CoTopComponent {
 	
 	private static final Pattern REVISION_PATTERN = Pattern.compile("-r\\d+");
+	private static final String COMMENT_DETAILS_TOGGLE_KEY = "msg.common.change.details.toggle";
+	private static final String COMMENT_DETAILS_TOGGLE_PLACEHOLDER = "{{" + COMMENT_DETAILS_TOGGLE_KEY + "}}";
 	
 	private static T2UserService t2UserService;
 	
@@ -4311,7 +4314,6 @@ public class CommonFunction extends CoTopComponent {
 			userData.setJobSeq(jobSeq);
 			
 			if (CoConstDef.FLAG_YES.equals(userData.getCompleteYn()) && !isEmpty(userData.getReferenceOssId())) {
-				
 				OssAnalysis successOssInfo = ossService.getAutoAnalysisSuccessOssInfo(userData.getReferenceOssId());
 				
 				if (successOssInfo != null) {
@@ -4567,7 +4569,7 @@ public class CommonFunction extends CoTopComponent {
 							String newestMergeNickName = "";
 							if (newestOssInfo != null) {
 								newestMergeNickName = CommonFunction.mergeNickname(totalAnalysis, newestOssInfo.getOssNickname()); // 사용자 작성 정보 & 최신등록정보 nickname Merge
-								newestOssInfo.setOssNickname(newestMergeNickName);
+//								newestOssInfo.setOssNickname(newestMergeNickName);
 							}else {
 								newestMergeNickName = CommonFunction.mergeNickname(totalAnalysis, null);
 							}
@@ -4584,7 +4586,7 @@ public class CommonFunction extends CoTopComponent {
 								totalNewestOssInfo.setGridId(""+gridSeq++);
 								totalNewestOssInfo.setOssVersion(userData.getOssVersion());
 								totalNewestMergeNickName = CommonFunction.mergeNickname(totalAnalysis, totalNewestOssInfo.getOssNickname()); // 사용자 작성 정보 & 최신등록정보 nickname Merge
-								totalNewestOssInfo.setOssNickname(totalNewestMergeNickName);
+//								totalNewestOssInfo.setOssNickname(totalNewestMergeNickName);
 								totalNewestOssInfo.setJobSeq(jobSeq);
 							}else {
 								totalNewestMergeNickName = CommonFunction.mergeNickname(totalAnalysis, null);
@@ -4601,8 +4603,8 @@ public class CommonFunction extends CoTopComponent {
 					
 					if (ossAnalysisByNickList != null && !ossAnalysisByNickList.isEmpty()) {
 						for (OssAnalysis oa : ossAnalysisByNickList) {
-							String mergeNickname = CommonFunction.mergeNickname(totalAnalysis, oa.getOssNickname());
-							oa.setOssNickname(mergeNickname);
+//							String mergeNickname = CommonFunction.mergeNickname(totalAnalysis, oa.getOssNickname());
+//							oa.setOssNickname(mergeNickname);
 							
 							if (totalNewestOssInfo != null) {
 								if (!totalNewestOssInfo.getOssName().equalsIgnoreCase(oa.getOssName())) {
@@ -4646,9 +4648,9 @@ public class CommonFunction extends CoTopComponent {
 							if (newestOssInfo.getOssNickname() != null) {
 								userData.setOssNickname(CommonFunction.mergeNickname(userData, newestOssInfo.getOssNickname()));
 							}
-							if (userData.getOssNickname() != null) {
-								newestOssInfo.setOssNickname(CommonFunction.mergeNickname(newestOssInfo, userData.getOssNickname()));
-							}
+//							if (userData.getOssNickname() != null) {
+//								newestOssInfo.setOssNickname(CommonFunction.mergeNickname(newestOssInfo, userData.getOssNickname()));
+//							}
 						}
 					}
 					
@@ -4682,7 +4684,7 @@ public class CommonFunction extends CoTopComponent {
 						
 						String totalNewestMergeNickName = CommonFunction.mergeNickname(totalAnalysis, totalNewestOssInfo.getOssNickname()); // 사용자 작성 정보 & 최신등록정보 nickname Merge
 						
-						totalNewestOssInfo.setOssNickname(totalNewestMergeNickName);
+//						totalNewestOssInfo.setOssNickname(totalNewestMergeNickName);
 						totalAnalysis.setOssNickname(totalNewestMergeNickName);
 						
 						askalono.setOssNickname(totalNewestMergeNickName);
@@ -6372,11 +6374,16 @@ public class CommonFunction extends CoTopComponent {
 	}
 	
 	public static String changeDataToTableFormat(String target, String msg, List<String> data) {
+		return changeDataToTableFormat(target, msg, data, true);
+	}
+
+	public static String changeDataToTableFormat(String target, String msg, List<String> data, boolean foldTable) {
 		String rtnString = "";
 		String comment = "";
 		if (!isEmpty(msg)) {
 			comment = "<p><b>" + msg + "</b></p>";
 		}
+
 		String contents = 	"<div class=\"custom-layout card-body p-0\">";
 		if (isEmpty(msg) && !target.equals("nick")) {
 			if (target.equals("oss")) {
@@ -6385,8 +6392,13 @@ public class CommonFunction extends CoTopComponent {
 				contents += "<b>License</b>";
 			}
 		}
-				contents += "	<table class=\"table table-bordered\">" +
-							"		<thead>";
+		if (foldTable) {
+			contents += "<details>" +
+					"<summary style=\"display:list-item;cursor:pointer;\">" +
+					COMMENT_DETAILS_TOGGLE_PLACEHOLDER + "</summary>";
+		}
+		contents += "	<table class=\"table table-bordered\">" +
+				"		<thead>";
 		if (target.equals("oss") || target.equals("nick")) {
 				contents += "			<tr>" +
 							"		    	<th class=\"text-center\">Before</th>" +
@@ -6429,14 +6441,30 @@ public class CommonFunction extends CoTopComponent {
 			}
 		}
 		
-			contents += 	"		</tbody>" +
-							"	</table>" +
-							"</div>";
+		contents += "		</tbody>" +
+				"	</table>";
+		if (foldTable) {
+			contents += "</details>";
+		}
+		contents += "</div>";
 		rtnString += comment + contents;
 		return rtnString;
 	}
+
+	public static String resolveCommentI18nPlaceholder(String contents) {
+		if (isEmpty(contents) || !contents.contains(COMMENT_DETAILS_TOGGLE_PLACEHOLDER)) {
+			return contents;
+		}
+
+		try {
+			return contents.replace(COMMENT_DETAILS_TOGGLE_PLACEHOLDER, getMessage(COMMENT_DETAILS_TOGGLE_KEY));
+		} catch (NoSuchMessageException e) {
+			log.warn("Missing i18n message key for comment toggle: {}", COMMENT_DETAILS_TOGGLE_KEY);
+			return contents;
+		}
+	}
 	
-	public static String getCommentForChangeNickname(String comment, List<String> beforeNicknames, List<String> afterNicknames) {
+	public static String getCommentForChangeNickname(String comment, Set<String> beforeNicknames, Set<String> afterNicknames) {
 		String customComment = comment;
 		
 		if (CollectionUtils.isEmpty(beforeNicknames) && !CollectionUtils.isEmpty(afterNicknames)) {

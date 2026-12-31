@@ -1,5 +1,7 @@
 package oss.fosslight.api.dto;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
+import io.swagger.annotations.ApiModelProperty;
 import lombok.AccessLevel;
 import lombok.Data;
 import lombok.Setter;
@@ -14,18 +16,23 @@ import java.util.stream.Stream;
 
 @Data
 public class OssDto implements ExcelData {
+    @ApiModelProperty(value = "OSS Version ID")
     String ossId;
     String ossType = "";
     @Setter(AccessLevel.NONE)
     Map<String, String> ossTypeMap = new LinkedHashMap<>();
     String ossName;
     String ossVersion;
+    String ossVersionId;
     String licenseName;
     String licenseType;
+    List<String> declaredLicense;
+    List<String> detectedLicense;
     String downloadUrl = "";
     List<String> downloadUrls = new ArrayList<>();
     String homepageUrl = "";
     String description = "";
+    String importantNotes;
     String cveId = "";
     String cvssScore = "";
     String creator;
@@ -168,6 +175,26 @@ public class OssDto implements ExcelData {
                 .map(String::trim)
                 .filter(url -> !url.isEmpty())
                 .collect(Collectors.toList());
+    }
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public String getOssVersionId() {
+        return ossVersionId;
+    }
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public List<String> getDeclaredLicense() {
+        return declaredLicense;
+    }
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public List<String> getDetectedLicense() {
+        return detectedLicense;
+    }
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public String getImportantNotes() {
+        return importantNotes;
     }
 
     private List<String> splitNicknames(String source) {
