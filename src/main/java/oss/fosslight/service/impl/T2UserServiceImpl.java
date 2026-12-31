@@ -313,6 +313,13 @@ public class T2UserServiceImpl extends CoTopComponent implements T2UserService {
 	 */
 	@Override
 	public Map<String,Object> getUserList(T2Users t2Users) {
+		Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+		boolean isAdmin = auth != null && auth.getAuthorities().stream().anyMatch(a -> "ROLE_ADMIN".equals(a.getAuthority()));
+		
+		if (!isAdmin) {
+			throw new AccessDeniedException("Administrator privileges are required.");
+		}
+		
 		final HashMap<String, Object> map = new HashMap<String, Object>();
 		final int records = userMapper.selectUserTotalCount(t2Users);
 		t2Users.setCurPage(t2Users.getPage());
