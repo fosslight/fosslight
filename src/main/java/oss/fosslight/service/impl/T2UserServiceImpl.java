@@ -313,12 +313,6 @@ public class T2UserServiceImpl extends CoTopComponent implements T2UserService {
 	 */
 	@Override
 	public Map<String,Object> getUserList(T2Users t2Users) {
-		Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-	    boolean isAdmin = auth != null && auth.getAuthorities().stream().anyMatch(a -> "ROLE_ADMIN".equals(a.getAuthority()));
-	    if (!isAdmin) {
-	        throw new AccessDeniedException("Administrator privileges are required.");
-	    }
-	    
 		final HashMap<String, Object> map = new HashMap<String, Object>();
 		final int records = userMapper.selectUserTotalCount(t2Users);
 		t2Users.setCurPage(t2Users.getPage());
@@ -329,6 +323,7 @@ public class T2UserServiceImpl extends CoTopComponent implements T2UserService {
 		if (CollectionUtils.isNotEmpty(userList)) {
 			for (T2Users user : userList) {
 				user.setPassword("");
+				user.setToken(masking(user.getToken()));
 			}
 		}
 		
@@ -340,6 +335,18 @@ public class T2UserServiceImpl extends CoTopComponent implements T2UserService {
 		return map;
 	}
 
+	public String masking(String value) {
+	    if (isEmpty(value)) {
+	        return value;
+	    }
+
+	    if (value.length() <= 3) {
+	        return value + "**";
+	    }
+
+	    return value.substring(0, 3) + "**";
+	}
+	
 	/**
 	 * 유저 저장
 	 */

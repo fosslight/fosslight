@@ -1723,22 +1723,38 @@ public class ProjectServiceImpl extends CoTopComponent implements ProjectService
 				}
 			} else {
 				if (!isEmpty(notice.getCompanyNameFull())){
-					notice.setEditCompanyYn(CoConstDef.FLAG_YES);
+					if (!isEmpty(notice.getEditCompanyYn()) && CoConstDef.FLAG_NO.equals(notice.getEditCompanyYn())) {
+						notice.setEditCompanyYn(CoConstDef.FLAG_NO);
+					} else {
+						notice.setEditCompanyYn(CoConstDef.FLAG_YES);
+					}
 					notice.setEditNoticeYn(CoConstDef.FLAG_YES);
 				}
 				
 				if (!isEmpty(notice.getDistributionSiteUrl())){
-					notice.setEditDistributionSiteUrlYn(CoConstDef.FLAG_YES);
+					if (!isEmpty(notice.getEditDistributionSiteUrlYn()) && CoConstDef.FLAG_NO.equals(notice.getEditDistributionSiteUrlYn())) {
+						notice.setEditDistributionSiteUrlYn(CoConstDef.FLAG_NO);
+					} else {
+						notice.setEditDistributionSiteUrlYn(CoConstDef.FLAG_YES);
+					}
 					notice.setEditNoticeYn(CoConstDef.FLAG_YES);
 				}
 				
 				if (!isEmpty(notice.getEmail())){
-					notice.setEditEmailYn(CoConstDef.FLAG_YES);
+					if (!isEmpty(notice.getEditEmailYn()) && CoConstDef.FLAG_NO.equals(notice.getEditEmailYn())) {
+						notice.setEditEmailYn(CoConstDef.FLAG_NO);
+					} else {
+						notice.setEditEmailYn(CoConstDef.FLAG_YES);
+					}
 					notice.setEditNoticeYn(CoConstDef.FLAG_YES);
 				}
 				
 				if (!isEmpty(notice.getAppended())){
-					notice.setEditAppendedYn(CoConstDef.FLAG_YES);
+					if (!isEmpty(notice.getEditAppendedYn()) && CoConstDef.FLAG_NO.equals(notice.getEditAppendedYn())) {
+						notice.setEditAppendedYn(CoConstDef.FLAG_NO);
+					} else {
+						notice.setEditAppendedYn(CoConstDef.FLAG_YES);
+					}
 					notice.setEditNoticeYn(CoConstDef.FLAG_YES);
 				}
 				
@@ -4722,7 +4738,7 @@ public class ProjectServiceImpl extends CoTopComponent implements ProjectService
 			}
 			verificationService.getReviewReportPdfFile(prjInfo.getPrjId());
 			replaceOssComponentsSnapshots(param, rows, false);
-			vulnerabilitySummaryEmailDispatcher(prjInfo);
+			vulnerabilitySummaryEmailDispatcher(prjInfo, null);
 		} else if (!isEmpty(project.getCompleteYn())) {
 			// project complete 시
 			updateProjectMaster(project);
@@ -5287,7 +5303,7 @@ public class ProjectServiceImpl extends CoTopComponent implements ProjectService
 
 	@SuppressWarnings("unchecked")
 	@Override
-	public void vulnerabilitySummaryEmailDispatcher(Project prjInfo) {
+	public void vulnerabilitySummaryEmailDispatcher(Project prjInfo, String lang) {
 		Project project = new Project();
 		project.setPrjId(prjInfo.getPrjId());
 		
@@ -5351,7 +5367,7 @@ public class ProjectServiceImpl extends CoTopComponent implements ProjectService
 		    paramMap.put("message", sb.toString());
 		}
 		
-		String securityExcelId = ExcelDownLoadUtil.generateSecurityExcelId(securityMap, prjInfo, "fullDiscovered");
+		String securityExcelId = ExcelDownLoadUtil.generateSecurityExcelId(securityMap, prjInfo, "fullDiscovered", lang);
 		T2File attachFile = fileService.selectFileInfo(securityExcelId);
 		if (attachFile != null) {
 			paramMap.put("attachFile", attachFile);

@@ -46,11 +46,6 @@ FOSSLight Hub helps you use the open source software compliantly and securely by
 - [FOSSLight guide](https://fosslight.org/fosslight-guide-en/)
      We provide the guide for the installation and how to use it.    
 
-## Demo site
-You can experience FOSSLight Hub through the **[Demo site](https://demo.fosslight.org/)**.  
-Please visit the Demo site and try out the many features of the FOSSLight Hub first-hand!  
-- ID and Password for Demo site are described in **[FOSSLight guide](https://fosslight.org/fosslight-guide-en/)**.
-
 ## Contributing
 We always welcome your contributions. Please see the [CONTRIBUTING guide](CONTRIBUTING.md) for how to contribute.
 

@@ -485,45 +485,69 @@ public class BinaryDataService  extends CoTopComponent {
 			
 	}
 
+	@SuppressWarnings("unchecked")
 	@Transactional
 	public void insertBatConfirmAndroidBinOssWithChecksum(String prjName, String platformName, String platformVer,
 			String fileId, List<ProjectIdentification> list) {
-		if(!isEmpty(fileId) && list != null && !list.isEmpty()) {
+		// Same gate as BIN: binary name and SHA1. A result file is only a fallback.
+		if(list != null && !list.isEmpty()) {
 			log.debug("Start insertBatConfirmAndroidBinOssWithChecksum");
-			//bin binary.txt 파일 정보를 추출한다.
-			T2File binaryTextFile = fileService.selectFileInfoById(fileId);
-			if(binaryTextFile != null) {
-				Map<String, Object> readFileData = CommonFunction.getAndroidResultFileInfo(binaryTextFile, new ArrayList<String>());
-				
-				if(readFileData != null && readFileData.containsKey("addCheckList")) {
-					Map<String, String[]> checksumInfoMap = new HashMap<>();
-					Map<String, String[]> checksumInfoMapByBinaryPath = new HashMap<>();
-					List<OssComponents> _list = (List<OssComponents>) readFileData.get("addCheckList");
-					for(OssComponents bean : _list) {
-						
-						// binary name을 key로 sha256sum과 tlsh 를 격납한다.
-						if(isEmpty(bean.getBinaryName()) || isEmpty(bean.getCheckSum()) || isEmpty(bean.getTlsh())) {
-							continue;
-						}
-						String binaryName = bean.getBinaryName();
-						if(binaryName.endsWith("/") || bean.getBinaryName().endsWith("\\")) {
-							continue;
-						}
-						if(binaryName.indexOf("/") > -1) {
-							binaryName = binaryName.substring(binaryName.lastIndexOf("/") + 1);
-						}
-						if(binaryName.indexOf("\\") > -1) {
-							binaryName = binaryName.substring(binaryName.lastIndexOf("\\") + 1);
-						}
-						if(isEmpty(binaryName)) {
-							continue;
-						}
-						
-						checksumInfoMapByBinaryPath.put(bean.getBinaryName(), new String[]{bean.getCheckSum(), bean.getTlsh(), avoidNull(bean.getSourceCodePath())});
-						checksumInfoMap.put(binaryName, new String[]{bean.getCheckSum(), bean.getTlsh(), avoidNull(bean.getSourceCodePath())});
-					}
+			Map<String, String[]> checksumInfoMap = new HashMap<>();
+			Map<String, String[]> checksumInfoMapByBinaryPath = new HashMap<>();
+			for (ProjectIdentification bean : list) {
+				if (isEmpty(bean.getBinaryName()) || isEmpty(bean.getCheckSum())) {
+					continue;
+				}
+				String binaryName = bean.getBinaryName();
+				if(binaryName.endsWith("/") || binaryName.endsWith("\\")) {
+					continue;
+				}
+				if(binaryName.indexOf("/") > -1) {
+					binaryName = binaryName.substring(binaryName.lastIndexOf("/") + 1);
+				}
+				if(binaryName.indexOf("\\") > -1) {
+					binaryName = binaryName.substring(binaryName.lastIndexOf("\\") + 1);
+				}
+				if(isEmpty(binaryName)) {
+					continue;
+				}
+				checksumInfoMapByBinaryPath.put(bean.getBinaryName(), new String[]{bean.getCheckSum(), avoidNull(bean.getTlsh(), "0"), avoidNull(bean.getFilePath())});
+				checksumInfoMap.put(binaryName, new String[]{bean.getCheckSum(), avoidNull(bean.getTlsh(), "0"), avoidNull(bean.getFilePath())});
+			}
+			if (checksumInfoMap.isEmpty() && checksumInfoMapByBinaryPath.isEmpty() && !isEmpty(fileId)) {
+				T2File binaryTextFile = fileService.selectFileInfoById(fileId);
+				if(binaryTextFile != null) {
+					Map<String, Object> readFileData = CommonFunction.getAndroidResultFileInfo(binaryTextFile, new ArrayList<String>());
 					
-					// checksum 정보가 존재하는 경우
+					if(readFileData != null && readFileData.containsKey("addCheckList")) {
+						List<OssComponents> _list = (List<OssComponents>) readFileData.get("addCheckList");
+						for(OssComponents bean : _list) {
+							if(isEmpty(bean.getBinaryName()) || isEmpty(bean.getCheckSum())) {
+								continue;
+							}
+							String binaryName = bean.getBinaryName();
+							if(binaryName.endsWith("/") || bean.getBinaryName().endsWith("\\")) {
+								continue;
+							}
+							if(binaryName.indexOf("/") > -1) {
+								binaryName = binaryName.substring(binaryName.lastIndexOf("/") + 1);
+							}
+							if(binaryName.indexOf("\\") > -1) {
+								binaryName = binaryName.substring(binaryName.lastIndexOf("\\") + 1);
+							}
+							if(isEmpty(binaryName)) {
+								continue;
+							}
+							
+							checksumInfoMapByBinaryPath.put(bean.getBinaryName(), new String[]{bean.getCheckSum(), avoidNull(bean.getTlsh(), "0"), avoidNull(bean.getSourceCodePath())});
+							checksumInfoMap.put(binaryName, new String[]{bean.getCheckSum(), avoidNull(bean.getTlsh(), "0"), avoidNull(bean.getSourceCodePath())});
+						}
+					}
+				} else {
+					log.debug("insertBatConfirmAndroidBinOssWithChecksum : cannot find file android result.txt");
+				}
+			}
+			// checksum 정보가 존재하는 경우
 					// bat db 등록을 위해 oss list에서 checksum 정보에 존재하는 oss 정보를 격납한다.
 					Map<String, BinaryAnalysisResult> batInfoMap = new HashMap<>();
 					if(!checksumInfoMap.isEmpty() || !checksumInfoMapByBinaryPath.isEmpty()) {
@@ -584,10 +608,6 @@ public class BinaryDataService  extends CoTopComponent {
 					} else {
 						log.debug("insertBatConfirmAndroidBinOssWithChecksum : batInfoMap is empty");
 					}
-				}
-			} else {
-				log.debug("insertBatConfirmAndroidBinOssWithChecksum : cannot find file android result.txt");
-			}
 
 			log.debug("End insertBatConfirmAndroidBinOssWithChecksum");
 		}

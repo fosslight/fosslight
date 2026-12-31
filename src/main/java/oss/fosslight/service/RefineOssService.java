@@ -679,12 +679,16 @@ public class RefineOssService {
 			if (downloadLocation.startsWith("www.")) {
 				downloadLocation = downloadLocation.substring(4, downloadLocation.length());
 			}
-			for (String url : checkPurl) {
-				if (urlSearchSeq == -1 && downloadLocation.startsWith(url)) {
-					urlSearchSeq = seq;
-					break;
+			if (isGoPackageUrl(downloadLocation)) {
+				urlSearchSeq = 15;
+			} else {
+				for (String url : checkPurl) {
+					if (urlSearchSeq == -1 && downloadLocation.startsWith(url)) {
+						urlSearchSeq = seq;
+						break;
+					}
+					seq++;
 				}
-				seq++;
 			}
 			if (urlSearchSeq == 12) {
 				downloadLocation = mavenUrlFormatter(downloadLocation);
@@ -773,15 +777,51 @@ public class RefineOssService {
 							purl = new PackageURL(StandardTypes.GEM, null, splitDownloadLocation[2], null, null, null);
 							break;
 						case 15: // go
-							int idx = 0;
-							for (String data : splitDownloadLocation) {
-								if (idx > 1) {
-									namespace += data + "/";
+							try {
+								String goPath = downloadLocation;
+								String goSubPath = null;
+								int fragmentIdx = goPath.indexOf("#");
+								if (fragmentIdx > -1) {
+									goSubPath = goPath.substring(fragmentIdx + 1);
+									goPath = goPath.substring(0, fragmentIdx);
 								}
-								idx++;
+								int queryIdx = goPath.indexOf("?");
+								if (queryIdx > -1) {
+									goPath = goPath.substring(0, queryIdx);
+								}
+								goPath = goPath.replaceAll("(?i)%40", "@");
+
+								String[] goPathSegments = goPath.split("/", -1);
+								List<String> goPackagePath = new ArrayList<>();
+								for (int i = 1; i < goPathSegments.length; i++) {
+									String segment = goPathSegments[i].trim();
+									if (segment.isEmpty()) {
+										continue;
+									}
+
+									int versionIdx = segment.indexOf("@");
+									if (versionIdx > -1) {
+										segment = segment.substring(0, versionIdx);
+									}
+									if (segment.isEmpty()) {
+										errorFlag = true;
+										break;
+									}
+									goPackagePath.add(segment);
+								}
+
+								if (!errorFlag && goPackagePath.size() >= 2) {
+									String name = goPackagePath.get(goPackagePath.size() - 1);
+									namespace = String.join("/", goPackagePath.subList(0, goPackagePath.size() - 1));
+									purl = new PackageURL(StandardTypes.GOLANG, namespace, name, null, null,
+											goSubPath == null || goSubPath.isEmpty() ? null : goSubPath);
+								} else {
+									errorFlag = true;
+								}
+							} catch (Exception e) {
+								log.error("Go PURL generation failed: {}", e.getMessage());
+								errorFlag = true;
 							}
-							namespace = namespace.substring(0, namespace.length()-1);
-							purl = new PackageURL(StandardTypes.GOLANG, splitDownloadLocation[1]);
 							
 							break;
 						case 17:
@@ -806,9 +846,7 @@ public class RefineOssService {
 				} else {
 					if (purl != null) {
 						purlString = purl.toString();
-						if (urlSearchSeq == 15) {
-							purlString += namespace + subPath;
-						} else {
+						if (urlSearchSeq != 15) {
 							if (addFlag) {
 								switch(urlSearchSeq) {
 									case 1:
@@ -832,6 +870,11 @@ public class RefineOssService {
 		}
 		
 		return purlString;
+	}
+
+	private boolean isGoPackageUrl(String downloadLocation) {
+		return downloadLocation != null
+				&& downloadLocation.regionMatches(true, 0, "pkg.go.dev/", 0, "pkg.go.dev/".length());
 	}
 	
 	private String mavenUrlFormatter(String downloadLocation) {

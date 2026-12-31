@@ -855,6 +855,13 @@ public class ApiProjectServiceImpl extends CoTopComponent implements ApiProjectS
 				.collect(Collectors.toList());
 	}
 	
+	private String generateNormalizedKey(Map<String, Object> bean) {
+		String rawLicense = bean.get("licenseName") != null ? String.valueOf(bean.getOrDefault("licenseName", "")) : "";
+	    String sortedLicense = getLicenseNameSort(rawLicense.trim());
+	    String cleanLicense = sortedLicense.replaceAll("\\s+", "");
+	    return String.valueOf(bean.getOrDefault("ossName", "")) + "||" + String.valueOf(bean.getOrDefault("ossVersion", "")) + "||" + cleanLicense;
+	}
+	
 	@Override
 	public Map<String, Object> getBomCompare(List<Map<String, Object>> beforeBomList, List<Map<String, Object>> afterBomList){
 		Map<String, Object> resultMap = new HashMap<String, Object>();
@@ -862,42 +869,44 @@ public class ApiProjectServiceImpl extends CoTopComponent implements ApiProjectS
 		Map<String, Object> deleteList = new HashMap<String, Object>();
 		Map<String, Object> changeList = new HashMap<String, Object>();
 		
-		List<Map<String, Object>> filteredBeforeBomList = beforeBomList
-				.stream()
-				.filter(bfList -> afterBomList
-									.stream()
-									.filter(afList -> 
-											((String) bfList.get("ossName") + "||" + (String) bfList.get("ossVersion") + "||" + getLicenseNameSort(((String) bfList.get("licenseName")).trim()))
-											.equalsIgnoreCase((String) afList.get("ossName") + "||" + (String) afList.get("ossVersion") + "||" + getLicenseNameSort(((String) afList.get("licenseName")).trim()))
-											).collect(Collectors.toList()).size() == 0
-				).collect(Collectors.toList());
+		List<Map<String, Object>> filteredBeforeBomList = beforeBomList.stream()
+																		.filter(bf -> afterBomList.stream()
+																						.noneMatch(af -> {
+																							String bfKey = generateNormalizedKey(bf);
+																							String afKey = generateNormalizedKey(af);
+																							return bfKey.equalsIgnoreCase(afKey);
+																						})
+																		).collect(Collectors.toList());
 		
-		filteredBeforeBomList = filteredBeforeBomList.stream().filter(e -> !isEmpty((String) e.get("ossName")) && !((String) e.get("ossName")).equals("-")).collect(Collectors.toList());
-		List<String> filteredBeforeOssNameList = filteredBeforeBomList.stream().map(e -> (String) e.get("ossName")).collect(Collectors.toList());
+//		filteredBeforeBomList = filteredBeforeBomList.stream().filter(e -> !isEmpty((String) e.get("ossName")) && !((String) e.get("ossName")).equals("-")).collect(Collectors.toList());
+//		List<String> filteredBeforeOssNameList = filteredBeforeBomList.stream().map(e -> (String) e.get("ossName")).collect(Collectors.toList());
 		
-		List<Map<String, Object>> filteredAfterBomList = afterBomList
-				.stream()
-				.filter(afList -> beforeBomList
-									.stream()
-									.filter(bfList -> 
-											((String) afList.get("ossName") + "||" + (String) afList.get("ossVersion") + "||" + getLicenseNameSort(((String) afList.get("licenseName")).trim()))
-											.equalsIgnoreCase((String) bfList.get("ossName") + "||" + (String) bfList.get("ossVersion") + "||" + getLicenseNameSort(((String) bfList.get("licenseName")).trim()))
-											).collect(Collectors.toList()).size() == 0
-				).collect(Collectors.toList());
+		List<Map<String, Object>> filteredAfterBomList = afterBomList.stream()
+																		.filter(af-> beforeBomList.stream()
+																				.noneMatch(bf -> {
+																					String afKey = generateNormalizedKey(af);
+																					String bfKey = generateNormalizedKey(bf);
+																		            return afKey.equalsIgnoreCase(bfKey);
+																			})
+																		).collect(Collectors.toList());
 		
-		filteredAfterBomList = filteredAfterBomList.stream().filter(e -> !isEmpty((String) e.get("ossName")) && !((String) e.get("ossName")).equals("-")).collect(Collectors.toList());
-		List<String> filteredAfterOssNameList = filteredAfterBomList.stream().map(e -> (String) e.get("ossName")).collect(Collectors.toList());
+//		filteredAfterBomList = filteredAfterBomList.stream().filter(e -> !isEmpty((String) e.get("ossName")) && !((String) e.get("ossName")).equals("-")).collect(Collectors.toList());
+//		List<String> filteredAfterOssNameList = filteredAfterBomList.stream().map(e -> (String) e.get("ossName")).collect(Collectors.toList());
 		
 		// status > add
 		for (Map<String, Object> after : filteredAfterBomList) {
 			String ossName = (String) after.get("ossName");
-			if (!filteredBeforeOssNameList.contains(ossName)) {
-				Map<String, Object> addMap = new LinkedHashMap<String, Object>();
+			int addTargetCnt = filteredBeforeBomList.stream().filter(before -> (String.valueOf(before.get("ossName"))).equals(ossName)).collect(Collectors.toList()).size();
+			
+			if (addTargetCnt == 0) {
+				String afterlicense = String.valueOf(after.getOrDefault("licenseName", ""));
+				String[] splitLicenseNm = Arrays.stream(afterlicense.split(",")).map(String::trim).toArray(String[]::new);
+				Arrays.sort(splitLicenseNm);
 				
+				Map<String, Object> addMap = new LinkedHashMap<String, Object>();
 				addMap.put("name", (String) after.get("ossName"));
 				addMap.put("version", avoidNull((String) after.get("ossVersion"), ""));
-				addMap.put("license", Arrays.asList(((String) after.get("licenseName")).split(",")));
-				
+				addMap.put("license", Arrays.asList(splitLicenseNm));
 				addList.put(getCompareKey(after), addMap);
 			}
 		}
@@ -905,12 +914,17 @@ public class ApiProjectServiceImpl extends CoTopComponent implements ApiProjectS
 		// status > delete
 		for (Map<String, Object> before : filteredBeforeBomList) {
 			String ossName = (String) before.get("ossName");
-			if (!filteredAfterOssNameList.contains(ossName)) {
-				Map<String, Object> deleteMap = new LinkedHashMap<String, Object>();
+			int delTargetCnt = filteredAfterBomList.stream().filter(after -> (String.valueOf(after.get("ossName"))).equals(ossName)).collect(Collectors.toList()).size();
+			
+			if (delTargetCnt == 0) {
+				String beforelicense = String.valueOf(before.getOrDefault("licenseName", ""));
+				String[] splitLicenseNm = Arrays.stream(beforelicense.split(",")).map(String::trim).toArray(String[]::new);
+				Arrays.sort(splitLicenseNm);
 				
+				Map<String, Object> deleteMap = new LinkedHashMap<String, Object>();
 				deleteMap.put("name", ossName);
 				deleteMap.put("version", avoidNull((String) before.get("ossVersion"), ""));
-				deleteMap.put("license", Arrays.asList(((String) before.get("licenseName")).split(",")));
+				deleteMap.put("license", Arrays.asList(splitLicenseNm));
 				deleteList.put(getCompareKey(before), deleteMap);
 			}
 		}
@@ -927,6 +941,8 @@ public class ApiProjectServiceImpl extends CoTopComponent implements ApiProjectS
 				String ossName = (String) filteredBeforeBom.get("ossName");
 				String ossVersion = (String) filteredBeforeBom.get("ossVersion");
 				String licenseName = (String) filteredBeforeBom.get("licenseName");
+				String[] splitLicenseNm = Arrays.stream(licenseName.split(",")).map(String::trim).toArray(String[]::new);
+				Arrays.sort(splitLicenseNm);
 				
 				if (firstFlag) {
 					List<Map<String, Object>> addBeforeBomList = new ArrayList<>();
@@ -934,7 +950,7 @@ public class ApiProjectServiceImpl extends CoTopComponent implements ApiProjectS
 					Map<String, Object> addBeforeBom2 = new HashMap<>();
 					
 					addBeforeBom.put("version", ossVersion);
-					addBeforeBom.put("license", Arrays.asList(licenseName.trim().split(",")));
+					addBeforeBom.put("license", Arrays.asList(splitLicenseNm));
 					addBeforeBomList.add(addBeforeBom);
 					addBeforeBom2.put(ossName, addBeforeBomList);
 					deduplicatedBeforeBomList.add(addBeforeBom2);
@@ -948,7 +964,7 @@ public class ApiProjectServiceImpl extends CoTopComponent implements ApiProjectS
 							
 							Map<String, Object> addBeforeBom = new LinkedHashMap<>();
 							addBeforeBom.put("version", ossVersion);
-							addBeforeBom.put("license", Arrays.asList(licenseName.trim().split(",")));
+							addBeforeBom.put("license", Arrays.asList(splitLicenseNm));
 							orgValues.add(addBeforeBom);
 							deduplicatedBeforeBom.replace(ossName, orgValues);
 							deduplicateFlag = true;
@@ -960,7 +976,7 @@ public class ApiProjectServiceImpl extends CoTopComponent implements ApiProjectS
 						Map<String, Object> addBeforeBom = new LinkedHashMap<>();
 						Map<String, Object> addBeforeBom2 = new HashMap<>();
 						addBeforeBom.put("version", ossVersion);
-						addBeforeBom.put("license", Arrays.asList(licenseName.trim().split(",")));
+						addBeforeBom.put("license", splitLicenseNm);
 						addBeforeBomList.add(addBeforeBom);
 						addBeforeBom2.put(ossName, addBeforeBomList);
 						deduplicatedBeforeBomList.add(addBeforeBom2);
@@ -974,6 +990,8 @@ public class ApiProjectServiceImpl extends CoTopComponent implements ApiProjectS
 				String ossName = (String) filteredAfterBom.get("ossName");
 				String ossVersion = (String) filteredAfterBom.get("ossVersion");
 				String licenseName = (String) filteredAfterBom.get("licenseName");
+				String[] splitLicenseNm = Arrays.stream(licenseName.split(",")).map(String::trim).toArray(String[]::new);
+				Arrays.sort(splitLicenseNm);
 				
 				if (firstFlag) {
 					List<Map<String, Object>> addAfterBomList = new ArrayList<>();
@@ -981,7 +999,7 @@ public class ApiProjectServiceImpl extends CoTopComponent implements ApiProjectS
 					Map<String, Object> addAfterBom2 = new HashMap<>();
 					
 					addAfterBom.put("version", ossVersion);
-					addAfterBom.put("license", Arrays.asList(licenseName.trim().split(",")));
+					addAfterBom.put("license", Arrays.asList(splitLicenseNm));
 					addAfterBomList.add(addAfterBom);
 					addAfterBom2.put(ossName, addAfterBomList);
 					deduplicatedAfterBomList.add(addAfterBom2);
@@ -995,7 +1013,7 @@ public class ApiProjectServiceImpl extends CoTopComponent implements ApiProjectS
 							
 							Map<String, Object> addBeforeBom = new LinkedHashMap<>();
 							addBeforeBom.put("version", ossVersion);
-							addBeforeBom.put("license", Arrays.asList(licenseName.trim().split(",")));
+							addBeforeBom.put("license", Arrays.asList(splitLicenseNm));
 							orgValues.add(addBeforeBom);
 							deduplicatedAfterBom.replace(ossName, orgValues);
 							deduplicateFlag = true;
@@ -1007,7 +1025,7 @@ public class ApiProjectServiceImpl extends CoTopComponent implements ApiProjectS
 						Map<String, Object> addAfterBom = new LinkedHashMap<>();
 						Map<String, Object> addAfterBom2 = new HashMap<>();
 						addAfterBom.put("version", ossVersion);
-						addAfterBom.put("license", Arrays.asList(licenseName.trim().split(",")));
+						addAfterBom.put("license", Arrays.asList(splitLicenseNm));
 						addAfterBomList.add(addAfterBom);
 						addAfterBom2.put(ossName, addAfterBomList);
 						deduplicatedAfterBomList.add(addAfterBom2);
@@ -1046,19 +1064,12 @@ public class ApiProjectServiceImpl extends CoTopComponent implements ApiProjectS
 	}
 	
 	private String getLicenseNameSort(String licenseName) {
-		String sortedValue = "";
-		
-		String splitLicenseNm[] = licenseName.trim().split(",");
+		if (isEmpty(licenseName)) {
+	        return "";
+	    }
+		String[] splitLicenseNm = Arrays.stream(licenseName.split(",")).map(String::trim).toArray(String[]::new);
 		Arrays.sort(splitLicenseNm);
-		
-		for (int i=0; i< splitLicenseNm.length; i++) {
-			sortedValue += splitLicenseNm[i];
-			if (i<splitLicenseNm.length-1) {
-				sortedValue += ", ";
-			}
-		}
-		
-		return sortedValue;
+		return String.join(", ", splitLicenseNm);
 	}
 	
 	@Override
@@ -2390,8 +2401,6 @@ public class ApiProjectServiceImpl extends CoTopComponent implements ApiProjectS
 		}));
 		return insertOssComponentLicenseList;
 	}
-
-	
 
 	@Override
 	public int existProjectCntBomCompare(Map<String, Object> paramMap) {

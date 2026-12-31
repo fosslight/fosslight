@@ -37,8 +37,6 @@ import oss.fosslight.common.CommonFunction;
 import oss.fosslight.common.Url;
 import oss.fosslight.common.Url.APIV2;
 import oss.fosslight.domain.*;
-import oss.fosslight.domain.CoMail;
-import oss.fosslight.domain.CoMailManager;
 import oss.fosslight.repository.CodeMapper;
 import oss.fosslight.repository.NoticeMapper;
 import oss.fosslight.service.*;
@@ -244,7 +242,7 @@ public class ApiProjectV2Controller extends CoTopComponent {
             @ApiResponse(code = 200, message = "수정 성공", response = Map.class, examples = @Example(@ExampleProperty(mediaType = "application/json", value = "{\"success\":true}"))),
             @ApiResponse(code = 400, message = "잘못된 요청 - 파일 누락 또는 파싱 실패\n\n* `The parameter is invalid.`\n* `Error while parsing given file`", examples = @Example(@ExampleProperty(mediaType = "application/json", value = "{\"message\":\"Error while parsing given file\"}"))),
             @ApiResponse(code = 403, message = "프로젝트 수정 권한 없음", examples = @Example(@ExampleProperty(mediaType = "application/json", value = "{\"message\":\"The user does not have edit permissions for Project 123\"}"))),
-            @ApiResponse(code = 413, message = "파일 형식 오류 또는 15MB 이상", examples = @Example(@ExampleProperty(mediaType = "application/json", value = "{\"message\":\"File size exceeded. (Max size: 15MB for oss report, 4GB for packaging file)\"}"))),
+            @ApiResponse(code = 413, message = "파일 형식 오류 또는 50MB 이상", examples = @Example(@ExampleProperty(mediaType = "application/json", value = "{\"message\":\"File size exceeded. (Max size: 50MB for oss report, 4GB for packaging file)\"}"))),
             
     })
     @PostMapping(value = {APIV2.FOSSLIGHT_API_MODEL_UPDATE_UPLOAD_FILE})
@@ -904,8 +902,7 @@ public class ApiProjectV2Controller extends CoTopComponent {
             @ApiParam(hidden = true) @RequestHeader String authorization,
             @ApiParam(value = "Before Project id", required = true) @PathVariable(name = "id", required = true) String beforePrjId,
             @ApiParam(value = "After Project id", required = true) @PathVariable(name = "compareId", required = true) String afterPrjId) {
-        return getPrjBomCompareInternal(authorization, beforePrjId, afterPrjId,
-                APIV2.FOSSLIGHT_API_PROJECT_BOM_COMPARE);
+        return getPrjBomCompareInternal(authorization, beforePrjId, afterPrjId, APIV2.FOSSLIGHT_API_PROJECT_BOM_COMPARE);
     }
 
     @ApiOperation(value = "프로젝트 BOM 비교 (Deprecated)", notes = "이전 경로입니다. /projects/{id}/sbom/compare-with/{compareId} 사용을 권장합니다.", hidden = true)
@@ -918,68 +915,78 @@ public class ApiProjectV2Controller extends CoTopComponent {
             @ApiParam(hidden = true) @RequestHeader String authorization,
             @ApiParam(value = "Before Project id", required = true) @PathVariable(name = "id", required = true) String beforePrjId,
             @ApiParam(value = "After Project id", required = true) @PathVariable(name = "compareId", required = true) String afterPrjId) {
-        return getPrjBomCompareInternal(authorization, beforePrjId, afterPrjId,
-                "/projects/{id}/bom/compare-with/{compareId}");
+        return getPrjBomCompareInternal(authorization, beforePrjId, afterPrjId, "/projects/{id}/bom/compare-with/{compareId}");
     }
 
-    private ResponseEntity<Map<String, Object>> getPrjBomCompareInternal(String authorization, String beforePrjId,
-                                                                          String afterPrjId, String apiPath) {
+    private ResponseEntity<Map<String, Object>> getPrjBomCompareInternal(String authorization, String beforePrjId, String afterPrjId, String apiPath) {
         T2Users userInfo = userService.checkApiUserAuth(authorization);
-        auditLog.info("AUDIT event=API_ACCESS method=GET api=/api/v2{} actor={} resourceType=PROJECT resourceId={} compareResourceId={}",
-                apiPath, userInfo.getUserId(), beforePrjId, afterPrjId);
+        auditLog.info("AUDIT event=API_ACCESS method=GET api=/api/v2{} actor={} resourceType=PROJECT resourceId={} compareResourceId={}", apiPath, userInfo.getUserId(), beforePrjId, afterPrjId);
+        
         Map<String, Object> resultMap = new HashMap<>();
-
         Map<String, Object> paramMap = new HashMap<>();
 
-            if (!isEmpty(beforePrjId) && beforePrjId.equals(afterPrjId)) {
-                paramMap.put("status", "same");
-                resultMap.put("contents", paramMap);
-                return new ResponseEntity<>(resultMap, HttpStatus.OK);
-            }
-
-            List<String> prjIdList = new ArrayList<String>();
-            prjIdList.add(beforePrjId);
-            prjIdList.add(afterPrjId);
-            paramMap.put("userId", userInfo.getUserId());
-            paramMap.put("userRole", userRole(userInfo));
-            paramMap.put("prjId", prjIdList);
-            paramMap.put("distributionType", "normal");
-
-            int records = apiProjectService.existProjectCntBomCompare(paramMap);
-
-            if (records > 0) {
-                List<Map<String, Object>> beforeBomList = new ArrayList<>();
-                List<Map<String, Object>> afterBomList = new ArrayList<>();
-
-                Project beforePrjInfo = apiProjectService.getProjectBasicInfo(beforePrjId);
-                if (!CoConstDef.CD_NOTICE_TYPE_PLATFORM_GENERATED.equals(beforePrjInfo.getNoticeType())) {
-                    beforeBomList = apiProjectService.getBomList(beforePrjId);
-                } else {
-                    apiProjectService.getIdentificationGridList(beforePrjId, CoConstDef.CD_DTL_COMPONENT_ID_ANDROID, null, null, beforeBomList);
-                    beforeBomList = apiProjectService.setMergeGridData(beforeBomList);
-                }
-
-                Project afterPrjInfo = apiProjectService.getProjectBasicInfo(afterPrjId);
-                if (!CoConstDef.CD_NOTICE_TYPE_PLATFORM_GENERATED.equals(afterPrjInfo.getNoticeType())) {
-                    afterBomList = apiProjectService.getBomList(afterPrjId);
-                } else {
-                    apiProjectService.getIdentificationGridList(afterPrjId, CoConstDef.CD_DTL_COMPONENT_ID_ANDROID, null, null, afterBomList);
-                    afterBomList = apiProjectService.setMergeGridData(afterBomList);
-                }
-
-                if (beforeBomList.isEmpty() || afterBomList.isEmpty()) {
-                    return responseService.errorResponse(HttpStatus.BAD_REQUEST);
-                }
-
-                resultMap.put("contents", apiProjectService.getBomCompare(beforeBomList, afterBomList));
-
-                return new ResponseEntity<>(resultMap, HttpStatus.OK);
-            } else {
-                paramMap.clear();
-                paramMap.put("status", "not exist project");
-                resultMap.put("contents", paramMap);
-                return new ResponseEntity<>(resultMap, HttpStatus.OK);
-            }
+        if (!isEmpty(beforePrjId) && !isEmpty(afterPrjId) && beforePrjId.equals(afterPrjId)) {
+        	paramMap.put("status", "same");
+        	resultMap.put("contents", paramMap);
+        	return new ResponseEntity<>(resultMap, HttpStatus.OK);
+        }
+        
+        Project beforePrjInfo = apiProjectService.getProjectBasicInfo(beforePrjId);
+        if (beforePrjInfo == null) {
+        	paramMap.put("message", getMessage("msg.common.id.not.exist" , new String[]{"PRJ-" + beforePrjId}));
+        	resultMap.put("contents", paramMap);
+        	return new ResponseEntity<>(resultMap, HttpStatus.OK);
+        }
+        
+        Project afterPrjInfo = apiProjectService.getProjectBasicInfo(afterPrjId);
+        if (afterPrjInfo == null) {
+        	paramMap.put("message", getMessage("msg.common.id.not.exist" , new String[]{"PRJ-" + afterPrjId}));
+        	resultMap.put("contents", paramMap);
+        	return new ResponseEntity<>(resultMap, HttpStatus.OK);
+        }
+        
+        List<String> prjIdList = new ArrayList<String>();
+        prjIdList.add(beforePrjId);
+        prjIdList.add(afterPrjId);
+        paramMap.put("userId", userInfo.getUserId());
+        paramMap.put("userRole", userRole(userInfo));
+        paramMap.put("prjId", prjIdList);
+        paramMap.put("distributionType", "normal");
+ 
+        int records = apiProjectService.existProjectCntBomCompare(paramMap);
+        if (records == 0) {
+        	paramMap.clear();
+            paramMap.put("message", "not exist project");
+            resultMap.put("contents", paramMap);
+            return new ResponseEntity<>(resultMap, HttpStatus.OK);
+        }
+        
+        try {
+        	List<Map<String, Object>> beforeBomList = new ArrayList<>();
+        	List<Map<String, Object>> afterBomList = new ArrayList<>();
+        	
+        	if (!CoConstDef.CD_NOTICE_TYPE_PLATFORM_GENERATED.equals(beforePrjInfo.getNoticeType())) {
+        		beforeBomList = apiProjectService.getBomList(beforePrjId);
+        	} else {
+        		apiProjectService.getIdentificationGridList(beforePrjId, CoConstDef.CD_DTL_COMPONENT_ID_ANDROID, null, null, beforeBomList);
+        		beforeBomList = apiProjectService.setMergeGridData(beforeBomList);
+        	}
+        	
+        	if (!CoConstDef.CD_NOTICE_TYPE_PLATFORM_GENERATED.equals(afterPrjInfo.getNoticeType())) {
+        		afterBomList = apiProjectService.getBomList(afterPrjId);
+        	} else {
+        		apiProjectService.getIdentificationGridList(afterPrjId, CoConstDef.CD_DTL_COMPONENT_ID_ANDROID, null, null, afterBomList);
+        		afterBomList = apiProjectService.setMergeGridData(afterBomList);
+        	}
+        	
+        	resultMap.put("contents", apiProjectService.getBomCompare(beforeBomList, afterBomList));
+        	return new ResponseEntity<>(resultMap, HttpStatus.OK);
+        } catch (Exception e) {
+        	log.error(e.getMessage(), e);
+        	paramMap.put("message", getMessage("msg.common.valid2"));
+        	resultMap.put("contents", paramMap);
+        	return new ResponseEntity<>(resultMap, HttpStatus.OK);
+        }
     }
 
     @ApiOperation(value = "Identification 탭 초기화", notes = "지정한 dep, src, bin 또는 전체(all) OSS 컴포넌트 데이터를 삭제합니다.")

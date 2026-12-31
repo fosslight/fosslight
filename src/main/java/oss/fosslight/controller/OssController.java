@@ -1511,23 +1511,9 @@ public class OssController extends CoTopComponent{
 		return "oss/checkOssLicensePopup";
 	}
 
-	@GetMapping(value = OSS.CHECK_OSS_INFO)
-	public @ResponseBody boolean checkOssInfo(@ModelAttribute OssMaster bean) {
-		if (MapUtils.isEmpty(CoCodeManager.OSS_INFO_UPPER)) {
-	        return false;
-	    }
-	    String key = (bean.getOssName() + "_" + avoidNull(bean.getOssVersion())).toUpperCase();
-	    return CoCodeManager.OSS_INFO_UPPER.containsKey(key);
-	}
-	
 	@SuppressWarnings("unchecked")
 	@GetMapping(value = OSS.CHECK_OSS_LICENSE_AJAX, produces = "text/html; charset=utf-8")
-	public @ResponseBody ResponseEntity<Object> getCheckOssLicenseAjax(
-			HttpServletRequest req, 
-			HttpServletResponse res,
-			@ModelAttribute ProjectIdentification paramBean, 
-			Model model,
-			@PathVariable String targetName) {
+	public @ResponseBody ResponseEntity<Object> getCheckOssLicenseAjax(HttpServletRequest req, HttpServletResponse res, @ModelAttribute ProjectIdentification paramBean, Model model, @PathVariable String targetName) {
 		Map<String, Object> resMap = new HashMap<>();
 		Map<String, Object> map = null;
 		List<ProjectIdentification> result = new ArrayList<ProjectIdentification>();
@@ -2566,18 +2552,40 @@ public class OssController extends CoTopComponent{
 			bean = new OssMaster(ossMaster.getOssId());
 			bean = ossService.getOssMasterOne(bean);
 		} else if (!isEmpty(ossMaster.getOssName())) {
-			String ossName = ossMaster.getOssName();
+			final String ossName = ossMaster.getOssName();
 			String ossVersion = avoidNull(ossMaster.getOssVersion());
 			
 			bean = CoCodeManager.OSS_INFO_UPPER.get((ossName + "_" + ossVersion).toUpperCase());
 			if (bean == null) {
-				ossName  = ossName.replaceAll("_", " ");
-				bean = CoCodeManager.OSS_INFO_UPPER.get((ossName + "_" + ossVersion).toUpperCase());
+				String replaceOssName  = ossName.replaceAll("_", " ");
+				bean = CoCodeManager.OSS_INFO_UPPER.get((replaceOssName + "_" + ossVersion).toUpperCase());
 			}
 			if (bean == null) {
 				bean = new OssMaster();
 				bean.setOssName(ossMaster.getOssName());
 				bean.setOssVersion(ossMaster.getOssVersion());
+				if (CoCodeManager.OSS_INFO_UPPER_NAMES.values().contains(ossName)) {
+					Set<String> ossNickSet = CoCodeManager.OSS_INFO_UPPER_NAMES.entrySet().stream()
+											.filter(entry -> entry.getValue() != null && entry.getValue().equalsIgnoreCase(ossName) && !entry.getKey().equalsIgnoreCase(ossName))
+											.map(Map.Entry::getKey).collect(Collectors.toSet());
+					if (!ossNickSet.isEmpty()) {
+						bean.setOssNicknames(ossNickSet.toArray(new String[0]));
+					}
+					
+					OssMaster bean2 = null;
+					NavigableMap<String, OssMaster> ossInfoMap = new TreeMap<>(CoCodeManager.OSS_INFO_UPPER);
+					String prefix = ossName.toUpperCase() + "_";
+					Map.Entry<String, OssMaster> entry = ossInfoMap.ceilingEntry(prefix);
+					if (entry != null && entry.getKey().startsWith(prefix)) {
+					    bean2 = entry.getValue();
+					}
+					if (bean2 != null) {
+						bean.setIncludeCpe(bean2.getIncludeCpe());
+						bean.setSearchIncludeCpe(bean2.getSearchIncludeCpe());
+						bean.setExcludeCpe(bean2.getExcludeCpe());
+						bean.setSearchExcludeCpe(bean2.getSearchExcludeCpe());
+					}
+				}
 			}
 		}
 		
