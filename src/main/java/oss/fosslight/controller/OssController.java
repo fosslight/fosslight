@@ -2571,6 +2571,20 @@ public class OssController extends CoTopComponent{
 					if (!ossNickSet.isEmpty()) {
 						bean.setOssNicknames(ossNickSet.toArray(new String[0]));
 					}
+					
+					OssMaster bean2 = null;
+					NavigableMap<String, OssMaster> ossInfoMap = new TreeMap<>(CoCodeManager.OSS_INFO_UPPER);
+					String prefix = ossName.toUpperCase() + "_";
+					Map.Entry<String, OssMaster> entry = ossInfoMap.ceilingEntry(prefix);
+					if (entry != null && entry.getKey().startsWith(prefix)) {
+					    bean2 = entry.getValue();
+					}
+					if (bean2 != null) {
+						bean.setIncludeCpe(bean2.getIncludeCpe());
+						bean.setSearchIncludeCpe(bean2.getSearchIncludeCpe());
+						bean.setExcludeCpe(bean2.getExcludeCpe());
+						bean.setSearchExcludeCpe(bean2.getSearchExcludeCpe());
+					}
 				}
 			}
 		}
