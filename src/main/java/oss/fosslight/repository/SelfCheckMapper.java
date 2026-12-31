@@ -295,4 +295,6 @@ public interface SelfCheckMapper {
 	void updateComment(Project project);
 
 	List<Project> selectSelfChecksModifiedBeforeMonths(@Param("months") int months);
+
+	List<String> checkSelfCheckPermissionByFile(@Param("fileSeq") String fileSeq, @Param("fileId") String fileId);
 }

@@ -176,4 +176,6 @@ public interface PartnerMapper {
 	public void deletePartnerMapByPrjId(@Param("prjId") String prjId);
 
 	List<PartnerMaster> selectPartnerComponentCount(@Param("prjId") String prjId, @Param("referenceDiv") String referenceDiv);
+
+	public List<String> checkPartnerPermissionByFile(@Param("fileSeq") String fileSeq, @Param("fileId") String fileId);
 }

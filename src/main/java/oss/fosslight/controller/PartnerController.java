@@ -6,6 +6,9 @@
 package oss.fosslight.controller;
 
 import java.lang.reflect.Type;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -20,10 +23,10 @@ import javax.servlet.http.HttpServletResponse;
 
 import org.apache.commons.collections.CollectionUtils;
 import org.apache.commons.collections.MapUtils;
-import org.apache.commons.compress.utils.Lists;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.env.Environment;
 import org.springframework.core.io.FileSystemResource;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -628,6 +631,18 @@ public class PartnerController extends CoTopComponent{
 	
 	@PostMapping(value=PARTNER.SAVE_AJAX)
 	public @ResponseBody ResponseEntity<Object> saveAjax(@RequestBody PartnerMaster partnerMaster, HttpServletRequest req, HttpServletResponse res, Model model) {
+		String currentUser = loginUserName();
+	    String partnerId = partnerMaster.getPartnerId();
+	    
+	    // Existing project update requires ownership/project permission check
+	    if (!isEmpty(partnerId)) {
+	        boolean isPermission = partnerService.checkPartnerPermission(partnerId, currentUser);
+	        if (!isPermission) {
+	            log.warn("Unauthorized partner saveAjax attempt - userId={}, partnerId={}", currentUser, partnerId);
+	            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+	        }
+	    }
+	    
 		// default validation
 		boolean isValid = true;
 		// last response map
@@ -987,11 +1002,19 @@ public class PartnerController extends CoTopComponent{
 	}
 	
 	@PostMapping(value=PARTNER.DEL_AJAX)
-	public @ResponseBody ResponseEntity<Object> delAjax(
-			@ModelAttribute PartnerMaster partnerMaster
-			, HttpServletRequest req
-			, HttpServletResponse res
-			, Model model) throws InterruptedException {
+	public @ResponseBody ResponseEntity<Object> delAjax(@ModelAttribute PartnerMaster partnerMaster, HttpServletRequest req, HttpServletResponse res, Model model) throws InterruptedException {
+		String currentUser = loginUserName();
+	    String partnerId = partnerMaster.getPartnerId();
+	    
+	    // Existing project update requires ownership/project permission check
+	    if (!isEmpty(partnerId)) {
+	        boolean isPermission = partnerService.checkPartnerPermission(partnerId, currentUser);
+	        if (!isPermission) {
+	            log.warn("Unauthorized partner delAjax attempt - userId={}, partnerId={}", currentUser, partnerId);
+	            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+	        }
+	    }
+		
 		HashMap<String, Object> resMap = new HashMap<>();
 		String resCd = "00";
 		
@@ -1758,7 +1781,25 @@ public class PartnerController extends CoTopComponent{
 	public ResponseEntity<FileSystemResource> sampleDownload (HttpServletRequest req, HttpServletResponse res, Model model) throws Exception{
 		String fileName = req.getParameter("fileName");
 		String logiPath = req.getParameter("logiPath");
-				
+		
+		if (isEmpty(logiPath) && isEmpty(fileName)) {
+			return new ResponseEntity<FileSystemResource>((FileSystemResource) null, HttpStatus.BAD_REQUEST);
+		}
+
+		// Validate normalized path stays within base template directory before passing original parameters
+		Path baseDir = Paths.get(RESOURCE_PUBLIC_EXCEL_TEMPLATE_PATH_PREFIX).toAbsolutePath().normalize();
+		String cleanLogiPath = logiPath.replace('\\', '/').replaceAll("^/+", "");
+		String cleanFileName = Paths.get(fileName).getFileName().toString();
+
+		Path candidatePath = baseDir.resolve(cleanLogiPath).normalize();
+		if (Files.isDirectory(candidatePath)) {
+			candidatePath = candidatePath.resolve(cleanFileName).normalize();
+		}
+
+		if (!candidatePath.startsWith(baseDir) || candidatePath.equals(baseDir)) {
+			return new ResponseEntity<FileSystemResource>((FileSystemResource) null, HttpStatus.BAD_REQUEST);
+		}
+
 		return excelToResponseEntity(RESOURCE_PUBLIC_EXCEL_TEMPLATE_PATH_PREFIX + logiPath, fileName);
 	}
 	

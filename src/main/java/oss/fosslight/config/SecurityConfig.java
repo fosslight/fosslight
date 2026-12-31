@@ -15,6 +15,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.PropertySource;
 import org.springframework.context.annotation.PropertySources;
+import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
@@ -39,6 +40,7 @@ import oss.fosslight.util.ResponseUtil;
 @EnableWebSecurity
 @Configuration
 @RequiredArgsConstructor
+@EnableMethodSecurity(securedEnabled = true)
 public class SecurityConfig {
 	/** The jwt token provider. */
 	private final JwtTokenProvider jwtTokenProvider;
@@ -59,6 +61,7 @@ public class SecurityConfig {
 				.authorizeRequests(
 						authorize -> authorize.antMatchers(CoConstDef.STATIC_RESOURCES_URL_PATTERNS).permitAll()
 								.antMatchers(CoConstDef.PERMIT_UTL_PATTERNS).permitAll()
+								.antMatchers(CoConstDef.ADMIN_URL_PATTERNS).hasRole("ADMIN")
 								.anyRequest().authenticated())
 				.formLogin(FormLoginConfigurer::disable)
 				.logout().logoutUrl(AppConstBean.SECURITY_LOGOUT_URL).logoutSuccessHandler(logoutSuccessHandler()).and()

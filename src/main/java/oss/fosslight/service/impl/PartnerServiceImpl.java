@@ -1812,4 +1812,38 @@ public class PartnerServiceImpl extends CoTopComponent implements PartnerService
 	        }
 		}
 	}
+
+	@Override
+	public boolean checkPartnerPermission(String partnerId, String loginUserName) {
+		String currentUser = loginUserName;
+		
+		PartnerMaster targetPartner = null;
+		if (!isEmpty(partnerId)) {
+			targetPartner = new PartnerMaster();
+			targetPartner.setPartnerId(partnerId);
+			targetPartner = partnerMapper.selectPartnerMaster(targetPartner);
+		}
+				
+		boolean isPermission = false;
+		if (!isEmpty(partnerId) && !isEmpty(currentUser)) {
+			List<String> permissionCheckList = CommonFunction.checkUserPermissions("", new String[] {partnerId}, "partner");
+			if (CollectionUtils.isNotEmpty(permissionCheckList)) {
+				for (String userId : permissionCheckList) {
+					if (userId != null && userId.equalsIgnoreCase(currentUser)) {
+						isPermission = true;
+						break;
+					}
+				}
+			}
+		}
+		
+		// Evaluate upload permission on the server using public flag, admin role, and project permission list
+		boolean hasAccess = targetPartner != null && (CommonFunction.isAdmin() || isPermission);
+		return hasAccess;
+	}
+
+	@Override
+	public List<String> checkPartnerPermissionByFile(String fileSeq, String fileId) {
+		return partnerMapper.checkPartnerPermissionByFile(fileSeq, fileId);
+	}
 }

@@ -46,12 +46,12 @@
 						</div>
 						<th:block th:if="${comment.user != null}">
 							<div class="col-lg-12 note-editor note-frame line-break-anywhere" style="border: 0; cursor: pointer;" th:onclick="fn_comment.locateComment([[${comment.referenceId}]], [[${comment.referenceDiv}]], [[${comment.referenceDivFlag}]])">
-								<p th:utext="${comment.contents}"></p>
+								<p th:utext="${@CommentHtmlSanitizer.sanitize(comment.contents)}"></p>
 							</div>
 						</th:block>
 						<th:block th:unless="${comment.user != null}">
 							<div class="col-lg-12 note-editor note-frame line-break-anywhere" style="border: 0;">
-								<p th:utext="${comment.contents}"></p>
+								<p th:utext="${@CommentHtmlSanitizer.sanitize(comment.contents)}"></p>
 							</div>
 						</th:block>
 					</div>

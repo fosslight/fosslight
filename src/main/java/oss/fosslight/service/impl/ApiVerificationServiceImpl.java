@@ -88,14 +88,9 @@ public class ApiVerificationServiceImpl extends CoTopComponent implements ApiVer
         fileMapper.updateFileDelYnById(fileId);
         fileService.deletePhysicalFile(fileToDelete, null);
 
-        var seqList = originalList.stream().map(file -> file.getFileId())
-                .filter(id -> !Objects.equals(id, fileId))
-                .collect(Collectors.toList());
+        var seqList = originalList.stream().map(file -> file.getFileId()).filter(id -> !Objects.equals(id, fileId)).collect(Collectors.toList());
         var idText = String.join(",", seqList);
-        apiSelfCheckMapper.saveSelfCheckPackages(
-                selfCheckId,
-                StringUtil.isEmpty(idText) ? null : idText
-        );
+        apiSelfCheckMapper.saveSelfCheckPackages(selfCheckId, StringUtil.isEmpty(idText) ? null : idText);
         return apiSelfCheckService.listSelfCheckPackages(selfCheckId);
     }
 }

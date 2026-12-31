@@ -2755,4 +2755,37 @@ public class SelfCheckServiceImpl extends CoTopComponent implements SelfCheckSer
 		Collections.sort(notPermissionList);
 		return notPermissionList;
 	}
+
+	@Override
+	public boolean checkSelfCheckPermission(String prjId, String loginUserName) {
+		String currentUser = loginUserName;
+		Project bean = null;
+		if (!isEmpty(prjId)) {
+			bean = new Project();
+			bean.setPrjId(prjId);
+			bean = selfCheckMapper.selectProjectMaster(bean);
+		}
+		
+		boolean isPermission = false;
+		if (!isEmpty(prjId) && !isEmpty(currentUser)) {
+			List<String> permissionCheckList = checkUserPermissions(new String[] {prjId});
+			if (CollectionUtils.isNotEmpty(permissionCheckList)) {
+				for (String userId : permissionCheckList) {
+					if (userId != null && userId.equalsIgnoreCase(currentUser)) {
+						isPermission = true;
+						break;
+					}
+				}
+			}
+		}
+		
+		// Evaluate upload permission on the server using public flag, admin role, and project permission list
+		boolean hasAccess = bean != null && (CommonFunction.isAdmin() || isPermission);
+		return hasAccess;
+	}
+
+	@Override
+	public List<String> checkSelfCheckPermissionByFile(String fileSeq, String fileId) {
+		return selfCheckMapper.checkSelfCheckPermissionByFile(fileSeq, fileId);
+	}
 }

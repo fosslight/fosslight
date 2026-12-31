@@ -61,9 +61,7 @@ public interface FileMapper {
 	
 	public int getPackgingReuseCnt(String logiNm);
 	
-	public int setReusePackagingFileHidden(@Param("prjId") String prjId
-										 , @Param("logiPath") String logiPath
-										 , @Param("logiNm") String logiNm);
+	public int setReusePackagingFileHidden(@Param("prjId") String prjId, @Param("logiPath") String logiPath, @Param("logiNm") String logiNm);
 	
 	public List<T2File> getBinAndroidFileList(@Param("prjId") String prjId, @Param("ossReportId") String ossReportId);
 
@@ -72,4 +70,6 @@ public interface FileMapper {
 	public void insertCopyPhysicalFileInfo(T2File fileInfo);
 
 	public T2File selectPackagingVulDOCFileInfo(String prjId);
+
+	public List<T2File> getFileInfoListBySeq(String fileSeq);
 }

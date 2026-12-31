@@ -3120,4 +3120,18 @@
 		AND IFNULL(EXCLUDE_YN, 'N') = 'N'
 		GROUP BY REF_PARTNER_ID
 	</select>
+	
+	<select id="checkPartnerPermissionByFile" parameterType="string" resultType="string">
+		SELECT DISTINCT PARTNER_ID
+		FROM PARTNER_MASTER
+		WHERE USE_YN = 'Y'
+		AND (
+			DOCUMENTS_FILE_ID = #{fileId} 
+		)
+		OR (
+			CONFIRMATION_FILE_ID = #{fileSeq} 
+			OR OSS_FILE_ID = #{fileSeq} 
+			OR BINARY_FILE_ID = #{fileSeq} 
+		)
+	</select>
 </mapper>

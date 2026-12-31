@@ -170,11 +170,7 @@ public class LicenseController extends CoTopComponent {
 	}
 
 	@PostMapping(value = LICENSE.VALIDATION)
-	public @ResponseBody ResponseEntity<Object> validation(
-			@ModelAttribute LicenseMaster licenseMaster
-			, HttpServletRequest req
-			, HttpServletResponse res
-			, Model model) {
+	public @ResponseBody ResponseEntity<Object> validation(@ModelAttribute LicenseMaster licenseMaster, HttpServletRequest req, HttpServletResponse res, Model model) {
 		// validation check
 		T2CoLicenseValidator lv = new T2CoLicenseValidator();
 		T2CoValidationResult vResult = lv.validateRequest(req);
@@ -228,11 +224,7 @@ public class LicenseController extends CoTopComponent {
 	}
 
 	@PostMapping(value = LICENSE.SAVE_AJAX)
-	public @ResponseBody ResponseEntity<Object> saveAjax(
-			@ModelAttribute LicenseMaster licenseMaster
-			, HttpServletRequest req
-			, HttpServletResponse res
-			, Model model) {
+	public @ResponseBody ResponseEntity<Object> saveAjax(@ModelAttribute LicenseMaster licenseMaster, HttpServletRequest req, HttpServletResponse res, Model model) {
 
 		//License Save
 		Map<String, Object> resMap = licenseService.saveLicense(licenseMaster);
@@ -241,11 +233,7 @@ public class LicenseController extends CoTopComponent {
 	}
 
 	@PostMapping(value = LICENSE.DELETE_COMMENT)
-	public @ResponseBody ResponseEntity<Object> deleteComment(
-			@ModelAttribute CommentsHistory commentsHistory
-			, HttpServletRequest req
-			, HttpServletResponse res
-			, Model model) {
+	public @ResponseBody ResponseEntity<Object> deleteComment(@ModelAttribute CommentsHistory commentsHistory, HttpServletRequest req, HttpServletResponse res, Model model) {
 		T2CoValidationResult vResult = null;
 		try {
 			//validation check
@@ -267,8 +255,7 @@ public class LicenseController extends CoTopComponent {
 	}
 
 	@PostMapping(value = LICENSE.SAVE_COMMENT)
-	public @ResponseBody ResponseEntity<Object> saveComment(@ModelAttribute CommentsHistory commentsHistory,
-															HttpServletRequest req, HttpServletResponse res, Model model) {
+	public @ResponseBody ResponseEntity<Object> saveComment(@ModelAttribute CommentsHistory commentsHistory, HttpServletRequest req, HttpServletResponse res, Model model) {
 		T2CoValidationResult vResult = null;
 
 		try {
@@ -296,8 +283,7 @@ public class LicenseController extends CoTopComponent {
 
 
 	@PostMapping(value = LICENSE.SEND_COMMENT)
-	public @ResponseBody ResponseEntity<Object> sendComment(@ModelAttribute CommentsHistory commentsHistory,
-															HttpServletRequest req, HttpServletResponse res, Model model) {
+	public @ResponseBody ResponseEntity<Object> sendComment(@ModelAttribute CommentsHistory commentsHistory, HttpServletRequest req, HttpServletResponse res, Model model) {
 		commentService.registComment(commentsHistory);
 
 		CoMail mailBean = new CoMail(CoConstDef.CD_MAIL_TYPE_LICENSE_ADDED_COMMENT);
@@ -315,11 +301,7 @@ public class LicenseController extends CoTopComponent {
 	}
 
 	@GetMapping(value = LICENSE.LICENSE_TEXT)
-	public @ResponseBody ResponseEntity<Object> getLicenseText(
-			LicenseMaster licenseMaster
-			, HttpServletRequest req
-			, HttpServletResponse res
-			, Model model) {
+	public @ResponseBody ResponseEntity<Object> getLicenseText(LicenseMaster licenseMaster, HttpServletRequest req, HttpServletResponse res, Model model) {
 		try {
 			if (!isEmpty(licenseMaster.getLicenseName()) && CoCodeManager.LICENSE_INFO_UPPER.containsKey(licenseMaster.getLicenseName().trim().toUpperCase())) {
 				return makeJsonResponseHeader(true, CommonFunction.lineReplaceToBR(avoidNull(CoCodeManager.LICENSE_INFO_UPPER.get(licenseMaster.getLicenseName().trim().toUpperCase()).getLicenseText())));
@@ -332,11 +314,7 @@ public class LicenseController extends CoTopComponent {
 	}
 
 	@GetMapping(value = LICENSE.AUTOCOMPLETE_AJAX)
-	public @ResponseBody ResponseEntity<Object> autoCompleteAjax(
-			LicenseMaster licenseMaster
-			, HttpServletRequest req
-			, HttpServletResponse res
-			, Model model) {
+	public @ResponseBody ResponseEntity<Object> autoCompleteAjax(LicenseMaster licenseMaster, HttpServletRequest req, HttpServletResponse res, Model model) {
 
 		List<LicenseMaster> list = licenseService.getLicenseNameList();
 		CustomXssFilter.licenseMasterFilter(list);
@@ -370,11 +348,7 @@ public class LicenseController extends CoTopComponent {
 	 */
 	@PostMapping(value = LICENSE.BULK_REG_AJAX)
 	public @ResponseBody
-	ResponseEntity<Object> saveAjaxJson(
-			@RequestBody List<LicenseMaster> licenseMasters
-			, HttpServletRequest req
-			, HttpServletResponse res
-			, Model model) {
+	ResponseEntity<Object> saveAjaxJson(@RequestBody List<LicenseMaster> licenseMasters, HttpServletRequest req, HttpServletResponse res, Model model) {
 		List<Map<String, Object>> licenseDataMapList = new ArrayList<>();
 		Map<String, Object> resMap = new HashMap<>();
 
@@ -622,8 +596,7 @@ public class LicenseController extends CoTopComponent {
 	 * Validate Bulk Reg
 	 */
 	@PostMapping(value = Url.LICENSE.BULK_VALIDATION)
-	public @ResponseBody ResponseEntity<Object> bulkValidation(
-			@RequestBody List<LicenseMaster> licenseMasters) {
+	public @ResponseBody ResponseEntity<Object> bulkValidation(@RequestBody List<LicenseMaster> licenseMasters) {
 		Map<String, Object> resMap = new HashMap<>();
 
 		T2CoLicenseValidator validator = new T2CoLicenseValidator();
@@ -640,8 +613,7 @@ public class LicenseController extends CoTopComponent {
 	 */
 	@ResponseBody
 	@PostMapping(value = Url.LICENSE.CSV_FILE)
-	public ResponseEntity<Object> csvFile(T2File file, MultipartHttpServletRequest req, HttpServletRequest request,
-										  HttpServletResponse res, Model model) throws Exception {
+	public ResponseEntity<Object> csvFile(T2File file, MultipartHttpServletRequest req, HttpServletRequest request, HttpServletResponse res, Model model) throws Exception {
 		List<Object> limitCheckFiles = new ArrayList<>();
 		List<UploadFile> list = new ArrayList<UploadFile>();
 		List<LicenseMaster> licenseList = new ArrayList<>();
@@ -679,11 +651,7 @@ public class LicenseController extends CoTopComponent {
 	}
 
 	@PostMapping(value=LICENSE.MULTI_DEL_AJAX)
-	public @ResponseBody ResponseEntity<Object> multiDelAjax(
-			@ModelAttribute LicenseMaster licenseMaster
-			, HttpServletRequest req
-			, HttpServletResponse res
-			, Model model){
+	public @ResponseBody ResponseEntity<Object> multiDelAjax(@ModelAttribute LicenseMaster licenseMaster, HttpServletRequest req, HttpServletResponse res, Model model){
 		StringBuilder validMessageBuilder = new StringBuilder();
 
 		for (String licenseId : licenseMaster.getLicenseIds()) {

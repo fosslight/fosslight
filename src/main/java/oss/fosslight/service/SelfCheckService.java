@@ -88,4 +88,8 @@ public interface SelfCheckService extends HistoryConfig{
 	public void sendMailInactiveSelfCheck();
 
 	public List<String> checkUserPermissions(String[] prjIds);
+
+	public boolean checkSelfCheckPermission(String prjId, String loginUserName);
+
+	public List<String> checkSelfCheckPermissionByFile(String fileSeq, String fileId);
 }

@@ -7172,7 +7172,7 @@
 			VALUES
 			<foreach item="item" index="index" collection="list" separator=",">
 			(
-			#{item.componentId}, #{item.referenceId}, #{item.referenceDiv}, ${item.componentIdx}
+			#{item.componentId}, #{item.referenceId}, #{item.referenceDiv}, #{item.componentIdx}
 			, #{item.ossId}, #{item.ossName}, #{item.ossVersion}
 			, #{item.downloadLocation}, #{item.homepage}, #{item.filePath}, #{item.packageUrl}, #{item.excludeYn}, #{item.copyright}
 			, #{item.binaryName}, #{item.binarySize}, #{item.binaryNotice}, #{item.customBinaryYn}
@@ -8290,5 +8290,31 @@
 			</if>
 			GROUP BY TBL.OSS_NAME, TBL.OSS_VERSION
 		) TBL
+	</select>
+	
+	<select id="checkProjectPermissionByFile" parameterType="string" resultType="string">
+		SELECT DISTINCT PRJ_ID
+		FROM PROJECT_MASTER
+		WHERE USE_YN = 'Y'
+		AND (
+			IDENTIFICATION_CSV_FILE_ID = #{fileId} 
+			OR SRC_CSV_FILE_ID = #{fileId} 
+			OR DEP_CSV_FILE_ID = #{fileId} 
+			OR SRC_ANDROID_CSV_FILE_ID = #{fileId} 
+			OR SRC_ANDROID_NOTICE_FILE_ID = #{fileId}
+			OR SRC_ANDROID_RESULT_FILE_ID = #{fileId} 
+			OR BIN_CSV_FILE_ID = #{fileId} 
+			OR BIN_BINARY_FILE_ID = #{fileId} 
+			OR SCRT_CSV_FILE_ID = #{fileId} 
+			OR NOTICE_APPEND_FILE_ID = #{fileId}
+		)
+		OR (
+			PACKAGE_FILE_ID = #{fileSeq} 
+			OR PACKAGE_FILE_ID2 = #{fileSeq} 
+			OR PACKAGE_FILE_ID3 = #{fileSeq} 
+			OR PACKAGE_FILE_ID4 = #{fileSeq} 
+			OR PACKAGE_FILE_ID5 = #{fileSeq} 
+			OR NOTICE_FILE_ID = #{fileSeq}
+		)
 	</select>
 </mapper>

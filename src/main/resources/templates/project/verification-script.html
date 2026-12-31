@@ -3798,8 +3798,10 @@
     				cache : false,
     				contentType : 'application/json',
     				success: function(data){
-    					if('true' == data.isValid) {
+    					if ('true' == data.isValid) {
     						$(target).parent().remove();
+    					} else {
+    						alertify.alert(data.validMsg, function(){});
     					}
     				},
     				error: function(data){

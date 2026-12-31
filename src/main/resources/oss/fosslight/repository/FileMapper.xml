@@ -355,4 +355,8 @@
 		FROM T2_FILE
 		WHERE FILE_SEQ = #{fileSeq}
 	</insert>
+	
+	<select id="getFileInfoListBySeq" parameterType="String" resultType="oss.fosslight.domain.T2File">
+		SELECT * FROM T2_FILE WHERE IFNULL(DEL_YN, 'N') = 'N' AND FILE_SEQ = #{fileSeq}
+	</select>
 </mapper>

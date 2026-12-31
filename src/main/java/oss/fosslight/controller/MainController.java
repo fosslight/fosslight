@@ -9,6 +9,7 @@ import java.io.IOException;
 import java.io.PrintWriter;
 import java.security.Principal;
 import java.util.Map;
+import java.util.regex.Pattern;
 
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
@@ -29,6 +30,8 @@ import oss.fosslight.common.Url.MAIN;
 
 @Controller
 public class MainController{
+	private static final Pattern SAFE_PATH_SEGMENT_PATTERN = Pattern.compile("^[A-Za-z0-9_-]+$");
+	private static final Pattern SAFE_COMPONENT_TOKEN_PATTERN = Pattern.compile("^[A-Za-z0-9_-]+$");
 	
 	@GetMapping(value={MAIN.INDEX_EMPTY, MAIN.INDEX})
 	public String index(HttpServletRequest req, HttpServletResponse res, Model model, Principal principal, HttpSession session) {
@@ -59,15 +62,97 @@ public class MainController{
 
 	@PostMapping(value = Url.RENDER.COMPONENT)
 	public String showPromptPopup(Model model, @RequestBody Map<String, Object> param) {
-		String category = (String) param.get("category");
-		String templateName = (String) param.get("templateName");
-		String fragmentName = (String) param.get("fragmentName");
+//		String category = (String) param.get("category");
+//		String templateName = (String) param.get("templateName");
+//		String fragmentName = (String) param.get("fragmentName");
+//
+//		if (param.containsKey("data")) {
+//			model.addAttribute("data", param.get("data"));
+//		}
+//
+//		String v = String.format("%s/%s :: %s", category, templateName ,fragmentName);
+//		return String.format("%s/%s :: %s", category, templateName ,fragmentName);
+		
+		// Allow only alphanumeric characters, hyphens, and underscores in view/fragment tokens
+		Map<String, Object> safeParam = (param != null) ? param : java.util.Collections.emptyMap();
+		
+		String category = extractSafeCategoryPath(safeParam, "category", "common");
+	    String templateName = extractSafeComponentToken(safeParam, "templateName", "empty");
+	    String fragmentName = extractOptionalSafeComponentToken(safeParam, "fragmentName");
 
-		if (param.containsKey("data")) {
-			model.addAttribute("data", param.get("data"));
+	    if (param != null && param.containsKey("data")) {
+	        model.addAttribute("data", param.get("data"));
+	    }
+
+	    if (fragmentName != null && !fragmentName.isEmpty()) {
+			return String.format("%s/%s :: %s", category, templateName, fragmentName);
 		}
+		return String.format("%s/%s", category, templateName);
+	}
+	
+	private String extractSafeCategoryPath(Map<String, Object> param, String key, String defaultValue) {
+	    Object rawValue = param.get(key);
+	    if (!(rawValue instanceof String)) {
+	        return defaultValue;
+	    }
 
-		String v = String.format("%s/%s :: %s", category, templateName ,fragmentName);
-		return String.format("%s/%s :: %s", category, templateName ,fragmentName);
+	    String value = ((String) rawValue).trim();
+	    if (value.isEmpty() || value.contains("..") || value.contains("\\")) {
+	        return defaultValue;
+	    }
+
+	    String normalized = value.replaceAll("^/+|/+$", "");
+	    if (normalized.isEmpty()) {
+	        return defaultValue;
+	    }
+
+	    String[] segments = normalized.split("/");
+	    for (String segment : segments) {
+	        String trimmedSegment = segment.trim();
+	        if (trimmedSegment.isEmpty() || ".".equals(trimmedSegment) || "..".equals(trimmedSegment)) {
+	            return defaultValue;
+	        }
+	        if (!SAFE_PATH_SEGMENT_PATTERN.matcher(trimmedSegment).matches()) {
+	            return defaultValue;
+	        }
+	    }
+
+	    return String.join("/", segments);
+	}
+	
+	private String extractSafeComponentToken(Map<String, Object> param, String key, String defaultValue) {
+	    Object rawValue = param.get(key);
+	    if (!(rawValue instanceof String)) {
+	        return defaultValue;
+	    }
+
+	    String value = ((String) rawValue).trim();
+	    if (value.isEmpty() || value.contains("..") || value.contains("/") || value.contains("\\")) {
+	        return defaultValue;
+	    }
+
+	    if (!SAFE_COMPONENT_TOKEN_PATTERN.matcher(value).matches()) {
+	        return defaultValue;
+	    }
+
+	    return value;
+	}
+
+	private String extractOptionalSafeComponentToken(Map<String, Object> param, String key) {
+	    Object rawValue = param.get(key);
+	    if (!(rawValue instanceof String)) {
+	        return null;
+	    }
+
+	    String value = ((String) rawValue).trim();
+	    if (value.isEmpty() || value.contains("..") || value.contains("/") || value.contains("\\")) {
+	        return null;
+	    }
+
+	    if (!SAFE_COMPONENT_TOKEN_PATTERN.matcher(value).matches()) {
+	        return null;
+	    }
+
+	    return value;
 	}
 }

@@ -493,4 +493,6 @@ public interface ProjectMapper {
 	List<Vulnerability> selectMaxScoreSecurityListForProject(ProjectIdentification identification);
 
 	List<Project> selectProjectFileListForCopy(@Param("prjId") String prjId, @Param("identificationCsvFileId") String identificationCsvFileId);
+
+	List<String> checkProjectPermissionByFile(@Param("fileSeq") String fileSeq, @Param("fileId") String fileId);
 }

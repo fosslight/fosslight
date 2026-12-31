@@ -33,6 +33,7 @@ import org.apache.commons.io.FilenameUtils;
 import org.quartz.SchedulerException;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.env.Environment;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -1026,6 +1027,18 @@ public class ProjectController extends CoTopComponent {
 	@SuppressWarnings("unchecked")
 	@PostMapping(value = PROJECT.SAVE_AJAX)
 	public @ResponseBody ResponseEntity<Object> saveAjax(@ModelAttribute Project project, HttpServletRequest req, HttpServletResponse res, Model model) {
+		String currentUser = loginUserName();
+	    String prjId = project.getPrjId();
+	    
+	    // Existing project update requires ownership/project permission check
+	    if (!isEmpty(prjId)) {
+	        boolean isPermission = projectService.checkProjectPermission(prjId, currentUser);
+	        if (!isPermission) {
+	            log.warn("Unauthorized project saveAjax attempt - userId={}, prjId={}", currentUser, prjId);
+	            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+	        }
+	    }
+		
 		String jsonString = project.getPrjModelJson();
 		Type collectionType = new TypeToken<List<Project>>() {}.getType();
 		List<Project> list = (List<Project>) fromJson(jsonString, collectionType);
@@ -1677,9 +1690,19 @@ public class ProjectController extends CoTopComponent {
 	 * @return the response entity
 	 */
 	@PostMapping(value = PROJECT.DEL_AJAX)
-	public @ResponseBody ResponseEntity<Object> delAjax(@ModelAttribute Project project, HttpServletRequest req,
-			HttpServletResponse res, Model model) throws InterruptedException {
-
+	public @ResponseBody ResponseEntity<Object> delAjax(@ModelAttribute Project project, HttpServletRequest req, HttpServletResponse res, Model model) throws InterruptedException {
+		String currentUser = loginUserName();
+	    String prjId = project.getPrjId();
+	    
+	    // Existing project update requires ownership/project permission check
+	    if (!isEmpty(prjId)) {
+	        boolean isPermission = projectService.checkProjectPermission(prjId, currentUser);
+	        if (!isPermission) {
+	            log.warn("Unauthorized project saveAjax attempt - userId={}, prjId={}", currentUser, prjId);
+	            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+	        }
+	    }
+		
 		Project projectInfo = projectService.getProjectDetail(project);
 		
 		try {
@@ -3783,8 +3806,7 @@ public class ProjectController extends CoTopComponent {
 
 		Map<String, MultipartFile> fileMap = req.getFileMap();
 		MultipartFile multipartFile = fileMap.get("myfile");
-		String fileExtension = multipartFile == null ? null
-				: StringUtils.getFilenameExtension(multipartFile.getOriginalFilename());
+		String fileExtension = multipartFile == null ? null : StringUtils.getFilenameExtension(multipartFile.getOriginalFilename());
 
 		ArrayList<Object> uploadValidationResult = validateProjectReportUpload(multipartFile, fileExtension);
 		if (uploadValidationResult != null) {
@@ -3796,11 +3818,11 @@ public class ProjectController extends CoTopComponent {
 			if (req.getContentType() != null && req.getContentType().toLowerCase().indexOf("multipart/form-data") > -1) {
 				file.setCreator(loginUserName());
 				
-				List<String> fileExtList = projectService.getAllowedProjectReportExtensions();
-				boolean fileExtCheck = projectService.isAllowedProjectReportExtension(fileExtension);
-				if (!fileExtCheck) {
+//				List<String> fileExtList = projectService.getAllowedProjectReportExtensions();
+//				boolean fileExtCheck = projectService.isAllowedProjectReportExtension(fileExtension);
+				if (!projectService.isAllowedProjectReportFile(multipartFile)) {
 					resultList.add("UNSUPPORTED_FILE");
-					String msg = getMessage("msg.project.packaging.upload.fileextension" , new String[]{String.join(",", fileExtList)});
+					String msg = getMessage("msg.project.packaging.upload.fileextension" , new String[]{String.join(",", projectService.getAllowedProjectReportExtensions())});
 					resultList.add(msg);
 					return toJson(resultList);
 				}

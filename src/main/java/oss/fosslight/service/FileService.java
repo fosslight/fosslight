@@ -63,4 +63,6 @@ public interface FileService {
 	T2File uploadSingleFile(MultipartFile mFile, String fileId ,String fileGubn, Path of, boolean useRandomFileName);
 	
 	public List<T2File> getFileInfoList(String fileId);
+
+	public List<T2File> getFileInfoListBySeq(String fileSeq);
 }

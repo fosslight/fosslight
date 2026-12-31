@@ -10,6 +10,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+import org.springframework.web.multipart.MultipartFile;
+
 import oss.fosslight.config.HistoryConfig;
 import oss.fosslight.domain.*;
 
@@ -302,4 +304,10 @@ public interface ProjectService extends HistoryConfig{
 	public Double selectMaxProjectVersion(String prjName);
 
 	public List<OssComponents> filterMaxScoreWithoutVersion(List<OssComponents> list);
+
+	public boolean checkProjectPermission(String prjId, String loginUserName);
+
+	public List<String> checkProjectPermissionByFile(String fileSeq, String fileId);
+
+	public boolean isAllowedProjectReportFile(MultipartFile file);
 }
